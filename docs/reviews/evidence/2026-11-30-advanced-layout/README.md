@@ -87,3 +87,24 @@ the rail.
 - The tip's rail is 345 px (Track) and 150 px (Album) taller than main's at
   1760 wide, and up to 402 px taller with Smart Match partial or gain staging
   on. That is the scroll the owner reported.
+
+## Checkpoint L-B: the branch against main
+
+From the full `npm run verify:headless` run at Checkpoint L-B (0 failures),
+raw per-state numbers in [branch-checkpoint-lb.json](branch-checkpoint-lb.json).
+Each size covers the 13 states the plan names: idle; Smart Match measuring
+(held), on, switched off, partial and at amount 0; gain staging measuring
+(held), on and settled, stopped at the clean limit and on Reach target; both
+in use; the popover open and closed; Album with both disabled. Every value is
+the same in all 13 states.
+
+| Size | States | Rail scroll / view (R1) | Rail overflow (R2) | Workspace overflow (R2) | Deck (R3) | EQ plot (L6) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1360x740 | 13 | 1051/650 (main track 1051/650) | +401 (main +401) | +473 (main +473) | 211.4 (main 211.4) | 221x138 (main 221x138) |
+| 1440x900 | 13 | 1050/810 (main track 1050/810) | +240 (main +240) | +0 (main +0) | 187.5 (main 187.5) | 293x128 (main 383x128) |
+| 1760x1125 | 13 | 1035/1035 (main track 1035/1035) | +0 (main +0) | +0 (main +0) | 257.5 (main 257.5) | 328x186 (main 348x186) |
+| 1760x990 | 13 | 1035/900 (main track 1035/900) | +135 (main +135) | +0 (main +0) | 195.0 (main 195.0) | 328x123 (main 348x123) |
+
+The EQ plot is narrower at 1440 and 1760 because Loudness Target takes up to
+240 px from it (L6); its height is unchanged and it stays above 280 px. At
+1360×740 neither changes.

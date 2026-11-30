@@ -462,7 +462,8 @@ mistaken for coverage it does not have.
 `clean`, `empty`, `warning`, `long-copy`, `export-success`, `export-cancel`,
 `album-1`, `album-4`, `album-12`, `album-long`, `album-warning`,
 `smart-match-none`, `smart-match-active`, `smart-match-partial`,
-`smart-match-off`. `?empty=1` still works as an alias for `empty`. Every
+`smart-match-off`, `auto-gain-staging-on`, `auto-gain-staging-stopped`.
+`?empty=1` still works as an alias for `empty`. Every
 scenario is checked at 1440×900 and, where layout matters, at the supported
 minimum 1360×740.
 
@@ -474,10 +475,45 @@ advance. Each runs at both sizes:
   it off and on and removes it.
 - `smart-match-standard-active` and `smart-match-standard-off` check the
   Standard row's line and switch (axe-gated when active).
-- `smart-match-advanced` and `smart-match-advanced-partial` check the Advanced
-  strip (six bands, capped bands marked), the Match amount slider, both
-  captions and the partial notice, with Delivery Format and Export still
-  reachable.
+- `smart-match-advanced` and `smart-match-advanced-partial` open the
+  Advanced pill's popover in the Equalizer header (advanced layout plan,
+  2026-11-30) and check the strip (six bands, capped bands marked), the
+  Match amount slider, the three captions and the partial notice, that the
+  graph's bars carry the strip's numbers (R5), and that Delivery Format and
+  Export stay reachable. They run at 1440×900, 1360×740 and 1760×1125.
+
+**Advanced layout gates (plan 2026-11-30).** The `advanced-layout-*`
+scenarios walk every state the plan names (idle; Smart Match measuring, on,
+switched off, partial and at amount 0; gain staging measuring, on and
+settled, stopped at the clean limit and on Reach target; both in use; the
+popover open and closed; Album) at `MIN_DESKTOP` 1360×740, `LAPTOP`
+1440×900, `OWNER_DESK` 1760×1125 and `OWNER_SCREENSHOT` 1760×990. Each state
+is measured with `scripts/measure-advanced-layout.mjs`'s reader against
+main's numbers in
+`docs/reviews/evidence/2026-11-30-advanced-layout/main-5a18eaf.json`: R1 the
+rail holds no Smart Match or gain staging element and its scroll height is
+main's; R2 neither the rail nor the workspace scrolls further than main's;
+R3 the deck's height is main's (at 1360×740 up to 24 px more is allowed),
+nothing new is cut off inside it, and after the run one deck height holds
+across every state at each size. The probe also checks the Equalizer plot
+keeps its height and 280 px of width (L6), the popover (R6: click and Enter
+open it; Escape, an outside click and focus leaving close it; Escape
+returns focus to the pill; Tab enters, Shift+Tab returns, tabbing out
+closes; inside the window, uncovered, not scrolling), the tooltips, the live
+statuses (R7) and an axe scan of the key states. Each state is saved as
+`advanced-layout-<state>-<size>.png`.
+
+`OWNER_DESK` is 1760×1125 rather than the owner's literal 1760×990 because
+main's own rail already scrolls 135 px at 1760×990 in the preview; 1760×990
+is still measured, against main's numbers there.
+
+**A test-only hold for "measuring" states.** The preview mock answers
+instantly, so the measuring states would flash past. For scenarios with
+`previewHold`, the harness rewrites the browser-only preview-mock chunk as
+it loads (Playwright `page.route`) so `mockInvoke` waits while
+`globalThis.__previewHold` names the command, and releases it on cue.
+Nothing in the app, the mock's source or any build changes; if the chunk
+stops exporting `<name> as mockInvoke`, the hold fails loudly.
 
 The Standard geometry probe also covers the Smart Match row: its buttons and
 name chip must be visible and topmost, its card must sit below Loudness, and
@@ -840,7 +876,7 @@ cargo run --release --example smart_match_evaluation -- --phase development --li
 | --- | --- |
 | `smart_match.rs`, `smart_match_reference.rs`, or the Smart Match parts of `dsp.rs`, `guardrails.rs` or `types.rs` | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --target-dir target\codex-rc` (includes `smart_match_readout`, the evaluation runner's tests, the identity and fingerprint suites), the slow fixture lane, both mobile bridge lanes, `npm run build:tryit-wasm` and its tests (the try-it compiles `smart_match.rs`) |
 | A wire type (`types.rs`, `bindings.ts`) | The above, plus `npm test` (`bindings-drift`, `wire-samples`) and `npm run build` |
-| The row, the card, the copy or the hook | `npm test`, `npm run build`, `npm run verify:headless` (the Smart Match scenarios above), and `npm run verify:landing-assets` (Standard and Advanced are captured surfaces) |
+| The row, the Advanced pill, popover or graph bars, the copy or the hook | `npm test`, `npm run build`, `npm run verify:headless` (the Smart Match scenarios and the advanced layout gates above), and `npm run verify:landing-assets` (Standard and Advanced are captured surfaces) |
 | Caps, default amount, dead zone or fade | An owner decision first. Then the development phase of the evaluation runner, and a new holdout only with the planning session's agreement |
 
 ## Auto Gain Staging Research
@@ -950,9 +986,13 @@ cargo run --release --example auto_gain_staging_research -- --library "<free-cc 
   state), `src/components/AutoGainStagingRow.test.tsx`,
   `src/lib/standard-managed.test.ts`, and the hook's pending, superseded,
   live-line and Album paths in `useTrackMaster.integration.test.tsx`. The
-  headless lane's `auto-gain-staging-on` and `auto-gain-staging-stopped`
-  scenarios check the row's reachability at both window sizes, an axe scan,
-  Reach target and the switch.
+  headless lane's `auto-gain-staging-advanced` and
+  `auto-gain-staging-advanced-stopped` scenarios check the row in the
+  Loudness Target block (advanced layout plan, 2026-11-30) at 1440×900,
+  1360×740 and 1760×1125: reachability, the line and tabs, Loudness priority
+  as the tabs' name and not visible text, the one-row off state, an axe
+  scan, Reach target and the switch. The advanced layout gates above cover
+  its measuring, Album and size behaviour.
 
 ### Lanes an auto gain staging change requires
 
@@ -963,7 +1003,7 @@ cargo run --release --example auto_gain_staging_research -- --library "<free-cc 
 | The clean limit, the reference level or the pass limit | A planning-session or owner decision first (see the plan), then the development run through `--path production`; a new holdout only with the planning session's agreement |
 | Chain speed | `chain_bench` with and without `--auto-gain-staging` against the saved baseline binary |
 | Audition (`audio/gain_staging_live.rs`, the preview worker, `sources.rs`) | The Rust lanes above, then the native probes above on a short, a medium and a long song, and the callback bench with and without the variable |
-| The Advanced row, its copy or the hook | `npm test`, `npm run build`, `npm run verify:headless`, and `npm run verify:landing-assets` (recapture the scripted captures with `npm run capture:landing` if it asks; never the owner's plates) |
+| The Loudness Target row, its copy or the hook | `npm test`, `npm run build`, `npm run verify:headless`, and `npm run verify:landing-assets` (recapture the scripted captures with `npm run capture:landing` if it asks; never the owner's plates) |
 
 ## Preset Fingerprint Harness
 

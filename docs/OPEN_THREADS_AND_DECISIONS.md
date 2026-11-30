@@ -1,5 +1,21 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-11-30 — Advanced layout relocation at Checkpoint L-B.** On branch
+> `claude/advanced-layout-06d0cc` (stacked on auto gain staging; not merged,
+> nothing pushed by the executor). After the owner's first look, the two
+> Beta features left the Advanced rail
+> ([plan](plans/2026-11-30-advanced-layout-relocation-execution-plan.md)):
+> auto gain staging is in the Loudness Target block, Smart Match is a pill
+> in the Equalizer header with a popover and bars on the graph. The rail,
+> the workspace scroll and the deck height match main's at 1360×740,
+> 1440×900, 1760×1125 and 1760×990 in every state (gates R1 to R3).
+> Rulings at Checkpoint L-A: Space stays play/pause (R6 amended to click and
+> Enter); `OWNER_DESK` is 1760×1125 because main's own rail scrolls at
+> 1760×990; the popover lives in a portal; the pill gains a dim `Match`.
+>
+> Open: the planning session's Checkpoint L-B grade; the owner's own look
+> at his window size.
+
 > **2026-11-27 — Auto gain staging at Checkpoint D: a fast estimate in
 > audition for priority Clean.** On branch `claude/auto-gain-staging-bf8b35`
 > (not merged; nothing pushed by the executor). On the reference song, a

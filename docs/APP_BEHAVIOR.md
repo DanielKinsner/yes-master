@@ -220,8 +220,26 @@ picks a reference song) replaces it. What it is and its limits are in
 (`docs/plans/2026-11-24-smart-match-execution-plan.md`).
 
 - **Where.** Standard shows one row in the right column under Loudness.
-  Advanced shows the same row as a rail card after Delivery Profile, plus the
-  six-band strip and the Match amount slider.
+  Advanced keeps it out of the right rail (advanced layout plan, 2026-11-30):
+  a pill in the Equalizer header, between the `EQUALIZER` label and the
+  reset button, opens a popover that holds the same row, the six-band strip,
+  the Match amount slider and the captions, and the Equalizer graph draws the
+  gaps and corrections as bars.
+- **The Advanced pill.** No reference: `Smart Match` and the Beta tag. With
+  a reference: a dim `Match`, the reference name (shortened to fit) and the
+  amount as a percentage, in the on styling, or the off styling when
+  switched off; an amber mark when the match is partial; busy while a pick
+  is measured; disabled in Album. Its accessible name is "Smart Match, <full
+  name>, <amount>%". The result line is always its polite live status and
+  its described-by text, and its tooltip on hover and keyboard focus (in
+  Album the pill's anchor takes focus, since the pill cannot).
+- **The popover.** It opens on click and Enter (Space stays play/pause, as on
+  every button) and closes on Escape, an outside click, or focus leaving it;
+  Escape returns focus to the pill. Tab runs from the pill into the popover
+  and on to the control after the pill. It sits above the pill inside the
+  window and costs the console no height. Without a reference it is where
+  `Choose reference…` lives. Only the pill's line is a live status, so a
+  change is announced once whether the popover is open or not.
 - **Choosing.** `Choose reference…` opens the audio file dialog. While the file
   is measured the line reads "Listening to your reference…" and the controls
   are busy. A pick that is measured switches Smart Match on at the current
@@ -251,14 +269,26 @@ picks a reference song) replaces it. What it is and its limits are in
   one undo step each.
 - **Standard at the minimum window.** At 1360×740 the line shows two lines and
   ends in an ellipsis when longer. The full line is on hover, read by screen
-  readers, and shown unclamped in Advanced. From 860 px tall it shows up to
-  four lines.
+  readers, and shown unclamped in Advanced's popover. From 860 px tall it
+  shows up to four lines.
 - **Advanced strip.** Per band (Sub, Bass, Low mids, Mids, Presence, Air): the
   gap to the reference and the correction applied, with capped bands marked.
-  Two captions: "Tone only. Loudness and width are not matched." and "Moves
+  Three captions: "Tone only. Loudness and width are not matched.", "Moves
   are applied before the compressor and limiter, so the final change can be
-  smaller on loud material." The Match amount slider runs 0–100% (default
-  50%) and is disabled without a reference.
+  smaller on loud material." and "On the graph, the outline is the gap and
+  the solid bar is what was closed." The Match amount slider runs 0–100%
+  (default 50%) and is disabled without a reference.
+- **Bars on the Equalizer graph.** In the Advanced deck's compact graph only,
+  under the curve and the nodes, never in the pointer's way. Per band,
+  between the six-band meter's own edges (20, 80, 250, 800, 2500, 6500 Hz and
+  min(Nyquist, 16 kHz)) and on the graph's ±12 dB scale: an outline from
+  0 dB to the gap, and a solid bar from 0 dB to the correction; cuts amber,
+  boosts blue. Outlines show whenever the track and the reference both have
+  a profile and the song is not in Album; solid bars only while Smart Match
+  is on; switched off, outlines only, dimmed. A bar beyond ±12 dB stops at
+  the plot's edge; a capped band ends in an amber cap mark. A correction of
+  0.05 dB or more is printed by its bar at 11 px, where it fits inside its
+  band; the bar always shows. The numbers are the strip's.
 - **Known limitation (G6).** The corrective EQ runs ahead of the compressor
   and limiter. On loud, heavily limited material the change measured on the
   finished master can be smaller than the move shown. The gate that checked
@@ -284,10 +314,19 @@ What it is and its limits are in `docs/PRODUCT.md`; the wording below is the
 plan's locked copy
 (`docs/plans/2026-11-24-auto-gain-staging-execution-plan.md`).
 
-- **Where.** Advanced only, in the Advanced Controls card under the gain,
-  loudness and ceiling knobs: the label `Auto gain staging` with a Beta tag,
-  an on/off switch, its line, and `Loudness priority` (`Clean` /
-  `Reach target`) while the switch is on. Standard shows nothing new.
+- **Where.** Advanced only, in the deck's Loudness Target block under the
+  loudness profile select, after a hairline (advanced layout plan,
+  2026-11-30): a head row with the label `Auto gain staging`, a Beta tag and
+  an on/off switch; while the switch is on, its line and the `Clean` /
+  `Reach target` tabs. `Loudness priority` names the tabs for screen readers
+  and is not shown. Off and in Album the block shows the head row alone: the
+  line is not drawn but stays the polite live status and is the head row's
+  tooltip on hover and keyboard focus (in Album the head row takes focus,
+  since the disabled switch cannot). On, the line shows the whole lines the
+  block has room for and ends in an ellipsis when longer, with the full line
+  in the same tooltip, so the deck never grows. Where the Equalizer has width
+  to spare beyond a 280 px plot, the block widens to 240 px. Standard shows
+  nothing new.
 - **The line.** It is built from the backend's readout:
   - off: "Sets the level for this song automatically, so it is limited only
     as much as your loudness needs.";
@@ -341,8 +380,9 @@ plan's locked copy
   resolution of the selected song, which shares the preview worker's permit
   and the live chain's cache.
 - **Standard and resets.** Switched on, it is an Advanced edit: entering
-  Standard asks to reset it, and Reset all, the return to Standard and the
-  card's own reset turn it off. Switched off, it keeps the chosen priority.
+  Standard asks to reset it, and Reset all and the return to Standard turn
+  it off. The Advanced Controls card's reset and the Equalizer's reset leave
+  it alone. Switched off, it keeps the chosen priority.
 - **Receipt.** When the song used the switch, the Track export receipt shows
   `Auto gain staging: off`, or the render's own line, for example
   `Auto gain staging: level in −3.3 dB · limiter drive 0.0 dB · limiting

@@ -291,6 +291,34 @@ every change that reached beyond its slice.
     reference name>, <amount>%", built from existing strings; it is not
     visible text. The card's root lost its rail classes and the jump anchor
     (both now on the pill).
+11. **Slice 3, the bars' details.** A capped band's amber cap mark gets a
+    dark halo and overhangs the bar slightly: amber on an amber (cut) bar
+    was invisible. The fit test for a printed value uses 0.6 em per
+    character, a conservative estimate of the UI font's figures. The top
+    band edge follows the song's sample rate (min(Nyquist, 16 kHz)), as the
+    meter's does; for 32 kHz and up it is 16 kHz.
+12. **After L-A, Escape while focus is on the page.** The Match amount's
+    number box blurs itself on Enter, so for a moment focus is on `<body>`
+    and an Escape reached nothing. A window-level listener, as SourceInsight
+    has, now closes the popover in that case (only when focus is on the page
+    itself) and returns focus to the pill.
+13. **Slice 4, the measuring hold (ruling 7).** The hold lives only in the
+    harness: Playwright rewrites the browser-only preview-mock chunk in
+    transit so its exported `mockInvoke` waits while
+    `globalThis.__previewHold` names a command. Nothing in the app, the
+    mock's source or any build changes; if the chunk's export changes shape
+    the hold fails loudly.
+14. **Slice 4, harness conveniences.** `--only label[,label]` runs chosen
+    scenarios for development and skips the coverage matrices, so a
+    filtered run cannot stand in for the lane. The state walk for Track
+    starts from the `smart-match-none` preview state, the clean seed whose
+    reference pick resolves in the mock. The popover's hit test samples
+    points 8 px inside its 10 px rounded corners (a point in a cut-away
+    corner is not part of it). The rewritten Advanced scenarios also run at
+    `OWNER_DESK`.
+15. **Housekeeping.** A line-ending-only change to `src-tauri/Cargo.toml`
+    appeared in this worktree at 10:51 (not from this work; no content
+    change); it was restored with `git checkout`, so R9 stays clean.
 
 ## Parking lot
 
@@ -326,3 +354,17 @@ Executor: an Opus session in worktree `advanced-layout-06d0cc`, branch
   sizes in the idle, in-use, popover-open and Album states (numbers in the
   checkpoint report). `npm test` passes except the landing-asset staleness
   gate, which the Slice 4 recapture clears (entry 9).
+- **After L-A** (`660d777`, `340fab7`): the pill's dim `Match` (ruling 5);
+  Escape closes the popover even while focus is momentarily on the page
+  (entry 12).
+- **Slice 3: done** (`65fed15`). The bars on the deck's EQ graph, pinned
+  by `VisualEqPanel.bars.test.tsx` (geometry with a capped and a clamped
+  band, the edges against `analysis.rs` and `smart_match.rs`) and an App
+  test that the graph and the table show the same numbers (R5).
+- **Slice 4: done** (`eb00e86` harness, `6779123` landing recapture, then
+  the documents). The Advanced Smart Match and gain staging scenarios are
+  rewritten for the new places; the `advanced-layout-*` scenarios gate R1
+  to R4, R6 and R7 in every named state at the four sizes. `npm test`
+  1052/1052, `npm run build`, `npm run verify:landing-assets` and
+  `npm run verify:headless` pass.
+- **Checkpoint L-B: reached, stopped for grading.**

@@ -12,6 +12,22 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
+## 2026-11-30 — Advanced layout: Smart Match and gain staging leave the rail (branch)
+
+Internal entry, not a release. On `claude/advanced-layout-06d0cc`, stacked on
+`claude/auto-gain-staging-bf8b35`; not merged.
+
+- The Advanced right rail is main's again: no Smart Match card and no gain
+  staging row, so it scrolls no more than main's at any size.
+- Auto gain staging sits in the Loudness Target block of the deck, under the
+  profile select: one row when off, the line and the Clean / Reach target
+  tabs when on, never making the deck taller.
+- Smart Match is a pill in the Equalizer header (`Smart Match` + Beta, or a
+  dim `Match`, the reference and the amount) whose popover holds the card
+  unchanged plus one caption; the Equalizer graph draws each band's gap and
+  correction as bars.
+- No engine, binding, Standard or sound change.
+
 ## 2026-11-27 — Auto gain staging: a fast estimate in audition (branch)
 
 Internal entry, not a release. On `claude/auto-gain-staging-bf8b35`, not

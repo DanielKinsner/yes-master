@@ -223,9 +223,11 @@ the compressor and limiter.
   measured on the finished master can be smaller than the move shown. The EQ
   stage itself does what is asked. The Advanced strip's second caption says so.
 - **Where it lives.** Standard has one row under Loudness: the label, a Beta
-  tag, the reference controls and a result line. Advanced adds a six-band strip
-  (the gap to the reference and how much of it is closed) and the Match amount
-  slider.
+  tag, the reference controls and a result line. In Advanced it sits beside
+  the Equalizer it shapes: a pill in the Equalizer header shows the reference
+  and the amount, its popover holds the same row, a six-band strip (the gap
+  to the reference and how much of it is closed) and the Match amount slider,
+  and the Equalizer graph draws the gap and the closed part as bars.
 - **Per song, never per preset.** Saving a preset never stores a reference,
   and applying a preset keeps the song's reference.
 - **Standard-managed.** The reference and its switch survive Standard's resets
@@ -255,7 +257,8 @@ note (Checkpoint C) is `docs/reviews/2026-11-25-auto-gain-staging-phase-c.md`.
   gain as the loudness target needs. The drive is chosen on the delivered
   loudness, after the export's sample-rate conversion and its final checks.
   The existing landing and peak protection stay the last, exact step.
-- **Off by default.** It is a switch in Advanced with a Beta tag. Off, or
+- **Off by default.** It is a switch in Advanced, in the Loudness Target block
+  beside the loudness it serves, with a Beta tag. Off, or
   inert (no loudness target, Album mode, or no usable measurement), the chain
   and its renders are bit-identical to before the feature. Turning it on by
   default, raising the clean limit or moving the reference level needs an
