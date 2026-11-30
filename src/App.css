@@ -9046,13 +9046,18 @@ button.chain-stage:hover .chain-stage-label { color: var(--text-0); }
   justify-content: flex-start;
   gap: 0.35rem;
 }
+/* Tidy-up after the owner's look: with the gain staging row under it, the
+   select spans the block, so its edges line up with the hairline and the
+   row (it stopped at 220 px inside a 240 px block). */
+.loudness-target-block.has-ags .loudness-profile-select { max-width: none; }
+/* The hairline sits midway: the block's 0.35rem gap above, 0.35rem below. */
 .ags-slot {
   flex: 1 1 0;
   align-self: stretch;
-  min-height: calc(18px + 0.3rem + 1px);
+  min-height: calc(18px + 0.35rem + 1px);
   contain: size;
   border-top: 1px solid var(--hairline);
-  padding-top: 0.3rem;
+  padding-top: 0.35rem;
 }
 .ags-slot .ags-row {
   position: relative;
