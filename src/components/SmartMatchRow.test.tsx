@@ -172,6 +172,16 @@ describe("SmartMatchRow", () => {
     await act(async () => root.unmount());
   });
 
+  it("can show its line without being a second live status (the Advanced popover)", async () => {
+    const view = makeView();
+    const { container, root } = await render(<SmartMatchRow view={view} {...actions()} live={false} />);
+    const line = container.querySelector(".smart-match-line")!;
+    expect(line.textContent).toBe(view.line);
+    expect(line.getAttribute("role")).toBeNull();
+    expect(line.getAttribute("aria-live")).toBeNull();
+    await act(async () => root.unmount());
+  });
+
   it("marks numbers from the previous settings as pending", async () => {
     const { container, root } = await render(<SmartMatchRow view={makeView({ pending: true })} {...actions()} />);
     expect(container.querySelector('[role="status"]')?.classList.contains("is-pending")).toBe(true);
@@ -197,7 +207,9 @@ describe("SmartMatchCard (Advanced)", () => {
     expect(closed[1].classList.contains("is-capped")).toBe(true);
     expect(closed[1].getAttribute("aria-label")).toBe("Bass correction −4.0 dB, limited by a cap");
     expect(closed[0].classList.contains("is-capped")).toBe(false);
-    expect(container.querySelector("#jump-smart-match")).not.toBeNull();
+    // Advanced layout plan L8: the jump anchor moved to the Equalizer pill;
+    // the card is the popover's content now.
+    expect(container.querySelector("#jump-smart-match")).toBeNull();
     await act(async () => root.unmount());
   });
 

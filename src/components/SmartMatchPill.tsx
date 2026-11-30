@@ -1,0 +1,252 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
+import type { SmartMatchView } from "../lib/smart-match";
+import { SMART_MATCH_COPY, displayReferenceName } from "../lib/smart-match";
+import { SmartMatchCard, type SmartMatchActions } from "./SmartMatchRow";
+
+// Smart Match in Advanced (advanced layout plan, 2026-11-30, L8 to L12): a
+// pill in the Equalizer header. It shows the reference and the amount at a
+// glance; clicking it opens a popover holding today's Advanced card (the row,
+// the six-band table, the Match amount and the captions) plus one caption for
+// the bars on the graph. The popover is `position: fixed` in a portal at the
+// end of <body>, so it costs the deck no height and nothing clips or offsets
+// it (the console's finished entrance animation leaves an identity transform
+// on `.console-controls`, which would otherwise become its containing block
+// and clip it). Tab still runs in reading order: pill, the popover's controls,
+// then the control after the pill.
+//
+// The anchored-disclosure behaviour follows SourceInsight: outside click and
+// Escape close it. Focus leaving it closes it too; Escape returns focus to the
+// pill. The result line is always mounted as the pill's live status and
+// described-by text, so a screen reader hears what it heard in the rail card.
+
+/// The one new visible string the plan approves (L11).
+export const SMART_MATCH_GRAPH_CAPTION = SMART_MATCH_COPY.graphCaption;
+
+const VIEWPORT_MARGIN = 8;
+const PILL_GAP = 6;
+
+const TABBABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function tabbables(root: ParentNode): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(TABBABLE)).filter(
+    (el) => el.tabIndex >= 0 && el.getClientRects().length > 0,
+  );
+}
+
+function percent(amount: number): string {
+  return `${Math.round(amount * 100)}%`;
+}
+
+export function SmartMatchPill({
+  view,
+  onChoose,
+  onToggle,
+  onRemove,
+  onAmount,
+}: SmartMatchActions & { view: SmartMatchView; onAmount: (amount: number) => void }) {
+  const [open, setOpen] = useState(false);
+  const anchorRef = useRef<HTMLDivElement | null>(null);
+  const pillRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const panelId = useId();
+  const lineId = useId();
+  const album = view.state === "album_disabled";
+  // L12: Album disables the pill, and closes the popover if it was open.
+  const shown = open && !album;
+  const hasReference = view.name !== null && !album;
+
+  useEffect(() => {
+    if (album) setOpen(false);
+  }, [album]);
+
+  // The pill and its popover are one widget for focus and clicks.
+  const inside = (node: Node | null): boolean =>
+    !!node && (!!anchorRef.current?.contains(node) || !!panelRef.current?.contains(node));
+
+  // Outside click closes it (SourceInsight's rule).
+  useEffect(() => {
+    if (!shown) return;
+    const onDown = (event: Event) => {
+      const target = event.target as Node;
+      if (anchorRef.current?.contains(target) || panelRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    window.addEventListener("pointerdown", onDown);
+    return () => window.removeEventListener("pointerdown", onDown);
+  }, [shown]);
+
+  // R6: fully inside the window. Above the pill when it fits there (the deck
+  // sits low in the window), else on whichever side has more room, scrolling
+  // inside itself only if even that is too short.
+  useLayoutEffect(() => {
+    if (!shown) return;
+    const place = () => {
+      const panel = panelRef.current;
+      const pill = pillRef.current;
+      if (!panel || !pill) return;
+      const viewWidth = document.documentElement.clientWidth || window.innerWidth;
+      const viewHeight = document.documentElement.clientHeight || window.innerHeight;
+      const r = pill.getBoundingClientRect();
+      const above = r.top - PILL_GAP - VIEWPORT_MARGIN;
+      const below = viewHeight - r.bottom - PILL_GAP - VIEWPORT_MARGIN;
+      panel.style.maxHeight = "";
+      const natural = panel.offsetHeight;
+      const placeAbove = natural <= above || above >= below;
+      const room = Math.max(0, placeAbove ? above : below);
+      if (natural > room) panel.style.maxHeight = `${Math.floor(room)}px`;
+      const height = Math.min(natural, room);
+      const width = panel.offsetWidth;
+      const left = Math.max(
+        VIEWPORT_MARGIN,
+        Math.min(r.right - width, viewWidth - VIEWPORT_MARGIN - width),
+      );
+      const top = placeAbove ? r.top - PILL_GAP - height : r.bottom + PILL_GAP;
+      panel.style.left = `${Math.round(left)}px`;
+      panel.style.top = `${Math.round(top)}px`;
+      panel.dataset.placement = placeAbove ? "above" : "below";
+    };
+    place();
+    window.addEventListener("resize", place);
+    // The workspace scrolls at the smallest window; follow the pill.
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [shown, view]);
+
+  // Keys from the portal reach here through React's tree.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!shown) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      pillRef.current?.focus();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const panel = panelRef.current;
+    const pill = pillRef.current;
+    if (!panel || !pill) return;
+    const inPanel = tabbables(panel);
+    const target = event.target as HTMLElement;
+    if (target === pill && !event.shiftKey) {
+      // Into the popover, as if it followed the pill in the page.
+      event.preventDefault();
+      (inPanel[0] ?? panel).focus();
+    } else if (panel.contains(target) && event.shiftKey && (target === panel || target === inPanel[0])) {
+      event.preventDefault();
+      pill.focus();
+    } else if (panel.contains(target) && !event.shiftKey && (inPanel.length === 0 || target === inPanel[inPanel.length - 1])) {
+      // Out of the popover to whatever follows the pill; leaving closes it.
+      event.preventDefault();
+      const page = tabbables(document).filter((el) => !panel.contains(el));
+      const next = page[page.indexOf(pill) + 1];
+      setOpen(false);
+      (next ?? pill).focus();
+    }
+  };
+
+  // Focus leaving the pill and its popover closes it. Decided once the focus
+  // change has settled: a focused control that a re-render removed, or the
+  // window handing focus to a native file dialog, is not focus leaving.
+  const onBlur = (event: FocusEvent<HTMLDivElement>) => {
+    if (!shown) return;
+    const next = event.relatedTarget as Node | null;
+    if (next && inside(next)) return;
+    window.setTimeout(() => {
+      if (!anchorRef.current) return;
+      const active = document.activeElement;
+      if (active && inside(active)) return;
+      if (!active || active === document.body) {
+        // Lost, not moved: keep the popover and keep keyboard users in it.
+        panelRef.current?.focus();
+        return;
+      }
+      setOpen(false);
+    }, 0);
+  };
+
+  return (
+    <div
+      ref={anchorRef}
+      className={"smart-match-pill-anchor" + (shown ? " is-open" : "")}
+      onKeyDown={onKeyDown}
+      onBlur={onBlur}
+      // A disabled pill cannot take focus; its anchor does, so keyboard users
+      // still reach the Album sentence (the Width slider's anchor pattern).
+      tabIndex={album ? 0 : undefined}
+      aria-describedby={album ? lineId : undefined}
+    >
+      <button
+        ref={pillRef}
+        id="jump-smart-match"
+        type="button"
+        className={
+          "smart-match-pill" +
+          (hasReference ? (view.enabled ? " is-on" : " is-off") : "") +
+          (hasReference && view.partial ? " is-partial" : "")
+        }
+        data-state={view.state}
+        aria-haspopup="dialog"
+        aria-expanded={shown}
+        aria-controls={shown ? panelId : undefined}
+        aria-describedby={lineId}
+        aria-busy={view.measuring || undefined}
+        aria-label={
+          hasReference ? `${SMART_MATCH_COPY.label}, ${view.name}, ${percent(view.amount)}` : undefined
+        }
+        disabled={album}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {hasReference ? (
+          <>
+            <span className="smart-match-pill-name">{displayReferenceName(view.name ?? "")}</span>
+            <span className="smart-match-pill-amount">{percent(view.amount)}</span>
+          </>
+        ) : (
+          <>
+            <span className="smart-match-pill-label">{SMART_MATCH_COPY.label}</span>
+            <span className="smart-match-beta">{SMART_MATCH_COPY.tag}</span>
+          </>
+        )}
+      </button>
+      <p id={lineId} className="sr-only" role="status" aria-live="polite">
+        {view.line}
+      </p>
+      {/* The result line on hover and keyboard focus; the status above
+          already carries it for assistive technology. */}
+      <span className="smart-match-pill-tip" aria-hidden="true">
+        {view.line}
+      </span>
+      {shown &&
+        createPortal(
+          <div
+            ref={panelRef}
+            id={panelId}
+            className="smart-match-popover"
+            role="dialog"
+            aria-label={SMART_MATCH_COPY.label}
+            // Clicking a non-focusable part of the popover focuses the
+            // popover itself, so it does not read as focus leaving.
+            tabIndex={-1}
+          >
+            <SmartMatchCard
+              view={view}
+              onChoose={onChoose}
+              onToggle={onToggle}
+              onRemove={onRemove}
+              onAmount={onAmount}
+              live={false}
+            >
+              <p className="smart-match-caption">{SMART_MATCH_GRAPH_CAPTION}</p>
+            </SmartMatchCard>
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}

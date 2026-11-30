@@ -57,6 +57,9 @@ export const SMART_MATCH_COPY = {
   stripCaption: "Tone only. Loudness and width are not matched.",
   stripCaptionDynamics:
     "Moves are applied before the compressor and limiter, so the final change can be smaller on loud material.",
+  /// Advanced layout plan L11 (2026-11-30): the popover's third caption, for
+  /// the bars on the Equalizer graph.
+  graphCaption: "On the graph, the outline is the gap and the solid bar is what was closed.",
 } as const;
 
 /// The reference's name as shown: shortened with an ellipsis beyond 60

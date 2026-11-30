@@ -19,6 +19,9 @@ import { RightRail, MasterOutPanel } from "./components/RightRail";
 import { VisualEqPanel } from "./components/VisualEqPanel";
 import { AutoGainStagingRow, type AutoGainStagingActions } from "./components/AutoGainStagingRow";
 import type { AutoGainStagingView } from "./lib/auto-gain-staging";
+import { SmartMatchPill } from "./components/SmartMatchPill";
+import type { SmartMatchActions } from "./components/SmartMatchRow";
+import type { SmartMatchView } from "./lib/smart-match";
 import { AlbumPanel } from "./components/AlbumPanel";
 import { AlbumExportCompletion } from "./components/AlbumExportCompletion";
 import { Knob, intensityLabel } from "./components/Knob";
@@ -583,13 +586,6 @@ function App() {
               canResetAll={hasNonManagedEdits(tm.selectedSettings)}
               liveGr={tm.transport.compressionGr}
               isPlayingMaster={tm.transport.isPlaying && tm.transport.playbackKind === "master"}
-              smartMatch={{
-                view: tm.smartMatch,
-                onChoose: () => void tm.chooseSmartMatchReference(),
-                onToggle: tm.toggleSmartMatch,
-                onRemove: tm.removeSmartMatchReference,
-                onAmount: tm.setSmartMatchAmount,
-              }}
             />
           ) : undefined
         }
@@ -1564,6 +1560,13 @@ function TrackMaster({ tm }: { tm: ReturnType<typeof useTrackMaster> }) {
           onResetTone={tm.resetToneControls}
           onLoudnessTargetProfile={tm.setLoudnessTargetProfile}
           spectrumDb={tm.transport.spectrumDb}
+          smartMatch={{
+            view: tm.smartMatch,
+            onChoose: () => void tm.chooseSmartMatchReference(),
+            onToggle: tm.toggleSmartMatch,
+            onRemove: tm.removeSmartMatchReference,
+            onAmount: tm.setSmartMatchAmount,
+          }}
           autoGainStaging={{
             view: tm.autoGainStaging,
             onToggle: tm.toggleAutoGainStaging,
@@ -2162,6 +2165,7 @@ export function Macros({
   onResetTone,
   onLoudnessTargetProfile,
   spectrumDb,
+  smartMatch,
   autoGainStaging,
 }: {
   settings: MasteringSettings;
@@ -2185,6 +2189,9 @@ export function Macros({
   // means no spectrum yet (idle / Original playback); VisualEqPanel
   // simply omits the spectrum layer in that case.
   spectrumDb: number[];
+  /// Smart Match (Beta). Advanced layout plan L8: a pill in the Equalizer
+  /// header whose popover holds the card. Absent in isolated renders.
+  smartMatch?: SmartMatchActions & { view: SmartMatchView; onAmount: (amount: number) => void };
   /// Auto gain staging (Beta). Advanced layout plan L2: it sits in the
   /// Loudness Target block. Absent in isolated renders.
   autoGainStaging?: AutoGainStagingActions & { view: AutoGainStagingView };
@@ -2273,6 +2280,15 @@ export function Macros({
       <div className="equalizer-block">
         <div className="equalizer-block-head">
           <span className="section-label">EQUALIZER</span>
+          {smartMatch && (
+            <SmartMatchPill
+              view={smartMatch.view}
+              onChoose={smartMatch.onChoose}
+              onToggle={smartMatch.onToggle}
+              onRemove={smartMatch.onRemove}
+              onAmount={smartMatch.onAmount}
+            />
+          )}
           <PanelResetButton
             label="Reset intensity & EQ to flat"
             onClick={onResetTone}

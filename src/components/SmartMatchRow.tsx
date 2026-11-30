@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { SmartMatchView } from "../lib/smart-match";
 import {
   SMART_MATCH_BAND_LABELS,
@@ -8,7 +9,8 @@ import { NumberField } from "./fields";
 
 // Smart Match (plan Slice 7). One row: the label, the Beta tag, the controls
 // and the result line from the locked copy table. Standard shows the row;
-// Advanced adds the six-band strip and the Match amount slider.
+// Advanced adds the six-band strip and the Match amount slider, inside the
+// Equalizer pill's popover (advanced layout plan L9, `SmartMatchPill`).
 
 export interface SmartMatchActions {
   onChoose: () => void;
@@ -22,7 +24,14 @@ export function SmartMatchRow({
   onToggle,
   onRemove,
   className = "",
-}: SmartMatchActions & { view: SmartMatchView; className?: string }) {
+  live = true,
+}: SmartMatchActions & {
+  view: SmartMatchView;
+  className?: string;
+  /// False when another element already carries the line as the live status
+  /// (the Advanced pill), so a change is announced once.
+  live?: boolean;
+}) {
   const album = view.state === "album_disabled";
   const hasReference = view.name !== null && !album;
   const busy = view.measuring;
@@ -97,8 +106,8 @@ export function SmartMatchRow({
           (view.partial ? " is-partial" : "") +
           (view.pending ? " is-pending" : "")
         }
-        role="status"
-        aria-live="polite"
+        role={live ? "status" : undefined}
+        aria-live={live ? "polite" : undefined}
         title={view.line}
       >
         {view.line}
@@ -114,29 +123,34 @@ function signed(db: number): string {
 
 /// Advanced: the row, the six-band strip (per band: the gap to the reference
 /// and how much of it the match closes), the Match amount slider and the
-/// strip captions.
+/// strip captions. Shown in the Equalizer pill's popover; `children` go
+/// after the captions (the popover's graph caption, plan L11).
 export function SmartMatchCard({
   view,
   onChoose,
   onToggle,
   onRemove,
   onAmount,
-}: SmartMatchActions & { view: SmartMatchView; onAmount: (amount: number) => void }) {
+  live = true,
+  children,
+}: SmartMatchActions & {
+  view: SmartMatchView;
+  onAmount: (amount: number) => void;
+  live?: boolean;
+  children?: ReactNode;
+}) {
   const album = view.state === "album_disabled";
   const bands = view.bands;
   return (
-    <section
-      id="jump-smart-match"
-      className="rail-section rail-card-smart-match"
-      aria-label={SMART_MATCH_COPY.label}
-    >
-      <div className="rail-card-body">
+    <div className="smart-match-card">
+      <div className="smart-match-card-body">
         <SmartMatchRow
           view={view}
           onChoose={onChoose}
           onToggle={onToggle}
           onRemove={onRemove}
           className="is-advanced"
+          live={live}
         />
         {!album && (
           <>
@@ -199,9 +213,10 @@ export function SmartMatchCard({
             />
             <p className="smart-match-caption">{SMART_MATCH_COPY.stripCaption}</p>
             <p className="smart-match-caption">{SMART_MATCH_COPY.stripCaptionDynamics}</p>
+            {children}
           </>
         )}
       </div>
-    </section>
+    </div>
   );
 }

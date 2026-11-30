@@ -631,6 +631,53 @@ describe("Advanced layout relocation", () => {
     });
   });
 
+  it("puts Smart Match in the Equalizer header as a pill, not the rail (L1, L8)", async () => {
+    const chooseSmartMatchReference = vi.fn();
+    mocks.tm = advancedState({ chooseSmartMatchReference });
+    const { container, root } = await renderApp();
+
+    expect(container.querySelector('.right-rail [class*="smart-match"]')).toBeNull();
+    const head = container.querySelector(".equalizer-block-head")!;
+    const parts = Array.from(head.children).map((el) => el.className);
+    // Between the EQUALIZER label and the reset button.
+    expect(parts[0]).toContain("section-label");
+    expect(parts[1]).toContain("smart-match-pill-anchor");
+    expect(parts[2]).toContain("panel-reset-button");
+    const pill = head.querySelector<HTMLButtonElement>("#jump-smart-match")!;
+    expect(pill.classList.contains("smart-match-pill")).toBe(true);
+    await act(async () => {
+      pill.click();
+    });
+    await act(async () => {
+      // The popover is portalled to <body> (it must not be clipped by the deck).
+      document.querySelector<HTMLButtonElement>(".smart-match-popover .smart-match-choose")!.click();
+    });
+    expect(chooseSmartMatchReference).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
+  it("keeps the Smart Match pill visible and disabled in Album (L12)", async () => {
+    mocks.tm = advancedState({
+      mode: "album",
+      smartMatch: {
+        state: "album_disabled", name: null, enabled: true, amount: 0.5,
+        line: "Smart Match applies to Track Master, not Album renders.",
+        partial: false, measuring: false, pending: false, bands: null,
+      },
+    });
+    const { container, root } = await renderApp();
+
+    expect(container.querySelector('.right-rail [class*="smart-match"]')).toBeNull();
+    expect(container.querySelector<HTMLButtonElement>(".equalizer-block-head #jump-smart-match")!.disabled).toBe(true);
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
   it("still turns auto gain staging off from Reset all (the Standard-managed reset)", async () => {
     // The effect of the reset is pinned in standard-managed.test.ts; this pins
     // that Reset all, now the only rail control that reaches the switch,
