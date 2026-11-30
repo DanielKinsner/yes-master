@@ -602,51 +602,174 @@ fn the_estimate_lands_near_the_exact_drive() {
     );
 }
 
-/// Slice 8, why Reach target has no fast estimate. On this bright signal the
-/// export's Reach target search stops early at its no-progress peak check,
-/// because the final check's qualified peak (its finite-sinc half) holds the
-/// loudness down at low drives. The shipped behaviour: no estimate, so
-/// audition waits for the exact result. The research readings show the
-/// hole: the lowpass reading, alone or checked once on the last pass, lands
-/// about 10 dB above the exact drive; only the qualified reading on every
-/// pass, at close to the export's cost, follows it.
+/// Slice 8, why Reach target has no fast estimate, restated after V1
+/// (2026-11-30). On this bright signal the export's final check reads a
+/// higher peak (the qualified meter's finite-sinc half) than any cheap
+/// reading, so the research readings miss the exact drive by far. At -6 the
+/// search stops by the peak check, past the clean limit, and the lowpass
+/// reading lands more than 1.5 dB above it. At -9 the search now reaches the
+/// target (before V1 its peak check fired at a dip below the clean cap and
+/// the line blamed the song's peaks), and the lowpass and once-verified
+/// readings land more than 1.5 dB below it. Only the qualified reading on
+/// every pass, at close to the export's cost, follows it. The shipped
+/// behaviour: no estimate, so audition waits for the exact result.
 #[test]
 fn reach_target_on_bright_material_has_no_estimate() {
-    use crate::gain_staging::{estimate_preview_with, EstimatePeak};
+    use crate::gain_staging::{
+        estimate_preview_with, EstimatePeak, CLEAN_LIMIT_DB, TARGET_TOLERANCE_LU,
+    };
     let pcm = music_like();
-    let settings = switched_on(-9.0, LoudnessPriority::ReachTarget);
-    let (path, mtime) = source("estimate-reach-9");
+    for (target, name) in [(-6.0, "estimate-reach-6"), (-9.0, "estimate-reach-9")] {
+        let settings = switched_on(target, LoudnessPriority::ReachTarget);
+        let (path, mtime) = source(name);
+        let key = Key::new(&path, mtime, &settings).unwrap();
+        let cancel = AtomicBool::new(false);
+        assert!(estimate(&key, &pcm, &settings, None, &cancel)
+            .unwrap()
+            .is_none());
+        let exact = resolve_cached(&key, &pcm, &settings, None, &cancel)
+            .unwrap()
+            .expect("active")
+            .exact;
+        let drive = |peak| {
+            let (est, _) = estimate_preview_with(
+                &pcm.samples,
+                pcm.sample_rate,
+                pcm.channels,
+                &settings,
+                None,
+                peak,
+                0.0,
+                None,
+            )
+            .unwrap()
+            .expect("active");
+            est.gains.limiter_drive_db - exact.gains.limiter_drive_db
+        };
+        let qualified = drive(EstimatePeak::Qualified);
+        assert!(
+            qualified.abs() <= 0.5,
+            "{target}: qualified {qualified:+.3} dB"
+        );
+        if exact.gains.stopped_by_peak_check {
+            assert_eq!(target, -6.0, "{exact:?}");
+            assert!(exact.gains.limiter_load_db > CLEAN_LIMIT_DB, "{exact:?}");
+            let gap = drive(EstimatePeak::Lowpass);
+            assert!(gap > 1.5, "lowpass {gap:+.3} dB: the recorded overshoot");
+        } else {
+            assert_eq!(target, -9.0, "{exact:?}");
+            assert!(
+                exact.delivered_lufs >= target - TARGET_TOLERANCE_LU,
+                "{exact:?}"
+            );
+            for peak in [EstimatePeak::Lowpass, EstimatePeak::Verified] {
+                let gap = drive(peak);
+                assert!(gap < -1.5, "{peak:?} {gap:+.3} dB: the recorded miss");
+            }
+        }
+    }
+}
+
+/// V1 (2026-11-30 verification): on Reach target's peak-check stop the
+/// export delivers its best pass (the loudest, or the lightest within
+/// 0.1 LU of it), never the pass that tripped the stop. The gains, load and
+/// loudness it reports describe that pass, its audio is exactly the chain
+/// built from those gains (rule 9), and audition resolves the same gains
+/// without rendering the pass again.
+#[test]
+fn a_peak_check_stop_delivers_its_best_pass() {
+    use crate::gain_staging::{render_export, DriveStop, NO_PROGRESS_LOUDNESS_LU};
+    let pcm = music_like();
+    let target = -6.0;
+    let settings = switched_on(target, LoudnessPriority::ReachTarget);
+    let encoding = ExportEncoding::default();
+    let mut export = settings.clone();
+    export.volume_match = false;
+    let rate = encoding.delivery_rate(export.effective_sample_rate(pcm.sample_rate));
+    let bits = encoding.delivery_bits(export.effective_bit_depth());
+    let outcome = render_export(
+        &pcm.samples,
+        pcm.sample_rate,
+        pcm.channels,
+        &mut export,
+        rate,
+        bits,
+        None,
+        &|_| {},
+    )
+    .unwrap()
+    .expect("active");
+    assert_eq!(outcome.stop, DriveStop::PeakCheck);
+    let passes = &outcome.history;
+    let k = outcome.delivered_pass;
+    assert_eq!(passes.len(), outcome.passes);
+    assert!(
+        k + 1 < passes.len(),
+        "not the pass that tripped the stop: {passes:?}"
+    );
+    let loudest = passes
+        .iter()
+        .map(|p| p.delivered_lufs)
+        .fold(f32::NEG_INFINITY, f32::max);
+    assert!(
+        loudest - passes[k].delivered_lufs < NO_PROGRESS_LOUDNESS_LU,
+        "{passes:?}"
+    );
+    for p in passes {
+        assert!(
+            loudest - p.delivered_lufs >= NO_PROGRESS_LOUDNESS_LU
+                || p.drive_db >= passes[k].drive_db,
+            "a lighter pass was as loud: {passes:?}"
+        );
+    }
+    let gains = export.advanced.gain_staging_resolved.expect("resolved");
+    assert_eq!(gains.limiter_drive_db, passes[k].drive_db);
+    assert_eq!(gains.limiter_load_db, passes[k].load_db);
+    assert!(gains.stopped_by_peak_check && !gains.stopped_at_clean_limit);
+    assert_eq!(outcome.measured.lufs, passes[k].delivered_lufs);
+    let last = passes[passes.len() - 1];
+    assert!(last.load_db > gains.limiter_load_db, "{passes:?}");
+
+    // Rule 9: the chain built from the reported gains, through the export's
+    // own conversion and finalizer.
+    let mut built = export.clone();
+    built.advanced.gain_staging_resolved = Some(gains);
+    let ch = usize::from(pcm.channels);
+    let mut chain = crate::dsp::MasteringChain::new(pcm.sample_rate, ch, &built);
+    let mut rendered = pcm.samples.to_vec();
+    chain.process_interleaved(&mut rendered, ch);
+    chain.flush_render_tail(&mut rendered, ch);
+    let mut expected = if rate != pcm.sample_rate {
+        crate::sample_rate::convert_interleaved(&rendered, pcm.sample_rate, rate, pcm.channels)
+            .unwrap()
+    } else {
+        rendered
+    };
+    let measured = crate::output_protection::finalize(
+        &mut expected,
+        rate,
+        pcm.channels,
+        bits,
+        Some(target),
+        export.effective_ceiling_dbtp(),
+        None,
+    )
+    .unwrap();
+    assert_eq!(expected.len(), outcome.samples.len());
+    assert!(expected
+        .iter()
+        .zip(&outcome.samples)
+        .all(|(a, b)| a.to_bits() == b.to_bits()));
+    assert_eq!(measured.lufs, outcome.measured.lufs);
+
+    // Audition resolves the same pass.
+    let (path, mtime) = source("peak-check-best-pass");
     let key = Key::new(&path, mtime, &settings).unwrap();
-    let cancel = AtomicBool::new(false);
-    assert!(estimate(&key, &pcm, &settings, None, &cancel)
-        .unwrap()
-        .is_none());
-    let exact = resolve_cached(&key, &pcm, &settings, None, &cancel)
-        .unwrap()
-        .expect("active")
-        .exact;
-    assert!(exact.gains.stopped_by_peak_check, "{exact:?}");
-    let drive = |peak| {
-        let (est, _) = estimate_preview_with(
-            &pcm.samples,
-            pcm.sample_rate,
-            pcm.channels,
-            &settings,
-            None,
-            peak,
-            0.0,
-            None,
-        )
+    let live = resolve_cached(&key, &pcm, &settings, None, &AtomicBool::new(false))
         .unwrap()
         .expect("active");
-        est.gains.limiter_drive_db - exact.gains.limiter_drive_db
-    };
-    let qualified = drive(EstimatePeak::Qualified);
-    assert!(qualified.abs() <= 0.5, "qualified {qualified:+.3} dB");
-    for peak in [EstimatePeak::Lowpass, EstimatePeak::Verified] {
-        let gap = drive(peak);
-        assert!(gap > 1.5, "{peak:?} {gap:+.3} dB: the recorded overshoot");
-    }
+    assert_eq!(live.exact.gains, gains);
+    assert_eq!(live.exact.delivered_lufs, outcome.measured.lufs);
 }
 
 /// Slice 8: Reach target never produces an estimate. The worker sends no

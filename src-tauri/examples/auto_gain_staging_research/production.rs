@@ -246,6 +246,81 @@ impl EstimateVariant {
     }
 }
 
+/// V1 (2026-11-30 verification): every pass of the export's drive search,
+/// with the pass delivered, for each Standard Style and loudness with Clean,
+/// and with Reach target where Clean stopped at the clean limit (the F1 case
+/// set). The delivery is the one these settings describe, as audition
+/// resolves it, so the delivered gains compare bit for bit with F1's exact
+/// resolutions.
+pub(super) fn pass_history_song(song: &Song) -> Result<Vec<serde_json::Value>, String> {
+    let src = load(song, None)?;
+    let ch = src.channels as u16;
+    let level = yes_master_lib::analysis::measure_source_level(&src.samples, src.rate, ch)
+        .map_err(|e| format!("{}: {e}", song.label))?;
+    let mut rows = Vec::new();
+    for (style, preset) in standard_styles() {
+        for target in STANDARD_TARGETS {
+            let base =
+                standard_export_settings(preset.clone(), target, src.profile, Some(src.lufs));
+            let mut priorities = vec![LoudnessPriority::Clean];
+            let mut i = 0;
+            while i < priorities.len() {
+                let priority = priorities[i];
+                i += 1;
+                let mut s = base.clone();
+                s.volume_match = false;
+                s.advanced.auto_gain_staging = Some(AutoGainStagingSettings {
+                    enabled: true,
+                    priority,
+                });
+                let rate = s.effective_sample_rate(src.rate);
+                let bits = s.effective_bit_depth();
+                let t0 = Instant::now();
+                let Some(out) = yes_master_lib::gain_staging::render_with_level(
+                    &src.samples,
+                    src.rate,
+                    ch,
+                    &mut s,
+                    Some(&level),
+                    rate,
+                    bits,
+                    None,
+                    &|_| {},
+                )
+                .map_err(|e| format!("{}: {e}", song.label))?
+                else {
+                    continue;
+                };
+                let g = s.advanced.gain_staging_resolved.unwrap_or_default();
+                if priority == LoudnessPriority::Clean && g.stopped_at_clean_limit {
+                    priorities.push(LoudnessPriority::ReachTarget);
+                }
+                let history: Vec<serde_json::Value> = out
+                    .history
+                    .iter()
+                    .map(|p| {
+                        serde_json::json!({"drive_db": p.drive_db, "load_db": p.load_db,
+                            "delivered_lufs": p.delivered_lufs})
+                    })
+                    .collect();
+                rows.push(serde_json::json!({
+                    "song": song.label, "group": song.group, "style": style, "target": target,
+                    "priority": format!("{priority:?}"),
+                    "stop": format!("{:?}", out.stop), "passes": out.passes,
+                    "delivered_pass": out.delivered_pass, "history": history,
+                    "delivered_lufs": out.measured.lufs, "true_peak_dbtp": out.measured.true_peak_dbtp,
+                    "level_in_db": g.level_in_db, "drive_db": g.limiter_drive_db,
+                    "load_db": g.limiter_load_db,
+                    "stopped_at_clean_limit": g.stopped_at_clean_limit,
+                    "stopped_by_peak_check": g.stopped_by_peak_check,
+                    "seconds": t0.elapsed().as_secs_f64(),
+                }));
+            }
+        }
+    }
+    Ok(rows)
+}
+
 pub(super) fn estimate_check_song(
     song: &Song,
     variants: &[EstimateVariant],

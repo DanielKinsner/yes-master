@@ -416,6 +416,104 @@ fn clean_never_exceeds_the_clean_limit_or_lands_above_the_target() {
     }
 }
 
+/// V1 on the real bright song, in the slow fixture lane:
+/// `AMS_RUN_REAL_FIXTURE` set and `AMS_BRIGHT_FIXTURE_PATH` naming the
+/// 2026-11-30 verification's Funkorama source (`funk.wav`, 44.1 kHz stereo).
+/// Universal, Custom, ceiling -1, 24-bit, Reach target:
+///
+/// - full song at -11 and -9: the peak check stops the search and the export
+///   delivers its best pass, the tester's -11.51 LUFS at 11.6 dB of limiting
+///   and -11.59 LUFS at 14.2 dB, not the last (-11.70 at 15.6 dB, -11.77 at
+///   20.2 dB);
+/// - the tester's 60 s clip at -11: no stop at the dip below the clean cap,
+///   so Reach target ends at least as loud as Clean (A4), which once
+///   stopped it at -12.89 against Clean's -12.59.
+///
+/// In every case the delivered pass is within 0.1 LU of the loudest pass
+/// rendered, Reach target ends no more than 0.1 LU below Clean, and a
+/// peak-check stop only ever comes past the clean limit.
+#[test]
+fn reach_target_delivers_its_best_pass_on_the_bright_song() {
+    use yes_master_lib::gain_staging::{DriveStop, NO_PROGRESS_LOUDNESS_LU};
+    let enabled = std::env::var("AMS_RUN_REAL_FIXTURE").is_ok_and(|v| !v.is_empty());
+    let Some(path) = std::env::var_os("AMS_BRIGHT_FIXTURE_PATH").map(std::path::PathBuf::from)
+    else {
+        eprintln!("skipping: set AMS_RUN_REAL_FIXTURE and AMS_BRIGHT_FIXTURE_PATH");
+        return;
+    };
+    if !enabled {
+        eprintln!("skipping: AMS_RUN_REAL_FIXTURE is not set");
+        return;
+    }
+    assert!(
+        path.is_file(),
+        "AMS_BRIGHT_FIXTURE_PATH is missing: {path:?}"
+    );
+    let pcm = yes_master_lib::decode::decode_full(&path).unwrap();
+    assert_eq!((pcm.sample_rate, pcm.channels), (44_100, 2));
+    let clip = &pcm.samples[3_119_112 * 2..5_765_112 * 2];
+    // (case, samples, target, the tester's better pass: delivered, limiting)
+    type Case<'a> = (&'a str, &'a [f32], f32, Option<(f32, f32)>);
+    let cases: [Case; 3] = [
+        ("full song", &pcm.samples, -11.0, Some((-11.51, 11.58))),
+        ("full song", &pcm.samples, -9.0, Some((-11.59, 14.22))),
+        ("60 s clip", clip, -11.0, None),
+    ];
+    for (name, x, target, expected) in cases {
+        let case = format!("{name} at {target}");
+        let mut reach = switched(
+            settings(Preset::Universal, Some(target)),
+            LoudnessPriority::ReachTarget,
+        );
+        let out = export(x, 44_100, &mut reach).expect("active");
+        let r = reach.advanced.gain_staging_resolved.unwrap();
+        let mut clean = switched(
+            settings(Preset::Universal, Some(target)),
+            LoudnessPriority::Clean,
+        );
+        let clean_out = export(x, 44_100, &mut clean).expect("active");
+        for (i, p) in out.history.iter().enumerate() {
+            eprintln!(
+                "{case}: pass {} drive {:+.2} dB, limiting {:.2} dB, {:.2} LUFS{}",
+                i + 1,
+                p.drive_db,
+                p.load_db,
+                p.delivered_lufs,
+                if i == out.delivered_pass {
+                    " (delivered)"
+                } else {
+                    ""
+                }
+            );
+        }
+        eprintln!(
+            "{case}: {:?}, delivered {:.2} LUFS; Clean {:.2} LUFS ({:?})",
+            out.stop, out.measured.lufs, clean_out.measured.lufs, clean_out.stop
+        );
+        for p in &out.history {
+            assert!(
+                out.measured.lufs > p.delivered_lufs - NO_PROGRESS_LOUDNESS_LU,
+                "{case}: a louder pass was rendered"
+            );
+        }
+        assert!(
+            out.measured.lufs > clean_out.measured.lufs - NO_PROGRESS_LOUDNESS_LU,
+            "{case}: Reach target {} below Clean {}",
+            out.measured.lufs,
+            clean_out.measured.lufs
+        );
+        if r.stopped_by_peak_check {
+            assert!(r.limiter_load_db > CLEAN_LIMIT_DB, "{case}: {r:?}");
+        }
+        if let Some((lufs, load)) = expected {
+            assert_eq!(out.stop, DriveStop::PeakCheck, "{case}");
+            assert!(out.delivered_pass + 1 < out.history.len(), "{case}");
+            assert!((out.measured.lufs - lufs).abs() < 0.01, "{case}: {r:?}");
+            assert!((r.limiter_load_db - load).abs() < 0.01, "{case}: {r:?}");
+        }
+    }
+}
+
 /// A4: Reach target goes past the clean limit where Clean stops at it.
 #[test]
 fn reach_target_goes_past_the_clean_limit() {

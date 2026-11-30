@@ -614,6 +614,12 @@ finally { Remove-Item Env:\AMS_RUN_REAL_FIXTURE }
 
 `AMS_REAL_FIXTURE_PATH` selects the existing source for the four real-fixture
 contract tests. An explicitly missing file fails; it cannot silently skip.
+`AMS_BRIGHT_FIXTURE_PATH` names the bright song for auto gain staging's
+Reach target pin (`reach_target_delivers_its_best_pass_on_the_bright_song`):
+the 2026-11-30 verification's Funkorama source,
+`test-output/mastering-quality-20260915/sources/funk.wav` in the main
+checkout. Unset, that test skips; set to a missing file, it fails. It takes
+about two minutes.
 Without this override, the directory lookup remains compatible with prior runs.
 Record the selected file and actual test output; the environment flag alone does
 not prove private audio was found. Remove the path environment variable after use.

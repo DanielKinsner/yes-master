@@ -159,12 +159,17 @@ pub enum DriveStop {
 ///   most `REACH_TARGET_MAX_STEP_DB`. It may overshoot; the landing trims
 ///   the remainder. It stops when a pass adds at least
 ///   `NO_PROGRESS_DRIVE_DB` of drive and the delivered loudness rises by
-///   less than `NO_PROGRESS_LOUDNESS_LU`. At most `MAX_PASSES_REACH_TARGET`.
+///   less than `NO_PROGRESS_LOUDNESS_LU`, but never while the drive is
+///   below the material's clean cap ([`DriveSearch::with_peak_check_floor`]),
+///   so it always goes at least as far as Clean would (A4). On that stop it
+///   delivers its best pass, not its last ([`DriveSearch::delivered_pass`]).
+///   At most `MAX_PASSES_REACH_TARGET`.
 #[derive(Debug, Clone)]
 pub struct DriveSearch {
     priority: LoudnessPriority,
     target: f32,
     cap: f32,
+    peak_check_floor: f32,
     history: Vec<(f32, f32)>,
 }
 
@@ -184,8 +189,24 @@ impl DriveSearch {
             } else {
                 cap.clamp(-GAIN_STAGING_RANGE_DB, GAIN_STAGING_RANGE_DB)
             },
+            peak_check_floor: f32::NEG_INFINITY,
             history: Vec::new(),
         }
+    }
+
+    /// V1, ruling 2 (A4): Reach target's no-progress stop may not fire on a
+    /// pass whose drive is below `floor`, the clean cap for this material
+    /// (the drive at which the limiter would take the clean limit). Below
+    /// it Clean would still be driving, so a dip in the delivered loudness
+    /// there is not the song's peaks holding it down. Held in the drive's
+    /// range like the cap; not a number means no floor.
+    pub fn with_peak_check_floor(mut self, floor: f32) -> Self {
+        self.peak_check_floor = if floor.is_nan() {
+            f32::NEG_INFINITY
+        } else {
+            floor.clamp(-GAIN_STAGING_RANGE_DB, GAIN_STAGING_RANGE_DB)
+        };
+        self
     }
 
     pub fn max_passes(&self) -> usize {
@@ -224,7 +245,7 @@ impl DriveSearch {
             return Err(DriveStop::Reached);
         }
         let previous = self.history.len().checked_sub(2).map(|i| self.history[i]);
-        if self.priority == LoudnessPriority::ReachTarget {
+        if self.priority == LoudnessPriority::ReachTarget && drive >= self.peak_check_floor {
             if let Some((d0, l0)) = previous {
                 if drive - d0 >= NO_PROGRESS_DRIVE_DB
                     && delivered_lufs - l0 < NO_PROGRESS_LOUDNESS_LU
@@ -257,21 +278,87 @@ impl DriveSearch {
         };
         Ok((drive + step).min(self.cap))
     }
+
+    /// Which recorded pass to deliver once the search stops with `stop`.
+    ///
+    /// On Reach target's peak-check stop (V1, ruling 1): the loudest pass
+    /// rendered, and among the passes less than `NO_PROGRESS_LOUDNESS_LU`
+    /// quieter than it (the no-progress rule's own measure of "no louder"),
+    /// the one with the least drive. The pass that tripped the stop added a
+    /// dB or more of drive for less than that, so it is never the one. On
+    /// every other stop, the last pass, as before.
+    pub fn delivered_pass(&self, stop: DriveStop) -> usize {
+        let last = self.history.len().saturating_sub(1);
+        if stop != DriveStop::PeakCheck {
+            return last;
+        }
+        let loudest = self
+            .history
+            .iter()
+            .map(|&(_, l)| l)
+            .filter(|l| l.is_finite())
+            .fold(f32::NEG_INFINITY, f32::max);
+        self.history
+            .iter()
+            .enumerate()
+            .filter(|(_, &(_, l))| l.is_finite() && loudest - l < NO_PROGRESS_LOUDNESS_LU)
+            .min_by(|(_, a), (_, b)| a.0.total_cmp(&b.0))
+            .map_or(last, |(i, _)| i)
+    }
+
+    /// Every pass recorded so far: its drive and delivered loudness.
+    pub fn history(&self) -> &[(f32, f32)] {
+        &self.history
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Export resolution
 // ---------------------------------------------------------------------------
 
+/// One pass of the drive search, as rendered and measured.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PassRecord {
+    pub drive_db: f32,
+    /// The limiter's largest gain reduction on this pass.
+    pub load_db: f32,
+    /// The pass's delivered loudness (landed and protected).
+    pub delivered_lufs: f32,
+}
+
 /// What an export with auto gain staging delivers.
 pub struct ExportOutcome {
     /// The delivered PCM: at the delivery rate, landed and protected.
     pub samples: Vec<f32>,
     pub measured: ProtectedPcm,
-    /// Limiter passes run (each one a full delivery).
+    /// Search passes run (each one a full delivery). When the delivered
+    /// pass is not the last (Reach target's peak-check stop), it is
+    /// rendered once more to deliver it.
     pub passes: usize,
     /// Why the drive search stopped.
     pub stop: DriveStop,
+    /// Every search pass, in order.
+    pub history: Vec<PassRecord>,
+    /// The index in `history` of the pass delivered
+    /// ([`DriveSearch::delivered_pass`]).
+    pub delivered_pass: usize,
+}
+
+/// The clean cap for this material: the drive at which the limiter would
+/// take exactly the clean limit off the loudest peak. `None` for silence.
+fn clean_cap_db(ceiling_db: f32, detector: f32) -> Option<f32> {
+    (detector > 0.0).then(|| ceiling_db + CLEAN_LIMIT_DB - 20.0 * detector.log10())
+}
+
+/// The search for one priority: Clean capped at the clean cap; Reach target
+/// uncapped, with its peak check floored at it (V1, ruling 2).
+fn drive_search(priority: LoudnessPriority, target: f32, clean_cap: Option<f32>) -> DriveSearch {
+    let cap = match priority {
+        LoudnessPriority::Clean => clean_cap.unwrap_or(f32::INFINITY),
+        LoudnessPriority::ReachTarget => f32::INFINITY,
+    };
+    DriveSearch::new(priority, target, cap)
+        .with_peak_check_floor(clean_cap.unwrap_or(f32::NEG_INFINITY))
 }
 
 fn cancelled(cancel: Option<&AtomicBool>) -> bool {
@@ -413,6 +500,64 @@ pub fn render_with_level(
     cancel: Option<&AtomicBool>,
     progress: &dyn Fn(f32),
 ) -> CommandResult<Option<ExportOutcome>> {
+    Ok(search_drive(
+        samples,
+        sample_rate,
+        channels,
+        settings,
+        level,
+        delivery_rate,
+        bits,
+        true,
+        cancel,
+        progress,
+    )?
+    .map(|found| {
+        let (samples, measured) = found
+            .delivery
+            .expect("an export's search always delivers its audio");
+        ExportOutcome {
+            samples,
+            measured,
+            passes: found.history.len(),
+            stop: found.stop,
+            history: found.history,
+            delivered_pass: found.delivered_pass,
+        }
+    }))
+}
+
+/// Where the drive search settled.
+struct Searched {
+    /// The delivered pass's loudness.
+    delivered_lufs: f32,
+    stop: DriveStop,
+    history: Vec<PassRecord>,
+    delivered_pass: usize,
+    /// The delivered audio and its measurements, when asked for.
+    delivery: Option<(Vec<f32>, ProtectedPcm)>,
+}
+
+/// The export's drive search ([`render_export`]). Writes the delivered
+/// pass's gains to `settings.advanced.gain_staging_resolved`. With
+/// `deliver`, also returns that pass's audio: the last pass's own buffers,
+/// or, when the delivered pass is an earlier one (Reach target's peak-check
+/// stop), that pass rendered once more, which is bit-identical because every
+/// pass is a pure function of its drive. Audition needs only the gains and
+/// the loudness, so it skips that render.
+#[allow(clippy::too_many_arguments)]
+fn search_drive(
+    samples: &[f32],
+    sample_rate: u32,
+    channels: u16,
+    settings: &mut MasteringSettings,
+    level: Option<&SourceLevel>,
+    delivery_rate: u32,
+    bits: u16,
+    deliver: bool,
+    cancel: Option<&AtomicBool>,
+    progress: &dyn Fn(f32),
+) -> CommandResult<Option<Searched>> {
     settings.advanced.gain_staging_resolved = None;
     let priority = match settings.advanced.auto_gain_staging {
         Some(a) if a.enabled => a.priority,
@@ -453,29 +598,14 @@ pub fn render_with_level(
     )
     .unwrap_or(f32::NEG_INFINITY);
     let detector = Limiter::detector_level(&stage.pre, ch);
-    let cap = match priority {
-        LoudnessPriority::Clean if detector > 0.0 => {
-            ceiling_db + CLEAN_LIMIT_DB - 20.0 * detector.log10()
-        }
-        _ => f32::INFINITY,
-    };
-    let mut search = DriveSearch::new(priority, target, cap);
+    let mut search = drive_search(priority, target, clean_cap_db(ceiling_db, detector));
     let usable_stage = stage_lufs.is_finite() && stage_lufs > UNUSABLE_LUFS;
     let mut drive = search.first_drive(stage_lufs);
     let max_passes = search.max_passes();
-
-    let mut passes = 0;
-    loop {
-        if cancelled(cancel) {
-            return Err(cancel_error());
-        }
-        // Progress keeps moving through every pass: 0.4 for the stages, then
-        // an equal share per possible pass.
-        let span = 0.6 / max_passes as f32;
-        let pass_start = CAPTURE_PROGRESS + span * passes as f32;
-        let (rendered, load) = limiter_pass(&chain, &template, &stage, drive, &|f: f32| {
-            progress(pass_start + span * 0.8 * f)
-        });
+    // One pass: the drive, the limiter and post-limiter stages, the
+    // export's conversion and its qualified finalizer.
+    let render_pass = |drive: f32, progress: &dyn Fn(f32)| -> CommandResult<_> {
+        let (rendered, load) = limiter_pass(&chain, &template, &stage, drive, progress);
         let mut delivered = if delivery_rate != sample_rate {
             crate::sample_rate::convert_interleaved(
                 &rendered,
@@ -495,32 +625,84 @@ pub fn render_with_level(
             ceiling_dbtp,
             cancel,
         )?;
-        passes += 1;
+        Ok((delivered, measured, load))
+    };
+
+    let mut history = Vec::new();
+    loop {
+        if cancelled(cancel) {
+            return Err(cancel_error());
+        }
+        // Progress keeps moving through every pass: 0.4 for the stages, then
+        // an equal share per possible pass.
+        let passes = history.len();
+        let span = 0.6 / max_passes as f32;
+        let pass_start = CAPTURE_PROGRESS + span * passes as f32;
+        let (delivered, measured, load) =
+            render_pass(drive, &|f: f32| progress(pass_start + span * 0.8 * f))?;
+        history.push(PassRecord {
+            drive_db: drive,
+            load_db: load,
+            delivered_lufs: measured.lufs,
+        });
         progress(pass_start + span);
         let next = if usable_stage {
             search.after_pass(drive, measured.lufs)
         } else {
             Err(DriveStop::Exhausted)
         };
-        match next {
-            Ok(next_drive) => drive = next_drive,
-            Err(stop) => {
-                settings.advanced.gain_staging_resolved = Some(ResolvedGainStaging {
-                    level_in_db: level_in,
-                    limiter_drive_db: drive,
-                    limiter_load_db: load,
-                    stopped_at_clean_limit: stop == DriveStop::CleanLimit,
-                    stopped_by_peak_check: stop == DriveStop::PeakCheck,
-                });
-                progress(1.0);
-                return Ok(Some(ExportOutcome {
-                    samples: delivered,
-                    measured,
-                    passes,
-                    stop,
-                }));
+        let stop = match next {
+            Ok(next_drive) => {
+                drive = next_drive;
+                continue;
             }
-        }
+            Err(stop) => stop,
+        };
+        let delivered_pass = if usable_stage {
+            search.delivered_pass(stop)
+        } else {
+            history.len() - 1
+        };
+        let mut chosen = history[delivered_pass];
+        let delivery = if !deliver {
+            None
+        } else if delivered_pass + 1 == history.len() {
+            Some((delivered, measured))
+        } else {
+            drop(delivered);
+            if cancelled(cancel) {
+                return Err(cancel_error());
+            }
+            let from = (CAPTURE_PROGRESS + span * history.len() as f32).min(1.0);
+            let (again, again_measured, again_load) = render_pass(chosen.drive_db, &|f: f32| {
+                progress(from + (1.0 - from) * 0.8 * f)
+            })?;
+            // Every pass is a pure function of its drive, so this equals the
+            // recorded pass; report what is delivered either way (rule 9).
+            debug_assert_eq!(again_load.to_bits(), chosen.load_db.to_bits());
+            debug_assert_eq!(
+                again_measured.lufs.to_bits(),
+                chosen.delivered_lufs.to_bits()
+            );
+            chosen.load_db = again_load;
+            chosen.delivered_lufs = again_measured.lufs;
+            Some((again, again_measured))
+        };
+        settings.advanced.gain_staging_resolved = Some(ResolvedGainStaging {
+            level_in_db: level_in,
+            limiter_drive_db: chosen.drive_db,
+            limiter_load_db: chosen.load_db,
+            stopped_at_clean_limit: stop == DriveStop::CleanLimit,
+            stopped_by_peak_check: stop == DriveStop::PeakCheck,
+        });
+        progress(1.0);
+        return Ok(Some(Searched {
+            delivered_lufs: chosen.delivered_lufs,
+            stop,
+            history,
+            delivered_pass,
+            delivery,
+        }));
     }
 }
 
@@ -533,8 +715,8 @@ pub fn render_with_level(
 pub struct Resolution {
     /// The gains the chain applies.
     pub gains: ResolvedGainStaging,
-    /// The delivered loudness of the resolution's last pass: what an export
-    /// with these settings delivers.
+    /// The delivered loudness of the resolution's delivered pass: what an
+    /// export with these settings delivers.
     pub delivered_lufs: f32,
     pub target_lufs: f32,
 }
@@ -567,7 +749,8 @@ impl Resolution {
 }
 
 /// Resolve the gains for audition by running the export's own resolution
-/// ([`render_with_level`]) for the delivery these settings describe. The
+/// ([`render_with_level`]'s search) for the delivery these settings describe,
+/// without rendering the delivered pass again when it is not the last. The
 /// preview's settings already carry the export format
 /// (`audio::output_route::preview_settings`), so the delivery rate and bit
 /// depth are the export's, and the result equals what that export resolves.
@@ -587,7 +770,7 @@ pub fn resolve_preview(
     let Some(target_lufs) = resolved.effective_target_lufs() else {
         return Ok(None);
     };
-    let outcome = render_with_level(
+    let found = search_drive(
         samples,
         sample_rate,
         channels,
@@ -595,16 +778,17 @@ pub fn resolve_preview(
         level,
         delivery_rate,
         bits,
+        false,
         cancel,
         &|_| {},
     )?;
-    Ok(outcome.and_then(|outcome| {
+    Ok(found.and_then(|found| {
         resolved
             .advanced
             .gain_staging_resolved
             .map(|gains| Resolution {
                 gains,
-                delivered_lufs: outcome.measured.lufs,
+                delivered_lufs: found.delivered_lufs,
                 target_lufs,
             })
     }))
@@ -890,7 +1074,7 @@ struct EstimatePasses<'a> {
     delivery_rate: u32,
     priority: LoudnessPriority,
     target: f32,
-    cap: f32,
+    clean_cap: Option<f32>,
     ceiling_dbtp: f32,
     stage_lufs: f32,
     level_in: f32,
@@ -920,18 +1104,19 @@ impl EstimatePasses<'_> {
             )
     }
 
-    /// The drive search with `peak` as every pass's reading.
+    /// The drive search with `peak` as every pass's reading, with the
+    /// export's rules: the same cap, peak-check floor and delivered pass.
     fn search(
         &self,
         peak: EstimatePeak,
         cancel: Option<&AtomicBool>,
     ) -> CommandResult<EstimateStop> {
         let ch = usize::from(self.channels.max(1));
-        let mut search = DriveSearch::new(self.priority, self.target, self.cap);
+        let mut search = drive_search(self.priority, self.target, self.clean_cap);
         let usable_stage = self.stage_lufs.is_finite() && self.stage_lufs > UNUSABLE_LUFS;
         let mut drive = search.first_drive(self.stage_lufs);
-        loop {
-            cancelled_error(cancel)?;
+        // One pass's delivered audio (before landing) and its load.
+        let render = |drive: f32| -> CommandResult<(Vec<f32>, f32)> {
             let (rendered, load) = limiter_pass_parallel(
                 self.chain,
                 self.template,
@@ -952,6 +1137,13 @@ impl EstimatePasses<'_> {
             } else {
                 rendered
             };
+            Ok((delivered_pcm, load))
+        };
+        // Each pass: drive, load, landed loudness, raw loudness, peak.
+        let mut passes: Vec<(f32, f32, f32, f32, f32)> = Vec::new();
+        loop {
+            cancelled_error(cancel)?;
+            let (delivered_pcm, load) = render(drive)?;
             let (raw_lufs, peak_dbtp) = loudness_and_peak(
                 &delivered_pcm,
                 self.delivery_rate,
@@ -960,32 +1152,50 @@ impl EstimatePasses<'_> {
                 cancel,
             )?;
             let delivered = self.landed(raw_lufs, peak_dbtp);
+            passes.push((drive, load, delivered, raw_lufs, peak_dbtp));
             let next = if usable_stage {
                 search.after_pass(drive, delivered)
             } else {
                 Err(DriveStop::Exhausted)
             };
-            match next {
-                Ok(next_drive) => drive = next_drive,
-                Err(stop) => {
-                    return Ok(EstimateStop {
-                        resolution: Resolution {
-                            gains: ResolvedGainStaging {
-                                level_in_db: self.level_in,
-                                limiter_drive_db: drive,
-                                limiter_load_db: load,
-                                stopped_at_clean_limit: stop == DriveStop::CleanLimit,
-                                stopped_by_peak_check: stop == DriveStop::PeakCheck,
-                            },
-                            delivered_lufs: delivered,
-                            target_lufs: self.target,
-                        },
-                        delivered_pcm,
-                        raw_lufs,
-                        peak_dbtp,
-                    })
+            let stop = match next {
+                Ok(next_drive) => {
+                    drive = next_drive;
+                    continue;
                 }
-            }
+                Err(stop) => stop,
+            };
+            let chosen = if usable_stage {
+                search.delivered_pass(stop)
+            } else {
+                passes.len() - 1
+            };
+            let (drive, load, delivered, raw_lufs, peak_dbtp) = passes[chosen];
+            // Only Reach target's peak-check stop delivers an earlier pass,
+            // which only the research readings search; render it again for
+            // the verified reading's check.
+            let delivered_pcm = if chosen + 1 == passes.len() {
+                delivered_pcm
+            } else {
+                drop(delivered_pcm);
+                render(drive)?.0
+            };
+            return Ok(EstimateStop {
+                resolution: Resolution {
+                    gains: ResolvedGainStaging {
+                        level_in_db: self.level_in,
+                        limiter_drive_db: drive,
+                        limiter_load_db: load,
+                        stopped_at_clean_limit: stop == DriveStop::CleanLimit,
+                        stopped_by_peak_check: stop == DriveStop::PeakCheck,
+                    },
+                    delivered_lufs: delivered,
+                    target_lufs: self.target,
+                },
+                delivered_pcm,
+                raw_lufs,
+                peak_dbtp,
+            });
         }
     }
 
@@ -1141,12 +1351,7 @@ fn estimate_run(
             .unwrap_or(f32::NEG_INFINITY);
     let detector = detector_level_parallel(&pre, ch);
     let ceiling_db = 20.0 * chain.coeffs.ceiling_lin.log10();
-    let cap = match priority {
-        LoudnessPriority::Clean if detector > 0.0 => {
-            ceiling_db + CLEAN_LIMIT_DB - 20.0 * detector.log10()
-        }
-        _ => f32::INFINITY,
-    };
+    let clean_cap = clean_cap_db(ceiling_db, detector);
     let passes = EstimatePasses {
         chain: &chain,
         template: &template,
@@ -1157,7 +1362,7 @@ fn estimate_run(
         delivery_rate,
         priority,
         target,
-        cap,
+        clean_cap,
         ceiling_dbtp,
         stage_lufs,
         level_in,
@@ -1361,6 +1566,174 @@ mod tests {
         let f = curve(2.0, 0.15, 0.0);
         let mut s = DriveSearch::new(LoudnessPriority::ReachTarget, -9.0, f32::INFINITY);
         assert_eq!(run(&mut s, 0.0, &f).2, DriveStop::Reached);
+    }
+
+    /// Feed recorded passes (drive, delivered) to a search; its stop.
+    fn replay(search: &mut DriveSearch, passes: &[(f32, f32)]) -> Option<DriveStop> {
+        passes
+            .iter()
+            .map(|&(d, l)| search.after_pass(d, l))
+            .find_map(Result::err)
+    }
+
+    /// V1, ruling 1 (2026-11-30 verification): on Reach target's peak-check
+    /// stop the search delivers its loudest pass, and among the passes less
+    /// than 0.1 LU quieter than that, the one with the least drive; never
+    /// the pass that tripped the stop. The tester's Funkorama passes.
+    #[test]
+    fn a_peak_check_stop_delivers_the_best_pass_not_the_last() {
+        let floor = 4.0;
+        let funk_11 = [
+            (0.91, -13.22),
+            (3.13, -12.46),
+            (7.14, -11.64),
+            (9.78, -11.51),
+            (13.83, -11.70),
+        ];
+        let funk_9 = [
+            (2.91, -12.50),
+            (6.42, -11.72),
+            (12.42, -11.59),
+            (18.42, -11.77),
+        ];
+        // The loudest is barely louder than two earlier, lighter passes
+        // (a step under 1 dB is never judged), so the lightest is chosen.
+        let close = [(1.0, -13.0), (5.0, -11.60), (5.5, -11.62), (9.0, -11.55)];
+        for (passes, delivered) in [(&funk_11[..], 3), (&funk_9[..], 2), (&close[..], 1)] {
+            let mut s = DriveSearch::new(LoudnessPriority::ReachTarget, -9.0, f32::INFINITY)
+                .with_peak_check_floor(floor);
+            assert_eq!(replay(&mut s, passes), Some(DriveStop::PeakCheck));
+            assert_eq!(s.history().len(), passes.len());
+            assert_eq!(
+                s.delivered_pass(DriveStop::PeakCheck),
+                delivered,
+                "{passes:?}"
+            );
+        }
+        // Every other stop delivers its last pass, as before.
+        let mut s = DriveSearch::new(LoudnessPriority::Clean, -9.0, 6.0);
+        assert_eq!(
+            replay(&mut s, &[(2.0, -12.0), (5.0, -11.0), (6.0, -11.2)]),
+            Some(DriveStop::CleanLimit)
+        );
+        for stop in [
+            DriveStop::Reached,
+            DriveStop::CleanLimit,
+            DriveStop::Exhausted,
+        ] {
+            assert_eq!(s.delivered_pass(stop), 2);
+        }
+    }
+
+    /// V1, ruling 2 (A4): the peak check does not fire while the drive is
+    /// below the clean cap. The tester's 60 s Funkorama clip dipped there:
+    /// +1.07 dB gave -12.80 LUFS, +2.87 dB gave -12.89, and the search
+    /// stopped at 2.87 dB although Clean drives on to its cap at 4.34 dB.
+    #[test]
+    fn the_peak_check_waits_for_the_clean_cap() {
+        let clip = [(1.07, -12.80), (2.87, -12.89)];
+        let mut unfloored = DriveSearch::new(LoudnessPriority::ReachTarget, -11.0, f32::INFINITY);
+        assert_eq!(replay(&mut unfloored, &clip), Some(DriveStop::PeakCheck));
+        let mut floored = DriveSearch::new(LoudnessPriority::ReachTarget, -11.0, f32::INFINITY)
+            .with_peak_check_floor(4.34);
+        assert_eq!(replay(&mut floored, &clip), None, "drives on past the dip");
+        // Past the clean cap the same rule stops it.
+        assert_eq!(
+            replay(&mut floored, &[(8.87, -12.12), (14.87, -12.09)]),
+            Some(DriveStop::PeakCheck)
+        );
+        assert_eq!(floored.delivered_pass(DriveStop::PeakCheck), 2);
+        // A floor that is not a number is no floor.
+        let mut none = DriveSearch::new(LoudnessPriority::ReachTarget, -11.0, f32::INFINITY)
+            .with_peak_check_floor(f32::NAN);
+        assert_eq!(replay(&mut none, &clip), Some(DriveStop::PeakCheck));
+    }
+
+    /// Delivered loudness against drive through the given points, linear
+    /// between them and flat past the ends.
+    fn through(points: &'static [(f32, f32)]) -> impl Fn(f32) -> f32 {
+        move |d: f32| {
+            let (first, last) = (points[0], points[points.len() - 1]);
+            if d <= first.0 {
+                return first.1;
+            }
+            if d >= last.0 {
+                return last.1;
+            }
+            let i = points.iter().position(|p| p.0 >= d).unwrap();
+            let (a, b) = (points[i - 1], points[i]);
+            a.1 + (b.1 - a.1) * (d - a.0) / (b.0 - a.0)
+        }
+    }
+
+    /// Run one priority's search on a curve the way the export does, with
+    /// the landing never delivering above the target; the delivered
+    /// loudness and the stop.
+    fn deliver_on(
+        priority: LoudnessPriority,
+        target: f32,
+        cap: f32,
+        stage: f32,
+        f: &dyn Fn(f32) -> f32,
+    ) -> (f32, DriveStop) {
+        let mut s = drive_search(priority, target, Some(cap));
+        let mut d = s.first_drive(stage);
+        loop {
+            match s.after_pass(d, f(d).min(target)) {
+                Ok(next) => d = next,
+                Err(stop) => {
+                    let (_, l) = s.history()[s.delivered_pass(stop)];
+                    return (l, stop);
+                }
+            }
+        }
+    }
+
+    /// V1, ruling 2 (A4): Reach target never ends more than 0.1 LU below
+    /// what Clean reaches on the same settings, on curves with dips like the
+    /// tester's clip and Funkorama, for any clean cap. Evidence on these
+    /// curves, not a proof: the real songs are pinned by the slow lane.
+    #[test]
+    fn reach_target_never_ends_below_clean_on_curves_with_dips() {
+        let clip = through(&[
+            (-24.0, -36.0),
+            (0.0, -13.5),
+            (1.0, -12.84),
+            (2.0, -13.05),
+            (2.87, -12.89),
+            (3.0, -12.88),
+            (4.5, -12.56),
+            (6.0, -12.26),
+            (7.0, -12.11),
+            (9.0, -12.12),
+            (12.0, -12.09),
+        ]);
+        let funk = through(&[
+            (-24.0, -37.0),
+            (0.91, -13.22),
+            (3.13, -12.46),
+            (7.14, -11.64),
+            (9.78, -11.51),
+            (13.83, -11.70),
+            (18.42, -11.77),
+        ]);
+        let dips = [("clip", &clip as &dyn Fn(f32) -> f32), ("funk", &funk)];
+        for (name, f) in dips {
+            for target in [-14.0_f32, -11.0, -9.0, -6.0] {
+                for cap in [1.0_f32, 2.5, 4.34, 6.0, 9.0] {
+                    for stage in [-16.0_f32, -14.0, -12.0] {
+                        let case = format!("{name}, target {target}, cap {cap}, stage {stage}");
+                        let (clean, _) = deliver_on(LoudnessPriority::Clean, target, cap, stage, f);
+                        let (reach, stop) =
+                            deliver_on(LoudnessPriority::ReachTarget, target, cap, stage, f);
+                        assert!(
+                            reach > clean - NO_PROGRESS_LOUDNESS_LU,
+                            "{case}: Reach target {reach} ({stop:?}) against Clean {clean}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
