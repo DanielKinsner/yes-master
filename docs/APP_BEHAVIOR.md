@@ -396,7 +396,10 @@ plan's locked copy
   `Auto gain staging: off`, or the render's own line, for example
   `Auto gain staging: level in −3.3 dB · limiter drive 0.0 dB · limiting
   0.0 dB`, with ` · stopped at the clean limit` or ` · stopped by the peak
-  check` appended when that applies.
+  check` appended when that applies. It sits directly under the Smart Match
+  line. When the drive stopped short of the target, a second line gives the
+  delivered loudness against it, for example `Reached −12.2 LUFS of −9.0.`
+  A song whose settings never carried the switch shows no line.
 
 ## Project, Settings, And Help
 

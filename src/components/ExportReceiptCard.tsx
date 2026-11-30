@@ -15,6 +15,7 @@ import {
 } from "../lib/receipt-quality";
 import { PresetIcon, PRESET_ACCENT } from "./PresetIcon";
 import { intensityLabel } from "./Knob";
+import { reachedSentence } from "../lib/auto-gain-staging";
 import {
   DELIVERY_PROFILE_SHORT,
   DELIVERY_PROFILE_TARGET_LUFS,
@@ -312,6 +313,25 @@ export function ExportReceiptCard({
         {measurements?.smart_match_digest && (
           <p className="receipt-smart-match">{measurements.smart_match_digest}</p>
         )}
+        {/* Auto gain staging (V3): the render's own line, verbatim. Absent
+            when the song's settings never carried the switch (the engine
+            leaves the field off), so a receipt grows no line for people who
+            never touched it; a stored, switched-off song shows the off line.
+            When the drive stopped short of the target, the delivered loudness
+            against it follows, as in the Advanced line's stop lines. */}
+        {measurements?.auto_gain_staging_digest && (
+          <p className="receipt-gain-staging">{measurements.auto_gain_staging_digest}</p>
+        )}
+        {measurements?.auto_gain_staging_digest &&
+          measurements.auto_gain_staging_target_lufs != null &&
+          Number.isFinite(measurements.auto_gain_staging_target_lufs) && (
+            <p className="receipt-gain-staging-reached">
+              {reachedSentence(
+                measurements.lufs_integrated,
+                measurements.auto_gain_staging_target_lufs,
+              )}
+            </p>
+          )}
           </div>
           <div className="receipt-col">
             <div className="receipt-panel">

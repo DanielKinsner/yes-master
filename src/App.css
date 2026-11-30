@@ -3010,13 +3010,18 @@ button.primary:disabled {
 }
 
 /* Smart Match (plan Slice 7): the render's digest, under the style card. */
-.receipt-smart-match {
+.receipt-smart-match,
+.receipt-gain-staging,
+.receipt-gain-staging-reached {
   margin: 0.55rem 0 0;
   font-size: 0.8rem;
   line-height: 1.35;
   color: var(--text-1);
   overflow-wrap: anywhere;
 }
+/* The delivered loudness against the target reads as the second line of the
+   gain staging line above it. */
+.receipt-gain-staging-reached { margin-top: 0.1rem; }
 
 .receipt-intensity {
   flex: 0 0 auto;

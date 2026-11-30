@@ -211,6 +211,92 @@ describe("ExportReceiptCard", () => {
     expect(without.textContent).not.toContain("Smart Match");
   });
 
+  // V3 (since-beta verification): the render's own auto gain staging line,
+  // verbatim, directly after the Smart Match line; with a target (the drive
+  // stopped short of it), the delivered loudness against it on a second line.
+  describe("the auto gain staging line", () => {
+    const withGainStaging = (
+      digest: string | null | undefined,
+      target: number | null | undefined,
+      lufs = -13.5,
+      smartMatch?: string,
+    ): ExportReceipt => {
+      const base = receipt([]);
+      const measurements = { ...base.job.measurements!, lufs_integrated: lufs };
+      if (digest !== undefined) measurements.auto_gain_staging_digest = digest;
+      if (target !== undefined) measurements.auto_gain_staging_target_lufs = target;
+      if (smartMatch) measurements.smart_match_digest = smartMatch;
+      return { ...base, job: { ...base.job, measurements } };
+    };
+    const card = (r: ExportReceipt) =>
+      render(
+        <ExportReceiptCard
+          receipt={r}
+          track={track()}
+          settings={settings()}
+          analysis={analysis()}
+          onClose={() => {}}
+        />,
+      );
+
+    it("shows the off line for a song that has the switch stored and off", () => {
+      const container = card(withGainStaging("Auto gain staging: off", null));
+      expect(container.querySelector(".receipt-gain-staging")?.textContent).toBe(
+        "Auto gain staging: off",
+      );
+      expect(container.querySelector(".receipt-gain-staging-reached")).toBeNull();
+    });
+
+    it("shows the gains line verbatim, with no target line when the drive reached it", () => {
+      const line =
+        "Auto gain staging: level in −3.3 dB · limiter drive 0.0 dB · limiting 0.0 dB";
+      const container = card(withGainStaging(line, null));
+      expect(container.querySelector(".receipt-gain-staging")?.textContent).toBe(line);
+      expect(container.querySelector(".receipt-gain-staging-reached")).toBeNull();
+      expect(container.textContent).not.toContain("Reached");
+    });
+
+    it("adds the delivered loudness against the target when the clean limit stopped it", () => {
+      const line =
+        "Auto gain staging: level in −1.9 dB · limiter drive +4.2 dB · limiting 6.0 dB · stopped at the clean limit";
+      const container = card(withGainStaging(line, -9, -12.22));
+      expect(container.querySelector(".receipt-gain-staging")?.textContent).toBe(line);
+      expect(container.querySelector(".receipt-gain-staging-reached")?.textContent).toBe(
+        "Reached −12.2 LUFS of −9.0.",
+      );
+    });
+
+    it("adds the delivered loudness against the target when the peak check stopped it", () => {
+      const line =
+        "Auto gain staging: level in +2.1 dB · limiter drive +9.6 dB · limiting 15.6 dB · stopped by the peak check";
+      const container = card(withGainStaging(line, -11, -11.7));
+      expect(container.querySelector(".receipt-gain-staging")?.textContent).toBe(line);
+      expect(container.querySelector(".receipt-gain-staging-reached")?.textContent).toBe(
+        "Reached −11.7 LUFS of −11.0.",
+      );
+    });
+
+    it("sits directly after the Smart Match line", () => {
+      const container = card(
+        withGainStaging("Auto gain staging: off", null, -13.5, 'Smart Match: "Reference" at 50%'),
+      );
+      const match = container.querySelector(".receipt-smart-match");
+      expect(match?.nextElementSibling?.classList.contains("receipt-gain-staging")).toBe(true);
+    });
+
+    it("shows nothing for a song that never used the switch", () => {
+      // The engine leaves the field off the payload when the settings never
+      // carried the switch (gain_staging::receipt_digest), so no receipt
+      // grows a line for people who never touched it.
+      for (const r of [withGainStaging(undefined, undefined), withGainStaging(null, null)]) {
+        const container = card(r);
+        expect(container.querySelector(".receipt-gain-staging")).toBeNull();
+        expect(container.querySelector(".receipt-gain-staging-reached")).toBeNull();
+        expect(container.textContent).not.toContain("Auto gain staging");
+      }
+    });
+  });
+
   it("says why a render was saved under a new name, and stays silent otherwise", () => {
     // S6.4 (2026-09-01): never-overwrite diverted the write to a __n sibling.
     const diverted: ExportReceipt = {

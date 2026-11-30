@@ -50,6 +50,13 @@ function lufsText(value: number): string {
   return rounded < 0 ? `${MINUS}${(-rounded).toFixed(1)}` : rounded.toFixed(1);
 }
 
+/// The first sentence of the stop lines: the delivered loudness against the
+/// target. The export receipt shows it under its line when the drive stopped
+/// short of the target (V3), so the two always format the numbers alike.
+export function reachedSentence(deliveredLufs: number, targetLufs: number): string {
+  return `Reached ${lufsText(deliveredLufs)} LUFS of ${lufsText(targetLufs)}.`;
+}
+
 export type AutoGainStagingState =
   | "off"
   | "album_disabled"
@@ -86,13 +93,13 @@ export function settledLine(
   if (readout.stopped_at_clean_limit) {
     return {
       state: "stopped_at_clean_limit",
-      line: `Reached ${lufsText(readout.delivered_lufs)} LUFS of ${lufsText(readout.target_lufs)}. Going louder needs more than 6 dB of limiting.`,
+      line: `${reachedSentence(readout.delivered_lufs, readout.target_lufs)} Going louder needs more than 6 dB of limiting.`,
     };
   }
   if (readout.stopped_by_peak_check) {
     return {
       state: "stopped_by_peak_check",
-      line: `Reached ${lufsText(readout.delivered_lufs)} LUFS of ${lufsText(readout.target_lufs)}. This song's peaks stop it going louder under your ceiling.`,
+      line: `${reachedSentence(readout.delivered_lufs, readout.target_lufs)} This song's peaks stop it going louder under your ceiling.`,
     };
   }
   const gains = `Level in ${dbText(readout.level_in_db, true)} · limiter drive ${dbText(readout.limiter_drive_db, true)}`;
