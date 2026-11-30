@@ -2283,38 +2283,38 @@ export function Macros({
           grid column, so Loudness Target can widen only from the width the
           Equalizer has beyond its 280 px plot floor (see .deck-tone-target). */}
       <div className="deck-tone-target">
-      <div className="equalizer-block">
-        <div className="equalizer-block-head">
-          <span className="section-label">EQUALIZER</span>
-          {smartMatch && (
-            <SmartMatchPill
-              view={smartMatch.view}
-              onChoose={smartMatch.onChoose}
-              onToggle={smartMatch.onToggle}
-              onRemove={smartMatch.onRemove}
-              onAmount={smartMatch.onAmount}
+        <div className="equalizer-block">
+          <div className="equalizer-block-head">
+            <span className="section-label">EQUALIZER</span>
+            {smartMatch && (
+              <SmartMatchPill
+                view={smartMatch.view}
+                onChoose={smartMatch.onChoose}
+                onToggle={smartMatch.onToggle}
+                onRemove={smartMatch.onRemove}
+                onAmount={smartMatch.onAmount}
+              />
+            )}
+            <PanelResetButton
+              label="Reset intensity & EQ to flat"
+              onClick={onResetTone}
+              disabled={isToneFlat(settings)}
             />
-          )}
-          <PanelResetButton
-            label="Reset intensity & EQ to flat"
-            onClick={onResetTone}
-            disabled={isToneFlat(settings)}
+          </div>
+          <VisualEqPanel
+            settings={settings}
+            onEq={onEq}
+            onEqPoint={onEqPoint}
+            compact
+            spectrumDb={spectrumDb}
+            smartMatchBars={smartMatch ? smartMatchBarsFor(smartMatch.view, smartMatch.sampleRate) : undefined}
           />
         </div>
-        <VisualEqPanel
+        <LoudnessTarget
           settings={settings}
-          onEq={onEq}
-          onEqPoint={onEqPoint}
-          compact
-          spectrumDb={spectrumDb}
-          smartMatchBars={smartMatch ? smartMatchBarsFor(smartMatch.view, smartMatch.sampleRate) : undefined}
+          onProfileSelect={onLoudnessTargetProfile}
+          autoGainStaging={autoGainStaging}
         />
-      </div>
-      <LoudnessTarget
-        settings={settings}
-        onProfileSelect={onLoudnessTargetProfile}
-        autoGainStaging={autoGainStaging}
-      />
       </div>
     </section>
   );
