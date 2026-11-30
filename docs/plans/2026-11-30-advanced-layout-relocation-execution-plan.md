@@ -44,7 +44,7 @@ to what it was before either feature existed.
 | L8 | Smart Match in Advanced is a pill in the Equalizer header, between the `EQUALIZER` label and the reset button. | The pill keeps `id="jump-smart-match"`. Its states are in "Smart Match pill" below. |
 | L9 | Clicking the pill opens a popover that holds today's Advanced card unchanged: the row, the six-band table, the Match amount field and both captions. | Nothing the card showed is lost. The popover costs no layout height. With no reference chosen, the popover is where "Choose reference…" lives. |
 | L10 | The per-band gap and correction are also drawn on the compact EQ graph. | Outline bar: the gap. Solid bar: the correction. Same numbers as the table, on the plot's own dB scale and the six bands' real frequency edges. |
-| L11 | One new string is approved: `On the graph, the outline is the gap and the solid bar is what was closed.` | It is a third caption inside the popover, under the table. No other new visible string. |
+| L11 | One new string is approved: `On the graph, the outline is the gap and the solid bar is what was closed.` | It is a third caption inside the popover, under the table. A second, `Match`, was approved at Checkpoint L-A (see the pill table). No other new visible string. |
 | L12 | In Album, both controls stay visible and disabled, as today. | Their existing Album sentences become tooltips and assistive text, not visible lines. |
 | L13 | The work happens on a new branch and worktree stacked on `claude/auto-gain-staging-bf8b35`. | The owner is running the test build from the gain-staging worktree; editing it would hot-reload his app mid-test. Do not edit that worktree or the Smart Match worktree. |
 | L14 | Checkpoints are graded by the planning session. The final look is the owner's. | Stop at each checkpoint with screenshots. |
@@ -54,7 +54,7 @@ to what it was before either feature existed.
 | State | What the pill shows |
 | --- | --- |
 | No reference | `Smart Match` and the Beta tag. |
-| Reference on | The reference name (the existing `displayReferenceName`), then the amount as a percentage, in the on styling. |
+| Reference on | A dim `Match`, then the reference name (the existing `displayReferenceName`, shortened further on screen to make room), then the amount as a percentage, in the on styling. The dim `Match` was added at Checkpoint L-A so the pill says what it is; the accessible name is unchanged. |
 | Switched off | The same, in the off styling. |
 | Measuring | The existing busy treatment; `aria-busy`. |
 | Partial match | The reference-on pill with the existing partial marking. |
@@ -75,7 +75,9 @@ reader hears what it hears today.
 - A bar that would leave the plot is clamped at the plot edge.
 - A capped band keeps a visible cap mark at the bar's end.
 - The correction's value is printed by its bar when it is at least 0.05 dB,
-  at no less than 11 px.
+  at no less than 11 px, and only where it fits inside that band's width
+  without touching its neighbour (ruling at Checkpoint L-A: the plot is
+  221 px wide at 1360×740); the bar itself always shows.
 - **Invariant:** the bars' band edges are the six-band meter's edges. Take
   them from the code's source of truth (`analysis.rs`, about
   20 / 80 / 250 / 800 / 2500 / 6500 / 16000 Hz), not from this sentence.
@@ -98,7 +100,7 @@ open and closed.
 | **R3** Deck never jumps | At each size the deck (`.knobs-row`) has one height across every state. At `OWNER_DESK` and `LAPTOP` that height equals main's within 1 px. At `MIN_DESKTOP`, where Advanced already scrolls, it may exceed main's by at most 24 px. |
 | **R4** Nothing lost | Every control and sentence the two rail blocks offered is reachable: the gain staging switch, line and tabs in the deck; the Smart Match row, table, amount and captions in the popover. |
 | **R5** Truthful bars | The bars are drawn from the same `view.bands` numbers as the table. A unit test pins bar geometry against known values, including a capped band and a clamped one. |
-| **R6** Popover | Opens on click, Enter and Space; closes on Escape, an outside click and focus leaving it; returns focus to the pill; sits fully inside the window at all three sizes; is not clipped by the deck. |
+| **R6** Popover | Opens on click and Enter; closes on Escape, an outside click and focus leaving it; returns focus to the pill; sits fully inside the window at all three sizes; is not clipped by the deck. (Amended at Checkpoint L-A: this plan said Space too, which was wrong; Space is play/pause on every button by the owner's 2026-08-25 decision.) |
 | **R7** Accessibility | `axe` passes in the new scenarios. The gain staging status and the Smart Match result line are announced as they are today. |
 | **R8** Standard unchanged | Standard's Smart Match scenarios pass unmodified. |
 | **R9** No engine change | `git diff` shows no change under `src-tauri/`, in `src/bindings.ts` or in the try-it engine. |
@@ -274,8 +276,8 @@ every change that reached beyond its slice.
    by owner decision (2026-08-25, `useTrackMaster.ts`; only checkboxes,
    radios and modal dialogs are exempt). Following the drift rule, the pill
    keeps that rule: it opens on click and Enter, and Space plays or pauses
-   as on every other button. If the planning session wants the pill
-   exempted, it is a one-line carve-out; not done without that decision.
+   as on every other button. **Ruled at Checkpoint L-A:** keep play/pause;
+   the plan was wrong and R6 is amended to click and Enter.
 9. **Slices 1 to 3, the landing gate.** Every component edit changes the
    landing capture digest, so `verify:landing-assets` (and the one `npm test`
    case that runs it) reads "stale" until Slice 4's `npm run capture:landing`,
@@ -316,7 +318,11 @@ Executor: an Opus session in worktree `advanced-layout-06d0cc`, branch
 - **Slice 2: done** (`ae30565`, opacity fix `2744115`). Smart Match is a
   pill in the Equalizer header with the card in a popover;
   `AdvancedPanel.tsx` is byte-identical to main's.
-- **Checkpoint L-A: reached, stopped for grading.** R1 to R3 hold at all four
+- **Checkpoint L-A: passed** (graded by the planning session, 2026-11-30;
+  rulings: Space stays play/pause and R6 is amended; `OWNER_DESK` 1760×1125,
+  the portal and the top-aligned, 240 px Loudness Target block accepted; the
+  pill gains a dim `Match`; bar values print only where they fit; a
+  measuring hold must be test-only). Report: R1 to R3 hold at all four
   sizes in the idle, in-use, popover-open and Album states (numbers in the
   checkpoint report). `npm test` passes except the landing-asset staleness
   gate, which the Slice 4 recapture clears (entry 9).

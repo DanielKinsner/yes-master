@@ -8891,8 +8891,14 @@ button.chain-stage:hover .chain-stage-label { color: var(--text-0); }
   padding: 0 0.3rem;
 }
 .smart-match-pill-label { flex: none; }
+/* The dim "Match" before a reference name; the name shortens first. */
+.smart-match-pill-prefix {
+  flex: none;
+  color: var(--text-2);
+  font-weight: 500;
+}
 .smart-match-pill-name {
-  min-width: 2.5rem;
+  min-width: 1.5rem;
   overflow: hidden;
   text-overflow: ellipsis;
 }

@@ -60,6 +60,9 @@ export const SMART_MATCH_COPY = {
   /// Advanced layout plan L11 (2026-11-30): the popover's third caption, for
   /// the bars on the Equalizer graph.
   graphCaption: "On the graph, the outline is the gap and the solid bar is what was closed.",
+  /// Planning ruling at Checkpoint L-A (2026-11-30): the dim word before the
+  /// reference name on the Equalizer pill, so the pill says what it is.
+  pillPrefix: "Match",
 } as const;
 
 /// The reference's name as shown: shortened with an ellipsis beyond 60

@@ -93,6 +93,7 @@ describe("SmartMatchPill states (L8)", () => {
     const button = pill();
     expect(button.id).toBe("jump-smart-match");
     expect(button.textContent).toBe("Smart MatchBeta");
+    expect(button.querySelector(".smart-match-pill-prefix")).toBeNull();
     expect(button.disabled).toBe(false);
     expect(button.getAttribute("aria-expanded")).toBe("false");
     expect(button.dataset.state).toBe("no_reference");
@@ -102,8 +103,11 @@ describe("SmartMatchPill states (L8)", () => {
     const long = "B".repeat(75);
     await render(<SmartMatchPill {...props(makeView({ name: long, amount: 0.65 }))} />);
     const button = pill();
+    // Planning ruling at Checkpoint L-A: a dim "Match" says what the pill is.
+    expect(button.querySelector(".smart-match-pill-prefix")!.textContent).toBe("Match");
     expect(button.querySelector(".smart-match-pill-name")!.textContent).toBe(`${"B".repeat(59)}…`);
     expect(button.querySelector(".smart-match-pill-amount")!.textContent).toBe("65%");
+    expect(button.textContent).toBe(`Match${"B".repeat(59)}…65%`);
     expect(button.classList.contains("is-on")).toBe(true);
     expect(button.classList.contains("is-off")).toBe(false);
     // The full name stays available to assistive technology.
@@ -117,8 +121,11 @@ describe("SmartMatchPill states (L8)", () => {
       />,
     );
     const button = pill();
+    expect(button.querySelector(".smart-match-pill-prefix")!.textContent).toBe("Match");
     expect(button.querySelector(".smart-match-pill-name")!.textContent).toBe("Warm Reference");
     expect(button.classList.contains("is-off")).toBe(true);
+    // The accessible name is unchanged by the prefix.
+    expect(button.getAttribute("aria-label")).toBe("Smart Match, Warm Reference, 50%");
     expect(button.classList.contains("is-on")).toBe(false);
   });
 

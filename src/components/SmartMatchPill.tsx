@@ -204,6 +204,7 @@ export function SmartMatchPill({
       >
         {hasReference ? (
           <>
+            <span className="smart-match-pill-prefix">{SMART_MATCH_COPY.pillPrefix}</span>
             <span className="smart-match-pill-name">{displayReferenceName(view.name ?? "")}</span>
             <span className="smart-match-pill-amount">{percent(view.amount)}</span>
           </>
