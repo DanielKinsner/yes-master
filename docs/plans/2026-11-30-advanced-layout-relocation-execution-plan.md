@@ -234,6 +234,61 @@ every change that reached beyond its slice.
    any content reaches past the deck's inner bottom edge, and R3 is read as
    "same height and nothing new cut off". Main already cuts the Intensity
    caption by 5.6 px at 1760×990; that is pre-existing and left alone.
+3. **Slice 1, how L6 is built.** "The Equalizer plot never gets narrower than
+   its existing 280 px minimum" is read as the plot (the SVG) staying at
+   least 280 px, so the Equalizer block keeps at least 298 px (the compact
+   panel adds 18 px of padding and border). The Equalizer and Loudness
+   Target now share one grid column (a new `.deck-tone-target` wrapper in
+   `Macros`): the Equalizer's basis is 298 px or, where the deck cannot
+   afford that beside Loudness Target's old width, exactly its old width.
+   Result: where the plot had width to spare, Loudness Target is 240 px
+   (LAPTOP and both 1760 sizes, plot 293 and 328 px); where it had none
+   (MIN_DESKTOP, plot 221 px), both keep their old widths exactly. At ≥1700×960
+   the Equalizer's old 360 px floor drops to 298 px to make room, as L6
+   allows.
+4. **Slice 1, the block's look (owner's call).** With the row in it, the
+   Loudness Target label, number and select sit at the top of the block
+   (they were centred), and the Clean / Reach target tabs sit on its floor,
+   so switching gain staging on or off never moves the select or the tabs.
+5. **Slice 1, L5 in short windows.** The status line shows only whole lines
+   that fit (two at LAPTOP and 1760×990, one at 1440×820, the shortest
+   console size). Below one whole line, only in windows smaller than the
+   supported console sizes, the line leaves the layout and its text stays
+   in the tooltip and for assistive technology.
+6. **Slices 1 and 2, keyboard reach in Album.** A disabled switch and a
+   disabled pill cannot take focus, so their Album sentences (now tooltips,
+   L12) would be unreachable by keyboard. The gain staging head row and the
+   pill's anchor take focus in Album instead, the pattern the Width slider's
+   tooltip anchor already uses. The disabled switch's native `title` gave way
+   to the same tooltip, so it does not show twice.
+7. **Slice 2, the popover lives in a portal.** `.console-controls` keeps an
+   identity transform after its entrance animation (`console-rise`, fill
+   `both`), which makes it the containing block of any fixed element inside
+   it, with `overflow: hidden`: an in-place popover was offset and clipped.
+   Rather than change that app-wide animation, the popover is portalled to
+   the end of `<body>`. Tab order is kept by hand: pill, the popover's
+   controls, then the control after the pill (Shift+Tab from the first goes
+   back to the pill). Checked in Chromium at 1440×900.
+8. **Slice 2, R6 and Space (drift rule).** R6 says the popover opens on
+   click, Enter and Space. In this app Space is play/pause on every button,
+   by owner decision (2026-08-25, `useTrackMaster.ts`; only checkboxes,
+   radios and modal dialogs are exempt). Following the drift rule, the pill
+   keeps that rule: it opens on click and Enter, and Space plays or pauses
+   as on every other button. If the planning session wants the pill
+   exempted, it is a one-line carve-out; not done without that decision.
+9. **Slices 1 to 3, the landing gate.** Every component edit changes the
+   landing capture digest, so `verify:landing-assets` (and the one `npm test`
+   case that runs it) reads "stale" until Slice 4's `npm run capture:landing`,
+   in the plan's order. Nothing else fails. `AutoGainStagingRow.tsx` was
+   missing from `CAPTURE_INPUTS` since the gain staging branch; it and the
+   new `SmartMatchPill.tsx` are now listed.
+10. **Slice 2, one live status.** The popover shows the card's result line as
+    plain text (`SmartMatchRow live={false}`); the pill's always-mounted
+    status is the one live region, so a change is announced once whether the
+    popover is open or not. The pill's accessible name is "Smart Match, <full
+    reference name>, <amount>%", built from existing strings; it is not
+    visible text. The card's root lost its rail classes and the jump anchor
+    (both now on the pill).
 
 ## Parking lot
 
@@ -256,3 +311,12 @@ Executor: an Opus session in worktree `advanced-layout-06d0cc`, branch
   [the evidence folder](../reviews/evidence/2026-11-30-advanced-layout/README.md).
   Main's rail already scrolls at 1760×990, so `OWNER_DESK` is 1760×1125 (see
   the deviation log, entry 1).
+- **Slice 1: done** (`55e12fd`). Auto gain staging sits in Loudness Target;
+  the rail's Advanced Controls card is main's again.
+- **Slice 2: done** (`ae30565`, opacity fix `2744115`). Smart Match is a
+  pill in the Equalizer header with the card in a popover;
+  `AdvancedPanel.tsx` is byte-identical to main's.
+- **Checkpoint L-A: reached, stopped for grading.** R1 to R3 hold at all four
+  sizes in the idle, in-use, popover-open and Album states (numbers in the
+  checkpoint report). `npm test` passes except the landing-asset staleness
+  gate, which the Slice 4 recapture clears (entry 9).
