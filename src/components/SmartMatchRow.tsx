@@ -4,6 +4,7 @@ import {
   SMART_MATCH_BAND_LABELS,
   SMART_MATCH_COPY,
   displayReferenceName,
+  signedDb,
 } from "../lib/smart-match";
 import { NumberField } from "./fields";
 
@@ -116,10 +117,8 @@ export function SmartMatchRow({
   );
 }
 
-function signed(db: number): string {
-  if (Math.abs(db) < 0.05) return "0.0";
-  return `${db > 0 ? "+" : "−"}${Math.abs(db).toFixed(1)}`;
-}
+// The strip and the Equalizer bars print band values the same way.
+const signed = signedDb;
 
 /// Advanced: the row, the six-band strip (per band: the gap to the reference
 /// and how much of it the match closes), the Match amount slider and the

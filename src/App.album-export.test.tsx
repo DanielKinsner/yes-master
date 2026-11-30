@@ -659,6 +659,58 @@ describe("Advanced layout relocation", () => {
     });
   });
 
+  it("draws the bars on the deck's EQ from the table's numbers (R5)", async () => {
+    const bands = [
+      { gap_db: -0.6, correction_db: -0.3, capped: false },
+      { gap_db: -2.4, correction_db: -1.2, capped: false },
+      { gap_db: -2.6, correction_db: -1.3, capped: false },
+      { gap_db: 0.4, correction_db: 0, capped: false },
+      { gap_db: 7.8, correction_db: 3, capped: true },
+      { gap_db: 1.6, correction_db: 0.8, capped: false },
+    ];
+    mocks.tm = advancedState({
+      smartMatch: {
+        state: "applied", name: "Warm Reference", enabled: true, amount: 0.5,
+        line: 'Matching "Warm Reference": cleared 1.3 dB of mud, tamed 1.2 dB of boom, added 0.8 dB of air.',
+        partial: true, measuring: false, pending: false, bands,
+      },
+    });
+    const { container, root } = await renderApp();
+
+    const layer = container.querySelector(".equalizer-block g.eq-sm-bars")!;
+    expect(layer).not.toBeNull();
+    const gaps = Array.from(layer.querySelectorAll("rect.eq-sm-gap")).map((r) => Number(r.getAttribute("data-db")));
+    const closed = Array.from(layer.querySelectorAll("rect.eq-sm-closed")).map((r) => Number(r.getAttribute("data-db")));
+    expect(gaps).toEqual(bands.map((b) => b.gap_db));
+    expect(closed).toEqual(bands.map((b) => b.correction_db).filter((c) => c !== 0));
+    expect(layer.querySelectorAll(".eq-sm-cap")).toHaveLength(1);
+
+    // The popover's table prints the same numbers.
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("#jump-smart-match")!.click();
+    });
+    const rows = Array.from(document.querySelectorAll(".smart-match-popover tbody tr"));
+    expect(Array.from(rows[0].querySelectorAll("td")).map((td) => td.textContent)).toEqual([
+      "−0.6", "−2.4", "−2.6", "+0.4", "+7.8", "+1.6",
+    ]);
+    expect(Array.from(rows[1].querySelectorAll("td")).map((td) => td.textContent)).toEqual([
+      "−0.3", "−1.2", "−1.3", "0.0", "+3.0", "+0.8",
+    ]);
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
+  it("draws no bars without a reference or in Album", async () => {
+    mocks.tm = advancedState({});
+    const none = await renderApp();
+    expect(none.container.querySelector("g.eq-sm-bars")).toBeNull();
+    await act(async () => {
+      none.root.unmount();
+    });
+  });
+
   it("keeps the Smart Match pill visible and disabled in Album (L12)", async () => {
     mocks.tm = advancedState({
       mode: "album",
@@ -672,6 +724,7 @@ describe("Advanced layout relocation", () => {
 
     expect(container.querySelector('.right-rail [class*="smart-match"]')).toBeNull();
     expect(container.querySelector<HTMLButtonElement>(".equalizer-block-head #jump-smart-match")!.disabled).toBe(true);
+    expect(container.querySelector("g.eq-sm-bars")).toBeNull();
 
     await act(async () => {
       root.unmount();

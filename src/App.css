@@ -7177,6 +7177,47 @@ button.primary.std-create-master {
 .eq-zero-line { stroke: rgba(236, 240, 250, 0.28); stroke-width: 1; }
 .eq-label { fill: rgba(158, 176, 214, 0.55); }
 
+/* Smart Match bars on the deck's EQ graph (advanced layout plan L10): the
+   outline is the gap to the reference, the solid bar is what the match
+   closes; cuts amber, boosts blue, like the curve. Off, outlines only,
+   dimmed. A capped band ends in the strip's amber cap mark. */
+.eq-sm-bars.is-off { opacity: 0.45; }
+.eq-sm-gap {
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.eq-sm-gap.is-boost {
+  stroke: var(--eq-boost);
+  fill: color-mix(in srgb, var(--eq-boost) 8%, transparent);
+}
+.eq-sm-gap.is-cut {
+  stroke: var(--eq-cut);
+  fill: color-mix(in srgb, var(--eq-cut) 8%, transparent);
+}
+.eq-sm-closed.is-boost { fill: var(--eq-boost); fill-opacity: 0.5; }
+.eq-sm-closed.is-cut { fill: var(--eq-cut); fill-opacity: 0.5; }
+.eq-sm-cap-halo {
+  stroke: rgba(8, 12, 20, 0.95);
+  stroke-width: 4;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.eq-sm-cap {
+  stroke: #f0c060;
+  stroke-width: 2;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.eq-sm-value {
+  fill: var(--text-0);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  paint-order: stroke;
+  stroke: rgba(8, 12, 20, 0.9);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
 .eq-response-line-boost {
   stroke: var(--eq-boost);
   stroke-width: 2;

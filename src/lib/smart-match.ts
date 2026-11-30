@@ -30,6 +30,28 @@ export const SMART_MATCH_BAND_LABELS = [
   "Air",
 ] as const;
 
+/// The six-band meter's edges in Hz, which the Equalizer bars span (advanced
+/// layout plan L10). Source of truth: `spectral_balance_6band` in
+/// `analysis.rs`, mirrored by `BAND_EDGES_HZ` in `smart_match.rs`; a test
+/// reads both. The top edge is min(Nyquist, 16 kHz).
+export const SMART_MATCH_BAND_EDGES_HZ = [20, 80, 250, 800, 2500, 6500, 16_000] as const;
+
+/// The meter's edges for a source at `sampleRate` (16 kHz top when unknown).
+export function smartMatchBandEdges(sampleRate?: number | null): number[] {
+  const edges: number[] = [...SMART_MATCH_BAND_EDGES_HZ];
+  if (typeof sampleRate === "number" && sampleRate > 0) {
+    edges[edges.length - 1] = Math.min(sampleRate / 2, SMART_MATCH_BAND_EDGES_HZ[6]);
+  }
+  return edges;
+}
+
+/// A band value as the strip and the graph print it: one decimal, a real
+/// minus, a plus on boosts, 0.0 inside ±0.05 dB.
+export function signedDb(db: number): string {
+  if (Math.abs(db) < 0.05) return "0.0";
+  return `${db > 0 ? "+" : "−"}${Math.abs(db).toFixed(1)}`;
+}
+
 /// The locked sentence phrases, per band: [cut, boost], with X for the amount.
 const SENTENCE_PHRASES: readonly (readonly [string, string])[] = [
   ["tamed X dB of sub rumble", "added X dB of deep bass"],

@@ -16,12 +16,12 @@ import { hasNonManagedEdits, isStandardPreset, needsStandardReturnReset } from "
 import { SHORTCUTS, isModalDialogOpen, isTextEntryTarget } from "./lib/shortcuts";
 import { PresetIcon, PRESET_ACCENT, PRESET_TONE } from "./components/PresetIcon";
 import { RightRail, MasterOutPanel } from "./components/RightRail";
-import { VisualEqPanel } from "./components/VisualEqPanel";
+import { VisualEqPanel, type SmartMatchBarsInput } from "./components/VisualEqPanel";
 import { AutoGainStagingRow, type AutoGainStagingActions } from "./components/AutoGainStagingRow";
 import type { AutoGainStagingView } from "./lib/auto-gain-staging";
 import { SmartMatchPill } from "./components/SmartMatchPill";
 import type { SmartMatchActions } from "./components/SmartMatchRow";
-import type { SmartMatchView } from "./lib/smart-match";
+import { smartMatchBandEdges, type SmartMatchView } from "./lib/smart-match";
 import { AlbumPanel } from "./components/AlbumPanel";
 import { AlbumExportCompletion } from "./components/AlbumExportCompletion";
 import { Knob, intensityLabel } from "./components/Knob";
@@ -1562,6 +1562,7 @@ function TrackMaster({ tm }: { tm: ReturnType<typeof useTrackMaster> }) {
           spectrumDb={tm.transport.spectrumDb}
           smartMatch={{
             view: tm.smartMatch,
+            sampleRate: tm.selectedTrack?.sample_rate,
             onChoose: () => void tm.chooseSmartMatchReference(),
             onToggle: tm.toggleSmartMatch,
             onRemove: tm.removeSmartMatchReference,
@@ -2191,7 +2192,12 @@ export function Macros({
   spectrumDb: number[];
   /// Smart Match (Beta). Advanced layout plan L8: a pill in the Equalizer
   /// header whose popover holds the card. Absent in isolated renders.
-  smartMatch?: SmartMatchActions & { view: SmartMatchView; onAmount: (amount: number) => void };
+  smartMatch?: SmartMatchActions & {
+    view: SmartMatchView;
+    onAmount: (amount: number) => void;
+    /// The source's rate: the meter's top band edge is min(Nyquist, 16 kHz).
+    sampleRate?: number | null;
+  };
   /// Auto gain staging (Beta). Advanced layout plan L2: it sits in the
   /// Loudness Target block. Absent in isolated renders.
   autoGainStaging?: AutoGainStagingActions & { view: AutoGainStagingView };
@@ -2301,6 +2307,7 @@ export function Macros({
           onEqPoint={onEqPoint}
           compact
           spectrumDb={spectrumDb}
+          smartMatchBars={smartMatch ? smartMatchBarsFor(smartMatch.view, smartMatch.sampleRate) : undefined}
         />
       </div>
       <LoudnessTarget
@@ -2311,6 +2318,19 @@ export function Macros({
       </div>
     </section>
   );
+}
+
+/// Advanced layout plan L10: the Smart Match bars on the deck's EQ graph, from
+/// the same numbers as the popover's table. Outlines need a gap (the track and
+/// the reference both have a profile) and a surface that is not Album; the
+/// solid bars need Smart Match on.
+export function smartMatchBarsFor(
+  view: SmartMatchView,
+  sampleRate?: number | null,
+): SmartMatchBarsInput | undefined {
+  if (view.state === "album_disabled" || view.name === null || !view.bands) return undefined;
+  if (!view.bands.some((band) => band.gap_db !== null)) return undefined;
+  return { bands: view.bands, on: view.enabled, edgesHz: smartMatchBandEdges(sampleRate) };
 }
 
 // LOUDNESS_PROFILES + the effective-target / profileId / displayText

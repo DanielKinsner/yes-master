@@ -28,8 +28,9 @@
 // Live FFT spectrum can render as an underlay when `spectrumDb` is supplied.
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import type { EqBandFrequencies, MasteringSettings } from "../bindings";
+import type { EqBandFrequencies, MasteringSettings, SmartMatchBandReadout } from "../bindings";
 import { EQ_BAND_DEFAULTS, EQ_BAND_RANGES } from "../bindings";
+import { signedDb } from "../lib/smart-match";
 
 type BandId = "sub" | "low" | "low-mid" | "mid" | "high-mid" | "high" | "sparkle";
 
@@ -159,6 +160,127 @@ function bandResponseDb(hz: number, band: Band, gainDb: number, bandHz: number):
   }
 }
 
+// ---------------------------------------------------------------------------
+// Smart Match bars (advanced layout plan, 2026-11-30, L10 and R5). Per meter
+// band, an outline from 0 dB to the gap and a solid bar from 0 dB to the
+// correction: the popover table's numbers, on this plot's own frequency and
+// dB scales, between the six-band meter's real edges. Pure geometry, so the
+// numbers can be pinned without a layout engine.
+// ---------------------------------------------------------------------------
+
+export interface SmartMatchBarsInput {
+  bands: readonly SmartMatchBandReadout[];
+  /// Smart Match is on: the solid bars, cap marks and values show. Off, the
+  /// outlines show alone, dimmed.
+  on: boolean;
+  /// The six-band meter's edges in Hz (`smartMatchBandEdges`).
+  edgesHz: readonly number[];
+}
+
+export interface SmartMatchBarSpan {
+  /// Top of the rectangle and its height, in plot units.
+  y: number;
+  height: number;
+  /// The band's number, unclamped (what the table shows).
+  db: number;
+  /// The number lies beyond the plot; the bar stops at the plot's edge.
+  clamped: boolean;
+  role: "boost" | "cut";
+}
+
+export interface SmartMatchBar {
+  band: number;
+  /// The band between the meter's edges.
+  bandX: number;
+  bandWidth: number;
+  /// The bar, inset a little inside its band.
+  x: number;
+  width: number;
+  gap: SmartMatchBarSpan | null;
+  correction: SmartMatchBarSpan | null;
+  /// A capped band's mark, at the end of its correction.
+  cap: { y: number } | null;
+  /// The correction printed by its bar.
+  label: { text: string; x: number; y: number } | null;
+}
+
+/// Corrections smaller than this are not printed (they read 0.0).
+const BAR_LABEL_MIN_DB = 0.05;
+/// A conservative width per character, in ems, for the fit test.
+const BAR_LABEL_CHAR_EM = 0.6;
+/// Value labels print at no less than this many screen pixels.
+const BAR_LABEL_MIN_PX = 11;
+
+export function smartMatchBarGeometry(
+  bands: readonly SmartMatchBandReadout[],
+  {
+    plot,
+    edgesHz,
+    on,
+    fontSize,
+  }: {
+    plot: { left: number; top: number; width: number; height: number };
+    edgesHz: readonly number[];
+    on: boolean;
+    /// The value's font size in plot units.
+    fontSize: number;
+  },
+): SmartMatchBar[] {
+  const toX = (hz: number) => plot.left + freqToX(hz, plot.width);
+  const toY = (db: number) => plot.top + dbToY(db, plot.height);
+  const zeroY = toY(0);
+  const span = (db: number): SmartMatchBarSpan => {
+    const shown = Math.max(DB_MIN, Math.min(DB_MAX, db));
+    const tipY = toY(shown);
+    return {
+      y: Math.min(zeroY, tipY),
+      height: Math.abs(tipY - zeroY),
+      db,
+      clamped: shown !== db,
+      role: db > 0 ? "boost" : "cut",
+    };
+  };
+  const tip = (s: SmartMatchBarSpan) => (s.role === "boost" ? s.y : s.y + s.height);
+  const labelTop = plot.top + fontSize;
+  const labelBottom = plot.top + plot.height - 1;
+  return bands.map((band, b) => {
+    const bandX = toX(edgesHz[b]);
+    const bandWidth = toX(edgesHz[b + 1]) - bandX;
+    const inset = Math.min(2, bandWidth * 0.1);
+    const gap = band.gap_db != null && band.gap_db !== 0 ? span(band.gap_db) : null;
+    const correction = on && band.correction_db !== 0 ? span(band.correction_db) : null;
+    const cap = correction && band.capped ? { y: tip(correction) } : null;
+    let label: SmartMatchBar["label"] = null;
+    if (correction && Math.abs(band.correction_db) >= BAR_LABEL_MIN_DB) {
+      const text = signedDb(band.correction_db);
+      // Ruling at Checkpoint L-A: print only where it fits inside the band
+      // without touching a neighbour (one unit clear each side).
+      if (text.length * BAR_LABEL_CHAR_EM * fontSize + 2 <= bandWidth) {
+        const end = tip(correction);
+        const outside = correction.role === "boost" ? end - 3 : end + fontSize + 1;
+        const inside = correction.role === "boost" ? end + fontSize + 1 : end - 3;
+        const y = outside >= labelTop && outside <= labelBottom ? outside : inside;
+        label = {
+          text,
+          x: bandX + bandWidth / 2,
+          y: Math.max(labelTop, Math.min(labelBottom, y)),
+        };
+      }
+    }
+    return {
+      band: b,
+      bandX,
+      bandWidth,
+      x: bandX + inset,
+      width: Math.max(0, bandWidth - 2 * inset),
+      gap,
+      correction,
+      cap,
+      label,
+    };
+  });
+}
+
 function totalResponseDb(
   hz: number,
   gains: Record<BandId, number>,
@@ -190,6 +312,9 @@ interface VisualEqPanelProps {
    * any non-empty array and map proportionally. Empty array =
    * draw no spectrum (idle / Original playback). */
   spectrumDb?: number[];
+  /** Smart Match's per-band gap and correction, drawn under the curve in the
+   * compact panel only (advanced layout plan L10). */
+  smartMatchBars?: SmartMatchBarsInput;
 }
 
 export function VisualEqPanel({
@@ -198,6 +323,7 @@ export function VisualEqPanel({
   onEqPoint,
   compact = false,
   spectrumDb,
+  smartMatchBars,
 }: VisualEqPanelProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   // Drag state: which band is being dragged.
@@ -237,6 +363,9 @@ export function VisualEqPanel({
   // or a ResizeObserver the historical width is kept.
   const DEFAULT_VBW = compact ? 420 : 720;
   const [vbw, setVbw] = useState(DEFAULT_VBW);
+  // Screen pixels per user unit (the units are square), so the bar values
+  // can be sized in pixels. Without layout one unit is taken as one pixel.
+  const [pxPerUnit, setPxPerUnit] = useState(1);
   useLayoutEffect(() => {
     const svg = svgRef.current;
     if (!svg || typeof ResizeObserver === "undefined") return;
@@ -244,6 +373,8 @@ export function VisualEqPanel({
       if (!(w > 0 && h > 0)) return;
       const next = Math.round(Math.max(VBH * 1.6, Math.min(VBH * 8, (VBH * w) / h)));
       setVbw((prev) => (Math.abs(prev - next) > 1 ? next : prev));
+      const scale = h / VBH;
+      setPxPerUnit((prev) => (Math.abs(prev - scale) > 0.005 ? scale : prev));
     };
     const rect = svg.getBoundingClientRect();
     apply(rect.width, rect.height);
@@ -529,6 +660,73 @@ export function VisualEqPanel({
           }
           d += `L ${binX(n).toFixed(2)} ${bottom.toFixed(2)} Z`;
           return <path className="eq-spectrum-fill" d={d} />;
+        })()}
+        {/* Smart Match bars: under the curve and the nodes, never in the
+            pointer's way (the drag handlers decide by node geometry). */}
+        {compact && smartMatchBars && (() => {
+          const fontSize = BAR_LABEL_MIN_PX / pxPerUnit;
+          const bars = smartMatchBarGeometry(smartMatchBars.bands, {
+            plot: { left: PAD_LEFT, top: PAD_TOP, width: plotW, height: plotH },
+            edgesHz: smartMatchBars.edgesHz,
+            on: smartMatchBars.on,
+            fontSize,
+          });
+          return (
+            <g
+              className={"eq-sm-bars" + (smartMatchBars.on ? "" : " is-off")}
+              aria-hidden="true"
+              pointerEvents="none"
+            >
+              {bars.map((bar) => (
+                <g key={bar.band} className="eq-sm-band" data-band={bar.band}>
+                  {bar.gap && (
+                    <rect
+                      className={`eq-sm-gap is-${bar.gap.role}${bar.gap.clamped ? " is-clamped" : ""}`}
+                      x={bar.x}
+                      y={bar.gap.y}
+                      width={bar.width}
+                      height={bar.gap.height}
+                      data-db={bar.gap.db}
+                    />
+                  )}
+                  {bar.correction && (
+                    <rect
+                      className={`eq-sm-closed is-${bar.correction.role}${bar.correction.clamped ? " is-clamped" : ""}`}
+                      x={bar.x}
+                      y={bar.correction.y}
+                      width={bar.width}
+                      height={bar.correction.height}
+                      data-db={bar.correction.db}
+                    />
+                  )}
+                  {bar.cap && (() => {
+                    // A dark halo under the amber mark keeps it visible on an
+                    // amber (cut) bar; it overhangs the bar a little, still
+                    // inside the band.
+                    const over = Math.min(1.5, (bar.x - bar.bandX) * 0.75);
+                    const ends = { x1: bar.x - over, x2: bar.x + bar.width + over, y1: bar.cap.y, y2: bar.cap.y };
+                    return (
+                      <>
+                        <line className="eq-sm-cap-halo" {...ends} />
+                        <line className="eq-sm-cap" {...ends} />
+                      </>
+                    );
+                  })()}
+                  {bar.label && (
+                    <text
+                      className="eq-sm-value"
+                      x={bar.label.x}
+                      y={bar.label.y}
+                      textAnchor="middle"
+                      fontSize={fontSize}
+                    >
+                      {bar.label.text}
+                    </text>
+                  )}
+                </g>
+              ))}
+            </g>
+          );
         })()}
         {/* Response curve: fill under, then line on top — each drawn twice,
             clipped to the boost half (blue) and the cut half (amber). */}
