@@ -3019,7 +3019,11 @@ export function useTrackMaster() {
   // Auto gain staging's line for the selected song (plan Slice 6). The same
   // shared permit and backend cache as the live chain, so the line shows
   // exactly what audition applies and an export resolves. `Measuring` from
-  // the moment the settings change until the backend answers.
+  // the moment the settings change until the backend answers. A superseded
+  // or cancelled request answers `null`, not an error, so a rejection is a
+  // real failure for these settings (the file moved, would not decode or
+  // resolve): the line then says there is no usable measurement (V10), never
+  // the previous settings' numbers, and the next settings change tries again.
   useEffect(() => {
     const enabled = selectedSettings?.advanced.auto_gain_staging?.enabled === true;
     if (!enabled || !selectedTrack || !selectedAnalysis || !api.autoGainStagingReadout) {
@@ -3033,7 +3037,11 @@ export function useTrackMaster() {
     const timer = setTimeout(() => {
       void api.autoGainStagingReadout(requestId, trackId, selectedTrack.path, selectedSettings, mode === "album", ...previewEncodingArgs(previewEncoding))
         .then((readout) => { if (active) setAutoGainStagingReadout({ trackId, readout }); })
-        .catch((err) => { if (active) console.warn("Auto gain staging readout failed", err); })
+        .catch((err) => {
+          if (!active) return;
+          console.warn("Auto gain staging readout failed", err);
+          setAutoGainStagingReadout({ trackId, readout: { state: "unusable" } });
+        })
         .finally(() => { if (active) setAutoGainStagingMeasuring(false); });
     }, 180);
     return () => {

@@ -298,10 +298,12 @@ function makeGuardrailReadout(active: boolean): GuardrailReadout {
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((innerResolve) => {
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((innerResolve, innerReject) => {
     resolve = innerResolve;
+    reject = innerReject;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 function HookHarness({
@@ -5190,6 +5192,49 @@ describe("Auto gain staging (plan Slices 5 and 6)", () => {
     await act(async () => harness.current().toggleAutoGainStaging());
     expect(harness.current().autoGainStaging.state).toBe("off");
     await act(async () => harness.root.unmount());
+  });
+
+  // V10 (since-beta verification): a failed readout for the current settings
+  // never leaves the previous settings' numbers labelled settled.
+  it("shows the no-usable-measurement line after a failed readout, and tries again on the next change (V10)", async () => {
+    const track = makeTrack("ags-fail", "/in/ags-fail.wav");
+    mocks.api.importTracks.mockResolvedValue([track]);
+    mocks.api.autoGainStagingReadout.mockResolvedValue(settled());
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const harness = await renderHookHarness();
+      await act(async () => { await harness.current().importFiles([track.path]); });
+      await act(async () => harness.current().toggleAutoGainStaging());
+      await waitFor(() => expect(harness.current().autoGainStaging.state).toBe("limiting"));
+      expect(harness.current().autoGainStaging.line).toBe(
+        "Level in +2.1 dB · limiter drive +4.5 dB · limiting up to 3.1 dB.",
+      );
+
+      // The next settings' readout fails (the file moved, or would not decode).
+      const failed = deferred<AutoGainStagingReadout | null>();
+      mocks.api.autoGainStagingReadout.mockReturnValueOnce(failed.promise);
+      await act(async () => harness.current().setLoudnessPriority("reach_target"));
+      await waitFor(() => expect(mocks.api.autoGainStagingReadout).toHaveBeenCalledTimes(2));
+      expect(harness.current().autoGainStaging.state).toBe("measuring");
+      await act(async () => {
+        failed.reject(new Error("source file missing"));
+      });
+      await waitFor(() => expect(harness.current().autoGainStaging.state).toBe("unusable"));
+      expect(harness.current().autoGainStaging.line).toBe("Not enough audio to measure this track.");
+      expect(harness.current().autoGainStaging.pending).toBe(false);
+      expect(harness.current().autoGainStaging.line).not.toContain("+2.1");
+
+      // The next settings change tries again.
+      mocks.api.autoGainStagingReadout.mockResolvedValue(settled({ level_in_db: 1.4 }));
+      await act(async () => harness.current().setLoudnessPriority("clean"));
+      await waitFor(() => expect(harness.current().autoGainStaging.state).toBe("limiting"));
+      expect(harness.current().autoGainStaging.line).toBe(
+        "Level in +1.4 dB · limiter drive +4.5 dB · limiting up to 3.1 dB.",
+      );
+      await act(async () => harness.root.unmount());
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("prefers the loaded Mastered song's live line, which reads Measuring while the chain is pending", async () => {

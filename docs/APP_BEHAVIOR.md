@@ -365,7 +365,10 @@ plan's locked copy
     This song's peaks stop it going louder under your ceiling.`;
   - no loudness target: "Choose a loudness target to use auto gain
     staging.";
-  - no usable measurement: "Not enough audio to measure this track.";
+  - no usable measurement: "Not enough audio to measure this track." This
+    is also the line when the measurement for the current settings fails
+    (the file moved, or would not decode); it is never left showing the
+    previous settings' numbers, and the next settings change measures again;
   - Album mode (switch disabled): "Auto gain staging applies to Track
     Master, not Album renders."
 
