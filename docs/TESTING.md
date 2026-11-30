@@ -476,7 +476,7 @@ advance. Each runs at both sizes:
 - `smart-match-standard-active` and `smart-match-standard-off` check the
   Standard row's line and switch (axe-gated when active).
 - `smart-match-advanced` and `smart-match-advanced-partial` open the
-  Advanced pill's popover in the Equalizer header (advanced layout plan,
+  Advanced header control's popover in the Equalizer header (advanced layout plan,
   2026-11-30) and check the strip (six bands, capped bands marked), the
   Match amount slider, the three captions and the partial notice, that the
   graph's bars carry the strip's numbers (R5), and that Delivery Format and
@@ -498,9 +498,13 @@ nothing new is cut off inside it, and after the run one deck height holds
 across every state at each size. The probe also checks the Equalizer plot
 keeps its height and 280 px of width (L6), the popover (R6: click and Enter
 open it; Escape, an outside click and focus leaving close it; Escape
-returns focus to the pill; Tab enters, Shift+Tab returns, tabbing out
+returns focus to the header control; Tab enters, Shift+Tab returns, tabbing out
 closes; inside the window, uncovered, not scrolling), the tooltips, the live
-statuses (R7) and an axe scan of the key states. Each state is saved as
+statuses (R7) and an axe scan of the key states. The Smart Match header
+control's check (after the owner's look) pins its label and Beta tag to the
+gain staging row's computed type, no border at rest and the deck's radius,
+the narrow-header drop order with the amount always kept, no overflow, the
+fixed accessible names, and its tooltip above the header, off the plot. Each state is saved as
 `advanced-layout-<state>-<size>.png`.
 
 `OWNER_DESK` is 1760×1125 rather than the owner's literal 1760×990 because
@@ -876,7 +880,7 @@ cargo run --release --example smart_match_evaluation -- --phase development --li
 | --- | --- |
 | `smart_match.rs`, `smart_match_reference.rs`, or the Smart Match parts of `dsp.rs`, `guardrails.rs` or `types.rs` | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --target-dir target\codex-rc` (includes `smart_match_readout`, the evaluation runner's tests, the identity and fingerprint suites), the slow fixture lane, both mobile bridge lanes, `npm run build:tryit-wasm` and its tests (the try-it compiles `smart_match.rs`) |
 | A wire type (`types.rs`, `bindings.ts`) | The above, plus `npm test` (`bindings-drift`, `wire-samples`) and `npm run build` |
-| The row, the Advanced pill, popover or graph bars, the copy or the hook | `npm test`, `npm run build`, `npm run verify:headless` (the Smart Match scenarios and the advanced layout gates above), and `npm run verify:landing-assets` (Standard and Advanced are captured surfaces) |
+| The row, the Advanced header control, popover or graph bars, the copy or the hook | `npm test`, `npm run build`, `npm run verify:headless` (the Smart Match scenarios and the advanced layout gates above), and `npm run verify:landing-assets` (Standard and Advanced are captured surfaces) |
 | Caps, default amount, dead zone or fade | An owner decision first. Then the development phase of the evaluation runner, and a new holdout only with the planning session's agreement |
 
 ## Auto Gain Staging Research

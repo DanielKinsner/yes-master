@@ -22,10 +22,10 @@ Internal entry, not a release. On `claude/advanced-layout-06d0cc`, stacked on
 - Auto gain staging sits in the Loudness Target block of the deck, under the
   profile select: one row when off, the line and the Clean / Reach target
   tabs when on, never making the deck taller.
-- Smart Match is a pill in the Equalizer header (`Smart Match` + Beta, or a
-  dim `Match`, the reference and the amount) whose popover holds the card
-  unchanged plus one caption; the Equalizer graph draws each band's gap and
-  correction as bars.
+- Smart Match is a header control in the Equalizer header, styled as the
+  gain staging row's sibling (a state dot, `SMART MATCH` and Beta, then the
+  reference and the amount), whose popover holds the card unchanged plus one
+  caption; the Equalizer graph draws each band's gap and correction as bars.
 - No engine, binding, Standard or sound change.
 
 ## 2026-11-27 — Auto gain staging: a fast estimate in audition (branch)

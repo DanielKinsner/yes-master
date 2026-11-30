@@ -221,25 +221,34 @@ picks a reference song) replaces it. What it is and its limits are in
 
 - **Where.** Standard shows one row in the right column under Loudness.
   Advanced keeps it out of the right rail (advanced layout plan, 2026-11-30):
-  a pill in the Equalizer header, between the `EQUALIZER` label and the
-  reset button, opens a popover that holds the same row, the six-band strip,
+  a header control in the Equalizer header, between the `EQUALIZER` label
+  and the reset button, opens a popover that holds the same row, the six-band strip,
   the Match amount slider and the captions, and the Equalizer graph draws the
   gaps and corrections as bars.
-- **The Advanced pill.** No reference: `Smart Match` and the Beta tag. With
-  a reference: a dim `Match`, the reference name (shortened to fit) and the
-  amount as a percentage, in the on styling, or the off styling when
-  switched off; an amber mark when the match is partial; busy while a pick
-  is measured; disabled in Album. Its accessible name is "Smart Match, <full
-  name>, <amount>%". The result line is always its polite live status and
-  its described-by text, and its tooltip on hover and keyboard focus (in
-  Album the pill's anchor takes focus, since the pill cannot).
+- **The Advanced header control.** A sibling of the Auto gain staging head
+  row (restyled after the owner's look, 2026-11-30): a flat button with no
+  border at rest and the deck's control radius, the reset button's hover and
+  focus treatment, a state dot, then `SMART MATCH` in the gain staging
+  label's exact type with the same Beta tag. The dot is hollow without a
+  reference, when switched off and in Album, the accent when on, the warm
+  accent when the match is partial, and throbs while a pick is measured.
+  With a reference, the name (shortened to fit) and the amount as a
+  percentage follow in normal case, dimmer than the label. When the header
+  is narrow it drops the Beta tag, then the name, then shortens the label to
+  `MATCH`; the amount always stays. Disabled in Album. Its accessible name
+  never changes with width: "Smart Match Beta" without a reference, "Smart
+  Match, <full name>, <amount>%" with one. The result line is always its
+  polite live status and its described-by text, and its tooltip on hover and
+  keyboard focus, shown above the header so it never covers the plot (in
+  Album the control's anchor takes focus, since the disabled button cannot).
 - **The popover.** It opens on click and Enter (Space stays play/pause, as on
   every button) and closes on Escape, an outside click, or focus leaving it;
-  Escape returns focus to the pill. Tab runs from the pill into the popover
-  and on to the control after the pill. It sits above the pill inside the
-  window and costs the console no height. Without a reference it is where
-  `Choose reference…` lives. Only the pill's line is a live status, so a
-  change is announced once whether the popover is open or not.
+  Escape returns focus to the header control. Tab runs from the control
+  into the popover and on to the control after it. It sits above the control
+  inside the window and costs the console no height. Without a reference it
+  is where `Choose reference…` lives. Only the header control's line is a
+  live status, so a change is announced once whether the popover is open or
+  not.
 - **Choosing.** `Choose reference…` opens the audio file dialog. While the file
   is measured the line reads "Listening to your reference…" and the controls
   are busy. A pick that is measured switches Smart Match on at the current

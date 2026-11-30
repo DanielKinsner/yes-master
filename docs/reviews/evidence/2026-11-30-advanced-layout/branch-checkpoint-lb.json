@@ -1,6 +1,6 @@
 {
-  "source": "npm run verify:headless, test-output/headless/checkpoint-lb/app/summary.json",
-  "commit": "6779123",
+  "source": "npm run verify:headless, test-output/headless/checkpoint-lb-restyle2/app/summary.json (after the restyle)",
+  "commit": "cc89b6b",
   "browser": {
     "runtime": "playwright-bundled-chromium",
     "version": "149.0.7827.55"

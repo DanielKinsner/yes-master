@@ -224,8 +224,9 @@ the compressor and limiter.
   stage itself does what is asked. The Advanced strip's second caption says so.
 - **Where it lives.** Standard has one row under Loudness: the label, a Beta
   tag, the reference controls and a result line. In Advanced it sits beside
-  the Equalizer it shapes: a pill in the Equalizer header shows the reference
-  and the amount, its popover holds the same row, a six-band strip (the gap
+  the Equalizer it shapes: a header control in the Equalizer header shows
+  the state, the reference and the amount, its popover holds the same row, a
+  six-band strip (the gap
   to the reference and how much of it is closed) and the Match amount slider,
   and the Equalizer graph draws the gap and the closed part as bars.
 - **Per song, never per preset.** Saving a preset never stores a reference,

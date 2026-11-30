@@ -5,13 +5,16 @@
 > nothing pushed by the executor). After the owner's first look, the two
 > Beta features left the Advanced rail
 > ([plan](plans/2026-11-30-advanced-layout-relocation-execution-plan.md)):
-> auto gain staging is in the Loudness Target block, Smart Match is a pill
-> in the Equalizer header with a popover and bars on the graph. The rail,
+> auto gain staging is in the Loudness Target block, Smart Match is a header
+> control in the Equalizer header with a popover and bars on the graph. The rail,
 > the workspace scroll and the deck height match main's at 1360×740,
 > 1440×900, 1760×1125 and 1760×990 in every state (gates R1 to R3).
 > Rulings at Checkpoint L-A: Space stays play/pause (R6 amended to click and
 > Enter); `OWNER_DESK` is 1760×1125 because main's own rail scrolls at
-> 1760×990; the popover lives in a portal; the pill gains a dim `Match`.
+> 1760×990; the popover lives in a portal. After the owner's look at the
+> live build, the Smart Match header control was restyled as a sibling of the
+> gain staging row (a state dot, the same small caps and Beta tag; the dim
+> `Match` prefix is gone, `Match` is only the narrow-width label).
 >
 > Open: the planning session's Checkpoint L-B grade; the owner's own look
 > at his window size.

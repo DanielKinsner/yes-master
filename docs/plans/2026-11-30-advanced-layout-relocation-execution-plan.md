@@ -51,10 +51,21 @@ to what it was before either feature existed.
 
 ### Smart Match pill
 
+Restyled after the owner's look at the live build (planning ruling,
+2026-11-30): the control is now a flat header button, a sibling of the Auto
+gain staging head row — no border at rest, the deck's control radius, the
+icon-button hover and focus treatment, a state dot, the label in the gain
+staging label's exact type with the same Beta tag, and with a reference the
+name and amount in normal case, dimmer than the label. A narrow header drops
+the Beta tag, then the name, then shortens the label to `MATCH`; the amount
+stays; the accessible name never changes. Its tooltip sits above the header.
+The table below is the original one, with the dot standing in for the old
+on, off, partial and busy styling.
+
 | State | What the pill shows |
 | --- | --- |
 | No reference | `Smart Match` and the Beta tag. |
-| Reference on | A dim `Match`, then the reference name (the existing `displayReferenceName`, shortened further on screen to make room), then the amount as a percentage, in the on styling. The dim `Match` was added at Checkpoint L-A so the pill says what it is; the accessible name is unchanged. |
+| Reference on | The label, then the reference name (the existing `displayReferenceName`, shortened to fit), then the amount as a percentage; the accent dot. (A dim `Match` prefix added at Checkpoint L-A was replaced by the restyle; `Match` survives only as the narrow-width label.) |
 | Switched off | The same, in the off styling. |
 | Measuring | The existing busy treatment; `aria-busy`. |
 | Partial match | The reference-on pill with the existing partial marking. |
@@ -319,6 +330,29 @@ every change that reached beyond its slice.
 15. **Housekeeping.** A line-ending-only change to `src-tauri/Cargo.toml`
     appeared in this worktree at 10:51 (not from this work; no content
     change); it was restored with `git checkout`, so R9 stays clean.
+16. **Restyle, how it is built.** The Beta tag sits inside the label, as in
+    the gain staging head row, so it renders in the same caps. The label and
+    Beta rules are grouped with the gain staging ones, so the two cannot
+    drift; the harness compares their computed type. The measuring dot uses
+    the session dot's existing `busy-pulse` throb on a warm ring, with the old
+    pill's fade and progress cursor. The narrow-header levels are measured
+    (`data-fit`, written to the DOM, never by React) against the header's
+    grid-given width: at 1760 wide a reference drops only the Beta tag, at
+    1440×900 also the name, at 1360×740 the label shortens to `MATCH`. The
+    name keeps at least 3 rem before it is dropped. The accessible name
+    without a reference is now explicit, "Smart Match Beta", the name the old
+    pill's content gave. The tooltip is portalled and fixed above the header:
+    above the header is outside the deck, which clips its content.
+17. **Restyle, tidy-ups in the deck.** (a) With the gain staging row under
+    it, the profile select spans the Loudness Target block, so the select,
+    the hairline, the row and the tabs share both edges (the select stopped
+    at 220 px inside the 240 px block). (b) The hairline gets equal space
+    above and below (0.35 rem each; it was 0.35 above, 0.3 below). Nothing
+    else in the deck looked inconsistent; nothing outside the deck changed,
+    and the deck's height did not change.
+18. **Restyle, the harness.** State checks read the dot (`data-dot`) instead
+    of the old pill classes; `headerControlCheck` pins the ruling in the
+    idle, both-in-use, switched-off and partial states at all four sizes.
 
 ## Parking lot
 
@@ -367,4 +401,8 @@ Executor: an Opus session in worktree `advanced-layout-06d0cc`, branch
   to R4, R6 and R7 in every named state at the four sizes. `npm test`
   1052/1052, `npm run build`, `npm run verify:landing-assets` and
   `npm run verify:headless` pass.
+- **After the owner's look** (`42f4511` restyle, `21680f2` tidy-ups,
+  `2c44b6c` harness checks, then a landing recapture): the Smart Match header
+  control restyled as the gain staging row's sibling (deviation log 16 to
+  18). R1 to R3 unchanged; the lanes were rerun.
 - **Checkpoint L-B: reached, stopped for grading.**

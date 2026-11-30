@@ -90,8 +90,10 @@ the rail.
 
 ## Checkpoint L-B: the branch against main
 
-From the full `npm run verify:headless` run at Checkpoint L-B (0 failures),
-raw per-state numbers in [branch-checkpoint-lb.json](branch-checkpoint-lb.json).
+From the full `npm run verify:headless` run at Checkpoint L-B, rerun after
+the Smart Match header control's restyle and the deck tidy-ups (0 failures;
+no number changed), raw per-state numbers in
+[branch-checkpoint-lb.json](branch-checkpoint-lb.json).
 Each size covers the 13 states the plan names: idle; Smart Match measuring
 (held), on, switched off, partial and at amount 0; gain staging measuring
 (held), on and settled, stopped at the clean limit and on Reach target; both
