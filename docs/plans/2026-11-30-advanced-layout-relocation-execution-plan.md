@@ -217,6 +217,24 @@ At each checkpoint, list where this plan was unclear or wrong and what you
 did: every judgment call, every claim here that did not match the code, and
 every change that reached beyond its slice.
 
+1. **Slice 0, the owner's size.** Main's right rail already scrolls 135 px at
+   1760×990 in the preview (Delivery Format sits under the fold). Following
+   the plan's rule, `OWNER_DESK` is the smallest 1760-wide height where main
+   does not scroll: 1760×1125, found by a one-pixel sweep (Track and Album
+   agree). 1760×990 is still measured, as `OWNER_SCREENSHOT`, and R2/R3 are
+   checked there against main's own numbers, so the owner's literal size is
+   not dropped. The preview's compressor card carries the low-LRA advisory
+   and the resolved-compression lines; a real song without that advisory may
+   fit at 990 natively.
+2. **Slice 0, what "the deck never jumps" means at the console sizes.** At
+   LAPTOP and both 1760 sizes the deck's height comes from the console grid
+   (`.track-master-console` rows), not from its content, so it cannot grow;
+   content that does not fit is cut off by the deck's `overflow: hidden`
+   instead. The measurement therefore also records, per deck cell, how far
+   any content reaches past the deck's inner bottom edge, and R3 is read as
+   "same height and nothing new cut off". Main already cuts the Intensity
+   caption by 5.6 px at 1760×990; that is pre-existing and left alone.
+
 ## Parking lot
 
 Not in this plan:
@@ -228,4 +246,13 @@ Not in this plan:
 
 ## Execution status
 
-Not started.
+Executor: an Opus session in worktree `advanced-layout-06d0cc`, branch
+`claude/advanced-layout-06d0cc`, cut from `d9002f6`.
+
+- **Slice 0: done.** The branch starts at `d9002f6` (after `dbd28c5`), clean.
+  `OWNER_DESK` and `OWNER_SCREENSHOT` are in the harness;
+  `scripts/measure-advanced-layout.mjs` records the rail, workspace and deck
+  extents; main's and the tip's numbers are in
+  [the evidence folder](../reviews/evidence/2026-11-30-advanced-layout/README.md).
+  Main's rail already scrolls at 1760×990, so `OWNER_DESK` is 1760×1125 (see
+  the deviation log, entry 1).

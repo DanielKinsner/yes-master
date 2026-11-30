@@ -59,6 +59,13 @@ const forceAxeFailScenario = option("--force-axe-fail");
 // size, because "fits at 1440x900" has never been the interesting question.
 const MIN_DESKTOP = [1360, 740];
 const LAPTOP = [1440, 900];
+// The owner's working size (advanced-layout relocation plan, 2026-11-30).
+// His screenshot reads 1760x990, but main's own right rail already scrolls
+// 135 px there in the preview, so (plan rule) the gate size is the smallest
+// 1760-wide height where main does not scroll. 1760x990 stays covered as
+// OWNER_SCREENSHOT, where the layout gates compare against main's scroll.
+const OWNER_DESK = [1760, 1125];
+const OWNER_SCREENSHOT = [1760, 990];
 
 // U10(c) reachability targets. The two the unit names explicitly, because both
 // live at the far end of a scroll container in a short viewport: Delivery

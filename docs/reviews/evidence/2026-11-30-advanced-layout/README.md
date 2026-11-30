@@ -1,0 +1,89 @@
+# Advanced layout relocation: baselines (Slice 0)
+
+Measured 2026-11-30 with `scripts/measure-advanced-layout.mjs` (Playwright's
+bundled Chromium against the preview mock, Advanced view as seeded, default
+rail state). Synthetic layout evidence only.
+
+- **main**: `5a18eaf`, exported with `git archive` to a scratch folder,
+  built there and served on port 5291. The main checkout was not touched.
+- **tip**: the branch start, `d9002f6` (`claude/auto-gain-staging-bf8b35`
+  plus the plan), built in this worktree and served on port 5292.
+
+Raw numbers: [main-5a18eaf.json](main-5a18eaf.json),
+[branch-tip-d9002f6.json](branch-tip-d9002f6.json).
+
+## The owner's size
+
+The plan read 1760×990 from the owner's screenshot and said: if main itself
+scrolls there, use the smallest height at 1760 wide where it does not, and say
+so. **Main's right rail already scrolls 135 px at 1760×990** (Delivery Format
+sits just under the fold; the workspace does not scroll). A one-pixel sweep at
+1760 wide found main's rail stops scrolling at **1760×1125** (Track and Album
+alike). So:
+
+- `OWNER_DESK` = **1760×1125** (the gate size the plan asked for);
+- `OWNER_SCREENSHOT` = 1760×990 is measured as well, so the owner's literal
+  size stays covered by the relative gates (R2, R3 compare with main there).
+
+## Numbers
+
+Rail: `scrollHeight / clientHeight (+overflow)` of `.right-rail`. Workspace:
+overflow of `main.workspace`. Deck: `.knobs-row` height in px. EQ: the compact
+plot's rendered size. Feature els: `.smart-match-*` / `.ags-*` elements inside
+the rail.
+
+| Build | Scenario | Size | Rail | Workspace | Deck | EQ plot | Feature els |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| main | clean | MIN_DESKTOP 1360x740 | 1051 / 650 (+401) | +473 | 211.4 | 221x138 | 0 |
+| main | clean | LAPTOP 1440x900 | 1050 / 810 (+240) | +0 | 187.5 | 383x128 | 0 |
+| main | clean | OWNER_DESK 1760x1125 | 1035 / 1035 (+0) | +0 | 257.5 | 348x186 | 0 |
+| main | clean | OWNER_SCREENSHOT 1760x990 | 1035 / 900 (+135) | +0 | 195.0 | 348x123 | 0 |
+| main | album-4 | MIN_DESKTOP 1360x740 | 1051 / 650 (+401) | +473 | 211.4 | 221x138 | 0 |
+| main | album-4 | LAPTOP 1440x900 | 1050 / 810 (+240) | +0 | 187.5 | 383x128 | 0 |
+| main | album-4 | OWNER_DESK 1760x1125 | 1035 / 1035 (+0) | +0 | 257.5 | 348x186 | 0 |
+| main | album-4 | OWNER_SCREENSHOT 1760x990 | 1035 / 900 (+135) | +0 | 195.0 | 348x123 | 0 |
+| tip | clean | MIN_DESKTOP 1360x740 | 1424 / 650 (+774) | +473 | 211.4 | 221x138 | 20 |
+| tip | clean | LAPTOP 1440x900 | 1424 / 810 (+614) | +0 | 187.5 | 383x128 | 20 |
+| tip | clean | OWNER_DESK 1760x1125 | 1380 / 1035 (+345) | +0 | 257.5 | 348x186 | 20 |
+| tip | clean | OWNER_SCREENSHOT 1760x990 | 1380 / 900 (+480) | +0 | 195.0 | 348x123 | 20 |
+| tip | album-4 | MIN_DESKTOP 1360x740 | 1216 / 650 (+566) | +473 | 211.4 | 221x138 | 17 |
+| tip | album-4 | LAPTOP 1440x900 | 1215 / 810 (+405) | +0 | 187.5 | 383x128 | 17 |
+| tip | album-4 | OWNER_DESK 1760x1125 | 1185 / 1035 (+150) | +0 | 257.5 | 348x186 | 17 |
+| tip | album-4 | OWNER_SCREENSHOT 1760x990 | 1185 / 900 (+285) | +0 | 195.0 | 348x123 | 17 |
+| tip | smart-match-none | MIN_DESKTOP 1360x740 | 1424 / 650 (+774) | +473 | 211.4 | 221x138 | 20 |
+| tip | smart-match-none | LAPTOP 1440x900 | 1424 / 810 (+614) | +0 | 187.5 | 383x128 | 20 |
+| tip | smart-match-none | OWNER_DESK 1760x1125 | 1380 / 1035 (+345) | +0 | 257.5 | 348x186 | 20 |
+| tip | smart-match-none | OWNER_SCREENSHOT 1760x990 | 1380 / 900 (+480) | +0 | 195.0 | 348x123 | 20 |
+| tip | smart-match-active | MIN_DESKTOP 1360x740 | 1466 / 650 (+816) | +473 | 211.4 | 221x138 | 24 |
+| tip | smart-match-active | LAPTOP 1440x900 | 1466 / 810 (+656) | +0 | 187.5 | 383x128 | 24 |
+| tip | smart-match-active | OWNER_DESK 1760x1125 | 1410 / 1035 (+375) | +0 | 257.5 | 348x186 | 24 |
+| tip | smart-match-active | OWNER_SCREENSHOT 1760x990 | 1410 / 900 (+510) | +0 | 195.0 | 348x123 | 24 |
+| tip | smart-match-off | MIN_DESKTOP 1360x740 | 1451 / 650 (+801) | +473 | 211.4 | 221x138 | 24 |
+| tip | smart-match-off | LAPTOP 1440x900 | 1451 / 810 (+641) | +0 | 187.5 | 383x128 | 24 |
+| tip | smart-match-off | OWNER_DESK 1760x1125 | 1380 / 1035 (+345) | +0 | 257.5 | 348x186 | 24 |
+| tip | smart-match-off | OWNER_SCREENSHOT 1760x990 | 1380 / 900 (+480) | +0 | 195.0 | 348x123 | 24 |
+| tip | smart-match-partial | MIN_DESKTOP 1360x740 | 1496 / 650 (+846) | +473 | 211.4 | 221x138 | 24 |
+| tip | smart-match-partial | LAPTOP 1440x900 | 1495 / 810 (+685) | +0 | 187.5 | 383x128 | 24 |
+| tip | smart-match-partial | OWNER_DESK 1760x1125 | 1424 / 1035 (+389) | +0 | 257.5 | 348x186 | 24 |
+| tip | smart-match-partial | OWNER_SCREENSHOT 1760x990 | 1424 / 900 (+524) | +0 | 195.0 | 348x123 | 24 |
+| tip | auto-gain-staging-on | MIN_DESKTOP 1360x740 | 1467 / 650 (+817) | +473 | 211.4 | 221x138 | 23 |
+| tip | auto-gain-staging-on | LAPTOP 1440x900 | 1466 / 810 (+656) | +0 | 187.5 | 383x128 | 23 |
+| tip | auto-gain-staging-on | OWNER_DESK 1760x1125 | 1437 / 1035 (+402) | +0 | 257.5 | 348x186 | 23 |
+| tip | auto-gain-staging-on | OWNER_SCREENSHOT 1760x990 | 1437 / 900 (+537) | +0 | 195.0 | 348x123 | 23 |
+| tip | auto-gain-staging-stopped | MIN_DESKTOP 1360x740 | 1467 / 650 (+817) | +473 | 211.4 | 221x138 | 23 |
+| tip | auto-gain-staging-stopped | LAPTOP 1440x900 | 1466 / 810 (+656) | +0 | 187.5 | 383x128 | 23 |
+| tip | auto-gain-staging-stopped | OWNER_DESK 1760x1125 | 1437 / 1035 (+402) | +0 | 257.5 | 348x186 | 23 |
+| tip | auto-gain-staging-stopped | OWNER_SCREENSHOT 1760x990 | 1437 / 900 (+537) | +0 | 195.0 | 348x123 | 23 |
+
+## What the numbers say
+
+- At the console sizes (LAPTOP, OWNER_DESK, OWNER_SCREENSHOT) the deck's
+  height is set by the console grid, not by its content, and is the same on
+  main and the tip. The risk there is content cut off inside the deck, not a
+  taller deck; the measurement records each deck cell's cut-off too (main
+  already cuts the Intensity caption by 5.6 px at 1760×990).
+- At MIN_DESKTOP the console flows and the workspace scrolls 473 px on main;
+  the deck's height there follows its content.
+- The tip's rail is 345 px (Track) and 150 px (Album) taller than main's at
+  1760 wide, and up to 402 px taller with Smart Match partial or gain staging
+  on. That is the scroll the owner reported.
