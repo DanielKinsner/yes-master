@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import type { LoudnessPriority } from "../bindings";
 import {
   AUTO_GAIN_STAGING_COPY,
@@ -5,13 +6,33 @@ import {
   type AutoGainStagingView,
 } from "../lib/auto-gain-staging";
 
-// Auto gain staging (plan Slice 6). Advanced only, beside the gain controls:
-// the switch with its Beta tag, its line from the locked copy table, and the
-// Loudness priority choice while the switch is on.
+// Auto gain staging (plan Slice 6), placed in the deck's Loudness Target block
+// by the advanced layout plan (2026-11-30, L2 to L5, L12): a head row with the
+// label, the Beta tag and the switch; the status line while the switch is on;
+// the Clean / Reach target tabs while it is on.
+//
+// The deck never grows for this row. Off and in Album the line is not shown
+// (it stays the live status for assistive technology and is the head row's
+// hover and focus tooltip); on, the line shows as many whole lines as the
+// block has room for and ends in an ellipsis, with the full text in the same
+// tooltip.
 
 export interface AutoGainStagingActions {
   onToggle: () => void;
   onPriority: (priority: LoudnessPriority) => void;
+}
+
+/// The most lines the status line shows when there is room.
+export const AGS_LINE_MAX = 3;
+
+/// How many whole lines of the status line fit in `availablePx` (L5). Zero
+/// means not one line fits: the line is then not drawn, and its text stays
+/// in the tooltip and for assistive technology. Without a measurable layout
+/// (no line height, as under jsdom) the cap applies.
+export function agsLineClamp(availablePx: number, lineHeightPx: number, max = AGS_LINE_MAX): number {
+  if (!(lineHeightPx > 0) || !Number.isFinite(availablePx)) return max;
+  // Half a pixel of slack absorbs sub-pixel rounding of the measured boxes.
+  return Math.max(0, Math.min(max, Math.floor((availablePx + 0.5) / lineHeightPx)));
 }
 
 export function AutoGainStagingRow({
@@ -19,34 +40,96 @@ export function AutoGainStagingRow({
   onToggle,
   onPriority,
 }: AutoGainStagingActions & { view: AutoGainStagingView }) {
+  const rowRef = useRef<HTMLDivElement | null>(null);
+  const lineRef = useRef<HTMLParagraphElement | null>(null);
+  // L3 and L12: off, and in Album, the visible state is the head row alone.
+  const lineShown = view.enabled && !view.disabled;
+
+  // L5: fit the line to the room the row is given. The row fills a slot whose
+  // height does not depend on this content, so measuring it cannot feed back.
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    const line = lineRef.current;
+    if (!row || !line) return;
+    // Presentation state lives in data attributes React never writes, so a
+    // re-render cannot wipe it between two fits.
+    const fit = () => {
+      if (!lineShown || row.clientHeight === 0) {
+        line.style.removeProperty("--ags-line-clamp");
+        delete line.dataset.clampedAway;
+        delete row.dataset.truncated;
+        return;
+      }
+      const style = getComputedStyle(row);
+      const gap = parseFloat(style.rowGap) || 0;
+      let others = 0;
+      let count = 0;
+      for (const child of Array.from(row.children) as HTMLElement[]) {
+        if (child === line) continue;
+        const position = getComputedStyle(child).position;
+        if (position === "absolute" || position === "fixed") continue;
+        others += child.offsetHeight;
+        count += 1;
+      }
+      // The line sits between the others: one gap per neighbour.
+      const available = row.clientHeight - others - gap * count;
+      const lineHeight = parseFloat(getComputedStyle(line).lineHeight);
+      const lines = agsLineClamp(available, lineHeight);
+      line.style.setProperty("--ags-line-clamp", String(Math.max(1, lines)));
+      if (lines === 0) line.dataset.clampedAway = "";
+      else delete line.dataset.clampedAway;
+      // The tooltip shows the full line only when some of it is hidden.
+      const truncated = lines === 0 || line.scrollHeight > line.clientHeight + 1;
+      if (truncated) row.dataset.truncated = "";
+      else delete row.dataset.truncated;
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(fit);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [lineShown, view.line, view.showPriority, view.pending]);
+
   return (
     <div
-      className="ags-row"
+      ref={rowRef}
+      className={"ags-row" + (lineShown ? "" : " is-collapsed")}
       data-state={view.state}
       aria-busy={view.pending || undefined}
     >
-      <div className="ags-head">
+      <div
+        className="ags-head"
+        // A disabled switch cannot take focus; the head row does instead, so
+        // keyboard users still reach the Album sentence (the Width slider's
+        // tooltip anchor does the same).
+        tabIndex={view.disabled ? 0 : undefined}
+        aria-describedby={view.disabled ? "ags-line" : undefined}
+      >
         <span className="ags-label" id="ags-label">
           {AUTO_GAIN_STAGING_COPY.label}
           <span className="ags-beta">{AUTO_GAIN_STAGING_COPY.tag}</span>
         </span>
-        <div className="ags-controls">
-          <button
-            type="button"
-            role="switch"
-            className="ags-switch"
-            aria-checked={view.enabled && !view.disabled}
-            aria-labelledby="ags-label"
-            disabled={view.disabled}
-            title={view.disabled ? AUTO_GAIN_STAGING_COPY.album : undefined}
-            onClick={onToggle}
-          >
-            <span className="ags-switch-knob" aria-hidden="true" />
-          </button>
-        </div>
+        <button
+          type="button"
+          role="switch"
+          className="ags-switch"
+          aria-checked={view.enabled && !view.disabled}
+          aria-labelledby="ags-label"
+          aria-describedby="ags-line"
+          disabled={view.disabled}
+          onClick={onToggle}
+        >
+          <span className="ags-switch-knob" aria-hidden="true" />
+        </button>
       </div>
       <p
-        className={"ags-line" + (view.pending ? " is-pending" : "")}
+        ref={lineRef}
+        id="ags-line"
+        className={
+          "ags-line" +
+          (view.pending ? " is-pending" : "") +
+          (lineShown ? "" : " sr-only")
+        }
         role="status"
         aria-live="polite"
       >
@@ -54,7 +137,8 @@ export function AutoGainStagingRow({
       </p>
       {view.showPriority && (
         <div className="ags-priority">
-          <span className="ags-priority-label" id="ags-priority-label">
+          {/* L4: the radiogroup's name, not visible text. */}
+          <span className="sr-only" id="ags-priority-label">
             {AUTO_GAIN_STAGING_COPY.priority}
           </span>
           <div
@@ -80,6 +164,12 @@ export function AutoGainStagingRow({
           </div>
         </div>
       )}
+      {/* The full line on hover and keyboard focus (L3, L5). The status above
+          already carries it for assistive technology, so this copy is hidden
+          from it. */}
+      <span className="ags-tip" aria-hidden="true">
+        {view.line}
+      </span>
     </div>
   );
 }

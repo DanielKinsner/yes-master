@@ -550,6 +550,116 @@ describe("album export actions", () => {
   });
 });
 
+// Advanced layout relocation (plan 2026-11-30): auto gain staging and Smart
+// Match leave the right rail; each sits beside what it changes in the deck.
+describe("Advanced layout relocation", () => {
+  const AGS_ON = {
+    state: "limiting", enabled: true, priority: "clean",
+    line: "Level in −2.4 dB · limiter drive +2.6 dB · limiting up to 1.8 dB.",
+    pending: false, disabled: false, showPriority: true,
+  };
+  const AGS_ALBUM = {
+    state: "album_disabled", enabled: true, priority: "clean",
+    line: "Auto gain staging applies to Track Master, not Album renders.",
+    pending: false, disabled: true, showPriority: false,
+  };
+
+  function advancedState(overrides: Record<string, unknown>): Record<string, unknown> {
+    return {
+      ...baseTrackMasterState(),
+      mode: "track",
+      selectedTrackId: track.id,
+      selectedTrack: track,
+      selectedAnalysis: hotAnalysis,
+      selectedSettings: settings,
+      ...overrides,
+    };
+  }
+
+  it("puts auto gain staging in the Loudness Target block, not the rail (L1, L2)", async () => {
+    const toggleAutoGainStaging = vi.fn();
+    const setLoudnessPriority = vi.fn();
+    mocks.tm = advancedState({
+      autoGainStaging: AGS_ON,
+      toggleAutoGainStaging,
+      setLoudnessPriority,
+    });
+    const { container, root } = await renderApp();
+
+    const rail = container.querySelector(".right-rail")!;
+    expect(rail).not.toBeNull();
+    expect(rail.querySelector('[class*="ags-"]')).toBeNull();
+    const block = container.querySelector(".loudness-target-block")!;
+    const row = block.querySelector(".ags-row")!;
+    expect(row).not.toBeNull();
+    // Below the profile select (L2).
+    const select = block.querySelector("select.loudness-profile-select")!;
+    expect(select.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(row.querySelector('[role="status"]')!.textContent).toBe(AGS_ON.line);
+
+    await act(async () => {
+      row.querySelector<HTMLButtonElement>('[role="switch"]')!.click();
+    });
+    expect(toggleAutoGainStaging).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      Array.from(row.querySelectorAll<HTMLButtonElement>('[role="radio"]'))
+        .find((b) => b.textContent === "Reach target")!
+        .click();
+    });
+    expect(setLoudnessPriority).toHaveBeenCalledWith("reach_target");
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
+  it("keeps the deck's gain staging row visible and disabled in Album (L12)", async () => {
+    mocks.tm = advancedState({ mode: "album", autoGainStaging: AGS_ALBUM });
+    const { container, root } = await renderApp();
+
+    expect(container.querySelector('.right-rail [class*="ags-"]')).toBeNull();
+    const toggle = container.querySelector<HTMLButtonElement>(
+      '.loudness-target-block .ags-row [role="switch"]',
+    )!;
+    expect(toggle.disabled).toBe(true);
+    expect(container.querySelector('.loudness-target-block [role="status"]')!.textContent).toBe(
+      AGS_ALBUM.line,
+    );
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
+  it("still turns auto gain staging off from Reset all (the Standard-managed reset)", async () => {
+    // The effect of the reset is pinned in standard-managed.test.ts; this pins
+    // that Reset all, now the only rail control that reaches the switch,
+    // still runs it.
+    const resetToStandardManaged = vi.fn();
+    mocks.tm = advancedState({
+      autoGainStaging: AGS_ON,
+      resetToStandardManaged,
+      selectedSettings: {
+        ...settings,
+        advanced: { ...settings.advanced, auto_gain_staging: { enabled: true, priority: "clean" } },
+      },
+    });
+    const { container, root } = await renderApp();
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Reset all Advanced controls"]')!.click();
+    });
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>("button.rail-reset-all-confirm")!.click();
+    });
+    expect(resetToStandardManaged).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+});
+
 describe("updater actions during busy renders (review #4)", () => {
   async function waitFor(assertion: () => void, timeoutMs = 2000): Promise<void> {
     const startedAt = Date.now();

@@ -17,6 +17,8 @@ import { SHORTCUTS, isModalDialogOpen, isTextEntryTarget } from "./lib/shortcuts
 import { PresetIcon, PRESET_ACCENT, PRESET_TONE } from "./components/PresetIcon";
 import { RightRail, MasterOutPanel } from "./components/RightRail";
 import { VisualEqPanel } from "./components/VisualEqPanel";
+import { AutoGainStagingRow, type AutoGainStagingActions } from "./components/AutoGainStagingRow";
+import type { AutoGainStagingView } from "./lib/auto-gain-staging";
 import { AlbumPanel } from "./components/AlbumPanel";
 import { AlbumExportCompletion } from "./components/AlbumExportCompletion";
 import { Knob, intensityLabel } from "./components/Knob";
@@ -587,11 +589,6 @@ function App() {
                 onToggle: tm.toggleSmartMatch,
                 onRemove: tm.removeSmartMatchReference,
                 onAmount: tm.setSmartMatchAmount,
-              }}
-              autoGainStaging={{
-                view: tm.autoGainStaging,
-                onToggle: tm.toggleAutoGainStaging,
-                onPriority: tm.setLoudnessPriority,
               }}
             />
           ) : undefined
@@ -1567,6 +1564,11 @@ function TrackMaster({ tm }: { tm: ReturnType<typeof useTrackMaster> }) {
           onResetTone={tm.resetToneControls}
           onLoudnessTargetProfile={tm.setLoudnessTargetProfile}
           spectrumDb={tm.transport.spectrumDb}
+          autoGainStaging={{
+            view: tm.autoGainStaging,
+            onToggle: tm.toggleAutoGainStaging,
+            onPriority: tm.setLoudnessPriority,
+          }}
         />
       </div>
     </div>
@@ -2160,6 +2162,7 @@ export function Macros({
   onResetTone,
   onLoudnessTargetProfile,
   spectrumDb,
+  autoGainStaging,
 }: {
   settings: MasteringSettings;
   onIntensity: (v: number) => void;
@@ -2182,6 +2185,9 @@ export function Macros({
   // means no spectrum yet (idle / Original playback); VisualEqPanel
   // simply omits the spectrum layer in that case.
   spectrumDb: number[];
+  /// Auto gain staging (Beta). Advanced layout plan L2: it sits in the
+  /// Loudness Target block. Absent in isolated renders.
+  autoGainStaging?: AutoGainStagingActions & { view: AutoGainStagingView };
 }) {
   return (
     <section className="macros knobs-row">
@@ -2260,6 +2266,10 @@ export function Macros({
           right. Compact mode stays on (no header, no node labels),
           but the panel itself now has the horizontal real estate to
           show the curve, nodes, and grid cleanly. */}
+      {/* Advanced layout plan L6: the Equalizer and Loudness Target share one
+          grid column, so Loudness Target can widen only from the width the
+          Equalizer has beyond its 280 px plot floor (see .deck-tone-target). */}
+      <div className="deck-tone-target">
       <div className="equalizer-block">
         <div className="equalizer-block-head">
           <span className="section-label">EQUALIZER</span>
@@ -2280,7 +2290,9 @@ export function Macros({
       <LoudnessTarget
         settings={settings}
         onProfileSelect={onLoudnessTargetProfile}
+        autoGainStaging={autoGainStaging}
       />
+      </div>
     </section>
   );
 }
@@ -2293,9 +2305,11 @@ export function Macros({
 export function LoudnessTarget({
   settings,
   onProfileSelect,
+  autoGainStaging,
 }: {
   settings: MasteringSettings;
   onProfileSelect: (profileId: string) => void;
+  autoGainStaging?: AutoGainStagingActions & { view: AutoGainStagingView };
 }) {
   // Display state from the Vitest-tested pure helper — single
   // source of truth for the readout's effective target, dropdown
@@ -2307,7 +2321,7 @@ export function LoudnessTarget({
   };
 
   return (
-    <div className="loudness-target-block">
+    <div className={"loudness-target-block" + (autoGainStaging ? " has-ags" : "")}>
       <span className="section-label">LOUDNESS TARGET</span>
       <div className="loudness-readout">
         <span className="loudness-number">{displayText}</span>
@@ -2326,6 +2340,18 @@ export function LoudnessTarget({
           <option value="custom">Custom ({displayText} LUFS)</option>
         )}
       </select>
+      {autoGainStaging && (
+        // L2: below the profile select, after a hairline. The slot takes the
+        // block's remaining height and adds none of its own (`contain: size`),
+        // so nothing in it can make the deck taller (L5).
+        <div className="ags-slot">
+          <AutoGainStagingRow
+            view={autoGainStaging.view}
+            onToggle={autoGainStaging.onToggle}
+            onPriority={autoGainStaging.onPriority}
+          />
+        </div>
+      )}
     </div>
   );
 }

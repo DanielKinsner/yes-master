@@ -267,6 +267,9 @@ describe("AdvancedPanel compressor mode", () => {
         presence_air: 0.65,
         compression_density: 0.7,
         compression_mode: "manual",
+        // Advanced layout plan L7: auto gain staging moved to the Loudness
+        // Target block, so this card's reset leaves it as it is.
+        auto_gain_staging: { enabled: true, priority: "reach_target" },
       }),
       input_gain_db: 2,
       output_gain_db: -6.5,
@@ -301,8 +304,11 @@ describe("AdvancedPanel compressor mode", () => {
       compression_density: null,
       // Reset now restores Adapt Strength to its explicit default too.
       adaptive_strength: ADAPTIVE_STRENGTH_DEFAULT,
-      // Auto gain staging (Beta) sits in this card; its reset turns it off.
-      auto_gain_staging: null,
+    });
+    // L7: the switch is untouched (it is no longer in this card).
+    expect(onAdvanced.mock.calls[0][0].auto_gain_staging).toEqual({
+      enabled: true,
+      priority: "reach_target",
     });
     await act(async () => {
       root.unmount();
