@@ -496,6 +496,74 @@ fn hostile_sources_are_inert_or_bounded() {
     }
 }
 
+/// V6 (2026-11-30 verification): a `Custom` preset with no saturation and
+/// very high input gain puts the clean cap below the drive's −24 dB bound.
+/// That once panicked in the first drive, in export and in audition's
+/// estimate. Now the export succeeds as it does with the switch off, the
+/// drive stops at −24 dB, the label is one of the existing ones and true,
+/// and the audio is still exactly the chain built from the reported gains.
+#[test]
+fn a_clean_cap_below_the_drive_range_never_panics() {
+    let x = music(44_100, 3.0, 0.8);
+    let cases = [
+        (-1.0_f32, 24.0_f32, 6.0_f32),
+        (-6.0, 24.0, 0.0),
+        (-6.0, 18.0, 6.0),
+    ];
+    for (ceiling, input_gain, eq) in cases {
+        let mut base = settings(
+            Preset::Custom {
+                id: "neutral".into(),
+            },
+            Some(-9.0),
+        );
+        base.intensity = 1.0;
+        base.input_gain_db = input_gain;
+        base.eq_sub_db = eq;
+        base.eq_low_db = eq;
+        base.advanced.ceiling_dbtp = Some(ceiling);
+        // The switch off renders, so the switch on must too.
+        let off = render(&x, 44_100, &base);
+        assert!(off.iter().all(|v| v.is_finite()));
+        let mut s = switched(base.clone(), LoudnessPriority::Clean);
+        let outcome = render_export(&x, 44_100, 2, &mut s, 44_100, 24, None, &|_| {})
+            .unwrap()
+            .expect("active");
+        let r = s.advanced.gain_staging_resolved.expect("resolved");
+        let case = format!("ceiling {ceiling}, input {input_gain}, eq {eq}: {r:?}");
+        assert_eq!(r.limiter_drive_db, -GAIN_STAGING_RANGE_DB, "{case}");
+        assert!(r.limiter_load_db > CLEAN_LIMIT_DB, "{case}");
+        assert!(!r.stopped_by_peak_check, "{case}");
+        let reached = outcome.measured.lufs >= -9.0 - TARGET_TOLERANCE_LU;
+        assert_eq!(r.stopped_at_clean_limit, !reached, "{case}");
+        assert!(outcome.samples.iter().all(|v| v.is_finite()), "{case}");
+        let mut built = s.clone();
+        built.advanced.gain_staging_resolved = Some(r);
+        let mut expected = render(&x, 44_100, &built);
+        let p = yes_master_lib::output_protection::finalize(
+            &mut expected,
+            44_100,
+            2,
+            24,
+            Some(-9.0),
+            ceiling,
+            None,
+        )
+        .unwrap();
+        assert!(bits_equal(&outcome.samples, &expected), "{case}");
+        assert_eq!(outcome.measured.lufs, p.lufs, "{case}");
+        // Audition's fast estimate shares the search.
+        let estimate =
+            yes_master_lib::gain_staging::estimate_preview(&x, 44_100, 2, &s, None, None)
+                .unwrap()
+                .expect("Clean has an estimate");
+        assert_eq!(
+            estimate.gains.limiter_drive_db, -GAIN_STAGING_RANGE_DB,
+            "{case}"
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Receipt (locked copy, rule 9)
 // ---------------------------------------------------------------------------

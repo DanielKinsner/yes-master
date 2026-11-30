@@ -165,11 +165,21 @@ pub struct DriveSearch {
 }
 
 impl DriveSearch {
+    /// `cap` is held inside the drive's ±24 dB range, so every drive tried
+    /// is one the chain applies exactly and the reported drive is the drive
+    /// used (rule 9). A clean cap below −24 dB (a stage so loud that even the
+    /// lowest drive limits by more than the clean limit) stops the search at
+    /// −24 dB. A cap that is not a number means no cap, as without a clean
+    /// limit.
     pub fn new(priority: LoudnessPriority, target: f32, cap: f32) -> Self {
         Self {
             priority,
             target,
-            cap: cap.min(GAIN_STAGING_RANGE_DB),
+            cap: if cap.is_nan() {
+                GAIN_STAGING_RANGE_DB
+            } else {
+                cap.clamp(-GAIN_STAGING_RANGE_DB, GAIN_STAGING_RANGE_DB)
+            },
             history: Vec::new(),
         }
     }
@@ -186,10 +196,14 @@ impl DriveSearch {
     }
 
     /// The first drive: the difference between the target and the loudness
-    /// of the stages with the limiter idle.
+    /// of the stages with the limiter idle, within the drive's range and the
+    /// cap. `max`/`min` rather than `clamp`, which panics if its bounds ever
+    /// cross (they cannot once `new` holds the cap in range).
     pub fn first_drive(&self, stage_lufs: f32) -> f32 {
         if stage_lufs.is_finite() && stage_lufs > UNUSABLE_LUFS {
-            (self.target - stage_lufs).clamp(-GAIN_STAGING_RANGE_DB, self.cap)
+            (self.target - stage_lufs)
+                .max(-GAIN_STAGING_RANGE_DB)
+                .min(self.cap)
         } else {
             0.0
         }
@@ -1206,6 +1220,31 @@ mod tests {
                             Err(_) => break,
                         }
                     }
+                }
+            }
+        }
+    }
+
+    /// V6: a clean cap below the drive's −24 dB bound (a stage so loud that
+    /// even the lowest drive limits past the clean limit) never panics. The
+    /// search tries −24 dB, the lowest drive the chain applies, and stops
+    /// there at the clean limit unless that already reaches the target.
+    #[test]
+    fn a_clean_cap_below_the_drive_range_stops_at_the_lowest_drive() {
+        for cap in [-26.94_f32, -40.0, f32::NEG_INFINITY, f32::NAN] {
+            for stage in [-60.0_f32, -9.0, 0.0, 15.0, 40.0] {
+                let mut search = DriveSearch::new(LoudnessPriority::Clean, -9.0, cap);
+                let drive = search.first_drive(stage);
+                assert!(drive.is_finite(), "cap {cap} stage {stage}: {drive}");
+                assert!(
+                    (-GAIN_STAGING_RANGE_DB..=GAIN_STAGING_RANGE_DB).contains(&drive),
+                    "cap {cap} stage {stage}: {drive}"
+                );
+                if !cap.is_nan() {
+                    assert_eq!(drive, -GAIN_STAGING_RANGE_DB, "cap {cap} stage {stage}");
+                    assert_eq!(search.after_pass(drive, -12.0), Err(DriveStop::CleanLimit));
+                    let mut reached = DriveSearch::new(LoudnessPriority::Clean, -9.0, cap);
+                    assert_eq!(reached.after_pass(drive, -9.05), Err(DriveStop::Reached));
                 }
             }
         }
