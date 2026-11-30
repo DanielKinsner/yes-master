@@ -8,7 +8,8 @@
       "codex/launch-sept22": false,
       "codex/launch-website-sept22": false,
       "claude/smart-balance-2e58b2": false,
-      "claude/auto-gain-staging-bf8b35": false
+      "claude/auto-gain-staging-bf8b35": false,
+      "claude/advanced-layout-06d0cc": false
     }
   },
   "rewrites": [
