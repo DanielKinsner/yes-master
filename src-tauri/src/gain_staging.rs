@@ -117,14 +117,18 @@ pub fn receipt_digest(settings: &MasteringSettings) -> Option<String> {
     })
 }
 
-/// The target, present only when the drive stopped short of it (at the
-/// clean limit, or by the peak check), so the receipt can show the delivered
-/// loudness against it.
-pub fn receipt_target_lufs(settings: &MasteringSettings) -> Option<f32> {
-    settings
-        .active_gain_staging()
-        .filter(|g| g.stopped_at_clean_limit || g.stopped_by_peak_check)
-        .and(settings.effective_target_lufs())
+/// The target, so the receipt can show the delivered loudness against it,
+/// present only when the render fell short of it: the drive stopped at the
+/// clean limit or by the peak check, or, whatever the stop reason, the
+/// delivered loudness sits further below the target than the export's own
+/// "target not reached" check allows (V7: a search that ran out of passes
+/// or reached its ±24 dB bound). `delivered_lufs` is the receipt's own
+/// delivered loudness, the value that check compares.
+pub fn receipt_target_lufs(settings: &MasteringSettings, delivered_lufs: f32) -> Option<f32> {
+    let gains = settings.active_gain_staging()?;
+    let target = settings.effective_target_lufs()?;
+    let short = target - delivered_lufs > crate::exports::TARGET_NOT_REACHED_LU;
+    (gains.stopped_at_clean_limit || gains.stopped_by_peak_check || short).then_some(target)
 }
 
 // ---------------------------------------------------------------------------
