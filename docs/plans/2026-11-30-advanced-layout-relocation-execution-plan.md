@@ -380,6 +380,50 @@ every change that reached beyond its slice.
     by 37.2 px and Tone Shape's values by 5.2 px there too: pre-existing,
     left as they are. Only 1280×820, below the supported 1360 px width,
     still shows no line (the block is 150 px wide).
+20. **Since-beta V3, the receipt line.** The engine (read, not changed)
+    produces four cases: settings that never carried the switch get no
+    field at all (`gain_staging::receipt_digest` returns `None`); stored
+    and off, or on but inert, gives `Auto gain staging: off`; on gives the
+    gains line; a clean-limit or peak-check stop appends its suffix, and
+    only then is `auto_gain_staging_target_lufs` sent. So ruling 2 holds by
+    rendering the field only when present; the card adds no check of its
+    own against the current settings, which may have changed since the
+    export. The `Reached … of ….` sentence comes from one helper,
+    `reachedSentence`, that the Advanced line's stop lines now use too, so
+    the two cannot format the numbers differently; it reads the delivered
+    loudness from the payload (`lufs_integrated`). The second line sits
+    0.1 rem under the first so the two read as one entry.
+21. **Since-beta V5, where the keys stop.** The radios handle their own
+    keys and stop them there (`preventDefault` and `stopPropagation`), so
+    the transport handlers on `window` never see Space or an arrow from the
+    group; the shared shortcut rules were not widened, so A, L and Home
+    still reach the transport from a radio, and modified keys (Ctrl/Cmd+Z)
+    pass through. Shift+arrow is consumed too (it would seek 30 s). Enter is
+    the button's own click. A harness check drives the radios against the
+    real transport and fails on the previous build.
+22. **Since-beta V8, per-song picks.** The per-song part was a small change,
+    so it is done: the newest pick per song is a map from song to a
+    sequence number, and "measuring" is a set of songs, so two songs can
+    measure at once and each shows its own state. `updateSettings` takes a
+    `trackSettings` option that writes the song's own Track settings
+    whatever mode shows; while that song follows the Album settings the
+    edit is not pushed to the live chain (Album audition plays the Album
+    settings). Removing the reference still supersedes that song's pick. A
+    pick whose song was removed is dropped (and its measuring state
+    cleared).
+23. **Since-beta V9, which readouts wait.** The check is on the readout's
+    state, not on whether it is held: with the switch on, an amount above
+    0 and Track showing, a `switched_off`, `zero_amount` or
+    `album_disabled` readout can only be a held one. The wait respects a
+    track with no six-band profile (that line instead of the waiting one).
+    While waiting there are no bars on the graph.
+24. **Since-beta V10, what counts as failed.** The readout command answers
+    `null`, not an error, when a request is superseded or cancelled
+    (`audio.rs`, read only), so the hook treats a rejection as a real
+    failure for the current settings and stores the existing `unusable`
+    readout state for that song. The warning is still logged. The next
+    settings change measures again, as before. The loaded Mastered song's
+    live line still takes precedence when it is playing.
 
 ## Parking lot
 
@@ -455,3 +499,18 @@ Executor: an Opus session in worktree `advanced-layout-06d0cc`, branch
   size, so deviation log entry 5 understates it (V11); the export receipt
   card does not show the gain staging line (V3, a gap from the gain
   staging plan's Slice 6).
+- **Since-beta interface fixes: done, stopped for grading** (owner's go,
+  2026-11-30, with the planning session's rulings; deviation log 19 to 24).
+  V3 the receipt shows the gain staging line and, when the drive stopped
+  short, the target (`d7aa3d3`). V5 the Loudness priority radios are a radio
+  group (`24e5d8d`). V8 a reference pick lands on its own song, in its Track
+  settings, and picks are superseded per song (`8d9f232`). V9 no "Nothing to
+  change" flash when Smart Match comes back from idle (`8d207c6`). V10 a
+  failed gain staging readout shows the no-usable-measurement line
+  (`981d191`). V11 one status line at the shortest console height
+  (`d3e7a55`), with 1760×820 and 1920×820 in the layout gate; landing
+  recapture `861291c`. Nothing under `src-tauri`, `src/bindings.ts` or
+  `src/wire-samples.json` changed. Lanes: `npm test` 1077/1077,
+  `npm run build`, `npm run verify:landing-assets` (after the recapture it
+  asked for) and `npm run verify:headless` (94 checks, 82 before plus the
+  six layout scenarios at the two new sizes) pass.

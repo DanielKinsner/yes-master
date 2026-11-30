@@ -126,6 +126,10 @@ estimate; that is false in this case.
 
 ### V3. The export receipt never shows the auto gain staging line
 
+**Fixed** in `d7aa3d3` on `claude/advanced-layout-06d0cc`: the card shows the
+render's line verbatim after the Smart Match line, and `Reached … LUFS of ….`
+under it when the drive stopped short of the target.
+
 Important. The engine writes the line and the wire carries it;
 `ExportReceiptCard.tsx` never renders `auto_gain_staging_digest` or
 `auto_gain_staging_target_lufs`. A `Clean` export that stopped at -12.2 LUFS
@@ -150,17 +154,17 @@ chain used.
 One tester each; not double-checked by a second agent. V5 and V6 were
 confirmed by reading the code.
 
-| # | What | Where |
-| --- | --- | --- |
-| V5 | `Clean` / `Reach target` are announced as radio buttons, but Space plays the song and the arrow keys move the playhead. Enter and click work. | `AutoGainStagingRow.tsx`, the global key handlers |
-| V6 | A panic in `DriveSearch::first_drive` when the clean cap falls below -24 dB (`clamp` with min above max). Needs a `Custom` preset with very high input gain, which the interface cannot create today; a hand-made or old project could. The audition estimate shares the code. | `gain_staging.rs` |
-| V7 | The search can run out of passes, or hit the +24 dB drive bound, short of the target with nothing on the line or the receipt saying so. Seen on 60 s clips and at -6 only. The separate "target not reached" check still fires. | `gain_staging.rs`, `auto-gain-staging.ts` |
-| V8 | A reference pick still being measured when the user switches to Album is saved into the hidden Album settings instead of the song. | `useTrackMaster.ts`, the pick's apply step |
-| V9 | For a moment after switching Smart Match back on, raising the amount from 0, or returning from Album, the line says "Already close… Nothing to change." | `smart-match.ts`, `smartMatchView` |
-| V10 | A failed gain staging readout leaves the previous settings' line labelled settled. | `useTrackMaster.ts`, the readout effect |
-| V11 | At 1720 to 1920 wide and 820 tall, the gain staging status line is hidden entirely while on (the text stays in the tooltip). Deviation log entry 5 said that only happens below the supported sizes. | layout |
-| V12 | The "never boost what the track lacks" rule fails when four or more of the six bands are empty (bass-only stems). The boost landed on content 80 dB down. | `smart_match.rs`, `below_typical_db` |
-| V13 | Heavy Reach target limiting raises no export warning unless the result is louder than -8 LUFS. Hand test step 6 promises a warning. | `exports.rs` thresholds |
+| # | What | Where | Status |
+| --- | --- | --- | --- |
+| V5 | `Clean` / `Reach target` are announced as radio buttons, but Space plays the song and the arrow keys move the playhead. Enter and click work. | `AutoGainStagingRow.tsx`, the global key handlers | Fixed, `24e5d8d` |
+| V6 | A panic in `DriveSearch::first_drive` when the clean cap falls below -24 dB (`clamp` with min above max). Needs a `Custom` preset with very high input gain, which the interface cannot create today; a hand-made or old project could. The audition estimate shares the code. | `gain_staging.rs` |  |
+| V7 | The search can run out of passes, or hit the +24 dB drive bound, short of the target with nothing on the line or the receipt saying so. Seen on 60 s clips and at -6 only. The separate "target not reached" check still fires. | `gain_staging.rs`, `auto-gain-staging.ts` |  |
+| V8 | A reference pick still being measured when the user switches to Album is saved into the hidden Album settings instead of the song. | `useTrackMaster.ts`, the pick's apply step | Fixed, `8d9f232` |
+| V9 | For a moment after switching Smart Match back on, raising the amount from 0, or returning from Album, the line says "Already close… Nothing to change." | `smart-match.ts`, `smartMatchView` | Fixed, `8d207c6` |
+| V10 | A failed gain staging readout leaves the previous settings' line labelled settled. | `useTrackMaster.ts`, the readout effect | Fixed, `981d191` |
+| V11 | At 1720 to 1920 wide and 820 tall, the gain staging status line is hidden entirely while on (the text stays in the tooltip). Deviation log entry 5 said that only happens below the supported sizes. | layout | Fixed, `d3e7a55` |
+| V12 | The "never boost what the track lacks" rule fails when four or more of the six bands are empty (bass-only stems). The boost landed on content 80 dB down. | `smart_match.rs`, `below_typical_db` |  |
+| V13 | Heavy Reach target limiting raises no export warning unless the result is louder than -8 LUFS. Hand test step 6 promises a warning. | `exports.rs` thresholds |  |
 
 ## Notes: by design, or already known
 

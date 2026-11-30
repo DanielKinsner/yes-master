@@ -487,7 +487,10 @@ scenarios walk every state the plan names (idle; Smart Match measuring, on,
 switched off, partial and at amount 0; gain staging measuring, on and
 settled, stopped at the clean limit and on Reach target; both in use; the
 popover open and closed; Album) at `MIN_DESKTOP` 1360×740, `LAPTOP`
-1440×900, `OWNER_DESK` 1760×1125 and `OWNER_SCREENSHOT` 1760×990. Each state
+1440×900, `OWNER_DESK` 1760×1125, `OWNER_SCREENSHOT` 1760×990, and
+`CONSOLE_SHORT` 1760×820 and `CONSOLE_SHORT_WIDE` 1920×820 (the shortest
+console height at 1700 px wide and up, added for since-beta V11, where the
+gain staging line must still show one whole line while on). Each state
 is measured with `scripts/measure-advanced-layout.mjs`'s reader against
 main's numbers in
 `docs/reviews/evidence/2026-11-30-advanced-layout/main-5a18eaf.json`: R1 the
@@ -995,7 +998,11 @@ cargo run --release --example auto_gain_staging_research -- --library "<free-cc 
   Loudness Target block (advanced layout plan, 2026-11-30) at 1440×900,
   1360×740 and 1760×1125: reachability, the line and tabs, Loudness priority
   as the tabs' name and not visible text, the one-row off state, an axe
-  scan, Reach target and the switch. The advanced layout gates above cover
+  scan, Reach target and the switch. The on scenario also drives the
+  Loudness priority radios from the keyboard against the real transport
+  (since-beta V5): one Tab stop, the arrows choosing and moving focus with
+  wrapping, Space and Enter choosing, and neither Space nor an arrow playing
+  the song or moving the playhead. The advanced layout gates above cover
   its measuring, Album and size behaviour.
 
 ### Lanes an auto gain staging change requires
