@@ -405,4 +405,22 @@ Executor: an Opus session in worktree `advanced-layout-06d0cc`, branch
   `2c44b6c` harness checks, then a landing recapture): the Smart Match header
   control restyled as the gain staging row's sibling (deviation log 16 to
   18). R1 to R3 unchanged; the lanes were rerun.
-- **Checkpoint L-B: reached, stopped for grading.**
+- **Checkpoint L-B: passed** (graded by the planning session, 2026-11-30,
+  at `1f55b21`). The planning session viewed the header and bar screenshots
+  at the four sizes, confirmed the footprint (no file under `src-tauri`
+  changed; `AdvancedPanel.tsx` byte-identical to main's) and re-ran
+  `npm test` itself: 96 files, 1059 passed. The branch is pushed as a
+  backup with deployments disabled for it in `vercel.json`; nothing is
+  merged to `main`.
+- **Independent verification after L-B** (2026-11-30): five Opus testers ran
+  everything added since the 0.9.2 beta, with a second agent on each
+  serious finding
+  ([note](../reviews/2026-11-30-since-beta-verification.md)). For this
+  plan's work: R1 to R3 matched main's numbers in all 13 states at all four
+  sizes, the popover met R6 at eight window sizes, and the locked copy
+  matched byte for byte. Open from it, not yet fixed: the priority radios
+  ignore Space and the arrow keys (V5); the gain staging status line is
+  hidden entirely at 1720 to 1920 wide and 820 tall, which is a console
+  size, so deviation log entry 5 understates it (V11); the export receipt
+  card does not show the gain staging line (V3, a gap from the gain
+  staging plan's Slice 6).

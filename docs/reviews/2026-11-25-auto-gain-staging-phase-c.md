@@ -322,6 +322,11 @@ numbers: `f1-development.json`, `f1-holdout.json`, `f2-audition.json`.
 
 To be run from this plan's worktree with `npm run tauri dev`.
 
+**Read first (2026-11-30):** the
+[independent verification](2026-11-30-since-beta-verification.md#corrections-to-the-owners-hand-test)
+corrects steps 2, 3 and 6. In short: turn `Preview LUFS` on before
+comparing in step 2, or the switch-off version is simply louder.
+
 1. Load "It’s a coat-original-test.wav". In Advanced, choose Universal and the
    High loudness, and export a master with **Auto gain staging** off.
 2. Turn the switch on. The line should settle on values for level in, limiter

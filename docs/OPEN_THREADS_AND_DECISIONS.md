@@ -1,5 +1,23 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-11-30 — Everything since the 0.9.2 beta independently verified;
+> Checkpoint L-B passed.** Five Opus testers ran Smart Match, auto gain
+> staging and the new Advanced layout at `1f55b21`, with a second agent on
+> each serious finding
+> ([note](reviews/2026-11-30-since-beta-verification.md)). With both
+> features off, exports are byte-identical to the released 0.9.2 engine,
+> and the default paths held every contract. Four defects were confirmed,
+> none on a default path: Reach target delivers its worst pass when the
+> peak check stops it (V1); the fast estimate plays 2 to 4 dB quiet for
+> about 16 s when `Preview LUFS` or `Volume Match` is on (V2); the export
+> receipt card never shows the gain staging line (V3); Smart Match
+> overstates its moves when two EQ bands are dragged together (V4). Nine
+> smaller defects and twelve notes are in the note.
+>
+> Open: the fixes (recommended in the note, not started); the owner's hand
+> test, which needs `Preview LUFS` on for a level comparison (see the note's
+> corrections).
+
 > **2026-11-30 — Advanced layout relocation at Checkpoint L-B.** On branch
 > `claude/advanced-layout-06d0cc` (stacked on auto gain staging; not merged,
 > nothing pushed by the executor). After the owner's first look, the two
@@ -16,7 +34,7 @@
 > gain staging row (a state dot, the same small caps and Beta tag; the dim
 > `Match` prefix is gone, `Match` is only the narrow-width label).
 >
-> Open: the planning session's Checkpoint L-B grade; the owner's own look
+> Checkpoint L-B passed (see the entry above). Open: the owner's own look
 > at his window size.
 
 > **2026-11-27 — Auto gain staging at Checkpoint D: a fast estimate in
