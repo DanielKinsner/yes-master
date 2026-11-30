@@ -268,6 +268,30 @@ describe("smartMatchView: one line per copy-table state", () => {
     expect(view({ pending: true, settings: withMatch(undefined) }).pending).toBe(false);
   });
 
+  // V9 (since-beta verification): a held readout from an idle state is not a
+  // result for settings that are on, so the row waits instead of flashing
+  // "Already close… Nothing to change."
+  it("waits, rather than saying nothing to change, while the held readout is from an idle state", () => {
+    for (const idle of ["switched_off", "zero_amount", "album_disabled"] as const) {
+      for (const pending of [true, false]) {
+        const v = view({ readout: readout(idle), pending });
+        expect(v.state, `${idle} pending=${pending}`).toBe("track_not_ready");
+        expect(v.line).toBe("Listening to your track…");
+        expect(v.bands).toBeNull();
+        expect(v.pending).toBe(false);
+      }
+    }
+    // The same wait respects a track that has no six-band profile.
+    expect(view({ readout: readout("switched_off"), pending: true, analysisHasProfile: false }).line).toBe(
+      "Not enough audio to analyze this track.",
+    );
+    // A held readout that is a result keeps its numbers on screen, dimmed.
+    expect(view({ readout: readout("nothing_to_change"), pending: true }).state).toBe(
+      "nothing_to_change",
+    );
+    expect(view({ pending: true }).state).toBe("applied");
+  });
+
   it("shortens a long name inside every sentence", () => {
     const long = "y".repeat(80);
     const settings = withMatch({ ...SONG_MATCH, reference: { ...SONG_MATCH.reference!, name: long } });

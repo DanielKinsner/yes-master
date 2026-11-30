@@ -275,7 +275,9 @@ picks a reference song) replaces it. What it is and its limits are in
   - Album mode: "Smart Match applies to Track Master, not Album renders."
 
   While a fresh readout is on its way after an edit, the last numbers stay on
-  screen, dimmed.
+  screen, dimmed. Coming back from switched off, an amount of 0 or Album there
+  are no numbers to keep: the line reads "Listening to your track…" until the
+  fresh readout arrives.
 - **Controls.** With a reference: the name (shortened past 60 characters, full
   name on hover and keyboard focus), an on/off switch, `Change…` and a remove
   button. Choosing, changing, switching, removing and each amount change are

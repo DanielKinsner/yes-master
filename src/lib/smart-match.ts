@@ -166,6 +166,12 @@ export interface SmartMatchViewInput {
   analysisHasProfile: boolean;
 }
 
+/// A readout the backend gives while Smart Match is idle for its settings.
+function isIdleReadout(readout: SmartMatchReadout | null | undefined): boolean {
+  const state = readout?.state;
+  return state === "switched_off" || state === "zero_amount" || state === "album_disabled";
+}
+
 export function smartMatchView(input: SmartMatchViewInput): SmartMatchView {
   const state = input.settings.advanced.smart_match ?? null;
   const reference = state?.reference ?? null;
@@ -200,7 +206,10 @@ export function smartMatchView(input: SmartMatchViewInput): SmartMatchView {
   if (amount <= 0) {
     return withRefusal({ ...base, state: "zero_amount", line: SMART_MATCH_COPY.zeroAmount });
   }
-  const readout = input.readout;
+  // V9: a held readout from an idle state (switched off, at 0, Album) is not
+  // a result for these settings, which are on. Treat it as no readout, so the
+  // row waits for the fresh one instead of reading "Nothing to change".
+  const readout = isIdleReadout(input.readout) ? null : input.readout;
   const readoutState = readout?.state;
   if (!readout || readoutState === "track_not_ready" || readoutState === "no_reference") {
     const noProfile = input.analysisReady && !input.analysisHasProfile;

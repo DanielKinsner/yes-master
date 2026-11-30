@@ -5685,6 +5685,67 @@ describe("Smart Match (plan Slice 7)", () => {
     await act(async () => harness.root.unmount());
   });
 
+  // V9 (since-beta verification): coming back from an idle state, the held
+  // readout is the idle one; the row waits for the fresh readout instead of
+  // flashing "Already close… Nothing to change."
+  it("waits for the fresh readout when Smart Match comes back from idle (V9)", async () => {
+    answerReadouts();
+    const harness = await importWithProfile("sm-from-idle");
+    await pickReference(harness, REF_A);
+    const answer = mocks.api.guardrailReadout.getMockImplementation()!;
+
+    const comeBack = async (
+      what: string,
+      goIdle: () => void,
+      idleState: string,
+      goOn: () => void,
+    ) => {
+      mocks.api.guardrailReadout.mockImplementation(answer);
+      await pastCoalesceWindow();
+      await act(async () => goIdle());
+      await waitFor(() => expect(harness.current().smartMatch.state, what).toBe(idleState));
+      // Let the idle readout land, so it is the one held.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      const fresh = deferred<GuardrailReadout>();
+      const pendingArgs: Parameters<typeof answer>[] = [];
+      mocks.api.guardrailReadout.mockImplementation((...args: Parameters<typeof answer>) => {
+        pendingArgs.push(args);
+        return fresh.promise;
+      });
+      await pastCoalesceWindow();
+      await act(async () => goOn());
+      await waitFor(() => expect(pendingArgs.length, what).toBeGreaterThan(0));
+      expect(harness.current().smartMatch.state, what).toBe("track_not_ready");
+      expect(harness.current().smartMatch.line, what).toBe("Listening to your track…");
+      await act(async () => {
+        fresh.resolve(await answer(...pendingArgs.at(-1)!));
+      });
+      await waitFor(() => expect(harness.current().smartMatch.state, what).toBe("applied"));
+    };
+
+    await comeBack(
+      "switched back on",
+      () => harness.current().toggleSmartMatch(),
+      "switched_off",
+      () => harness.current().toggleSmartMatch(),
+    );
+    await comeBack(
+      "amount raised from 0",
+      () => harness.current().setSmartMatchAmount(0),
+      "zero_amount",
+      () => harness.current().setSmartMatchAmount(0.5),
+    );
+    await comeBack(
+      "back from Album",
+      () => harness.current().setMode("album"),
+      "album_disabled",
+      () => harness.current().setMode("track"),
+    );
+    await act(async () => harness.root.unmount());
+  });
+
   it("keeps the last numbers on screen, marked pending, while a fresh readout is on its way", async () => {
     answerReadouts();
     const harness = await importWithProfile("sm-stale");
