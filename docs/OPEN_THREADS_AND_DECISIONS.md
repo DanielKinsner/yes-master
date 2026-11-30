@@ -14,9 +14,16 @@
 > overstates its moves when two EQ bands are dragged together (V4). Nine
 > smaller defects and twelve notes are in the note.
 >
-> Open: the fixes (recommended in the note, not started); the owner's hand
-> test, which needs `Preview LUFS` on for a level comparison (see the note's
-> corrections).
+> The owner approved starting the fixes the same day. The interface fixes
+> (V3, V5, V8 to V11) are done and graded on this branch. The engine fixes
+> (V1, V2, V6, V7) are in progress on `claude/auto-gain-staging-bf8b35`, with
+> the planning session's rulings recorded in the note.
+>
+> Open: grading the engine fixes and merging them into this branch (on the
+> owner's go-ahead, since it restarts his test build); four wording
+> decisions left for the owner (V4, V7, V12, V13, listed in the note); the
+> owner's hand test, which needs `Preview LUFS` on for a level comparison
+> (see the note's corrections).
 
 > **2026-11-30 — Advanced layout relocation at Checkpoint L-B.** On branch
 > `claude/advanced-layout-06d0cc` (stacked on auto gain staging; not merged,

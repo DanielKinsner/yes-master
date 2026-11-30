@@ -17,8 +17,10 @@ he is about to listen to implemented properly?
   (V1 to V3).
 - **Nine smaller defects and twelve notes** are listed below. None changes
   exported audio on a path the interface can reach today.
-- **Nothing is fixed yet.** This note records findings and the planning
-  session's recommended fixes.
+- **Status of the fixes** (the owner approved starting them on 2026-11-30):
+  the interface fixes (V3, V5, V8 to V11) are done and graded. The engine
+  fixes (V1, V2, V6, V7) are in progress on the gain staging branch. See
+  [Fixes](#fixes).
 
 ## How it was tested
 
@@ -180,10 +182,10 @@ confirmed by reading the code.
   because the PCM peaks sit at the ceiling more often.
 - The estimate took 3 to 8 s, not 1.4 s, with a -3 ceiling, a quiet
   source, or a -6 target. Measured on a busy machine; low confidence.
-- A reference pick cannot be cancelled or replaced while it is measuring,
-  and a pick on one song cancels a pending pick on another.
-- A pick that lands after its track was removed leaves that track's
-  settings in the saved project. Harmless to audio.
+- A reference pick cannot be cancelled or replaced while it is measuring.
+  (That a pick on one song cancelled a pending pick on another, and that a
+  pick landing after its track was removed left settings in the saved
+  project, were both fixed with V8.)
 - The Match amount box takes 0 to 1 beside a percentage label, the same
   convention as Adapt Strength.
 - The bindings drift gate does not cover the gain staging readout or status
@@ -211,38 +213,66 @@ is wrong in three places until the fixes land.
   on there is a dip of about 2 dB for about 16 s, then the level returns.
   Flip once, wait for the line to lose ` · refining…`, then compare. Later
   flips are instant and level.
-- **Step 3.** Until V3 is fixed the receipt has no `Auto gain staging:`
-  line. The loudness may read -9.1 against -9.0.
+- **Step 3.** The receipt shows the `Auto gain staging:` line from
+  `d7aa3d3` on (V3). The loudness may read -9.1 against -9.0.
 - **Step 6.** A warning appears only when the result is louder than
   -8 LUFS.
 
-## Recommended fixes
+## Fixes
 
-The planning session's recommendation; not started.
+The owner approved starting the fixes on 2026-11-30. The rulings below are
+the planning session's, made on its own recommendation.
 
-**Engine, on `claude/auto-gain-staging-bf8b35`, then merged forward:**
+### Interface, on `claude/advanced-layout-06d0cc`: done and graded
 
-1. V1: on a peak-check stop, deliver the loudest pass already rendered, and
-   among passes within 0.1 LU of it the one with the least drive. Reach
-   target must never end below what `Clean` reaches on the same settings.
-   The peak-check line must be true whenever it shows. Re-run the Reach
-   target evaluation cases and record every pass, not only the last.
-2. V2: the estimate must play at the level the settled result will play at
-   with `Preview LUFS` or `Volume Match` on. No step when the exact result
-   agrees with the estimate.
-3. V6: no panic for any settings; pin it with a test.
-4. V7: decide whether an existing locked line truthfully covers a search
-   that ran out short of the target. New copy is an owner decision.
+Commits `d7aa3d3` to `f247158`, one per fix. Graded by the planning session
+on 2026-11-30: it read every source change, viewed the V11 screenshots and
+re-ran `npm test` itself (96 files, 1077 passed). The executor reports
+`npm run build`, the landing-assets gate (after the recapture it asked for)
+and `npm run verify:headless` (94 checks) passing. Nothing under `src-tauri`
+and neither `bindings.ts` nor `wire-samples.json` changed.
 
-**Interface, on `claude/advanced-layout-06d0cc`:**
+| Fix | Ruling | Result |
+| --- | --- | --- |
+| V3 | Show the render's line verbatim after the Smart Match line. No line for a song whose settings never carried the switch. When the export stopped short, a second line `Reached −12.2 LUFS of −9.0.`, the first sentence of the locked stop lines. | Done. The engine already leaves the field off for a song that never had the switch. Component tests only: no browser or native export has shown the line on screen yet. |
+| V5 | Standard radio group: one Tab stop, the arrows choose and move focus, Space chooses, and none of those keys reach the transport. | Done. The compressor-mode tabs keep main's pattern (parking lot). |
+| V8 | A pick lands in its own song's Track settings whatever mode is showing, never the Album settings. Dropped if the song is gone. A pick on one song does not cancel another's. | Done. |
+| V9 | A held readout from switched off, an amount of 0 or Album is not a result for the current settings. Show the existing waiting line. | Done. Standard's Smart Match row had the same flash and is fixed by the same change. |
+| V10 | After a failed readout, show the existing "no usable measurement" line, never the old numbers. | Done. |
+| V11 | One line of the status at every console size, with the deck, rail and workspace unchanged. | Done, with a judgment call the planning session accepts: at 1700 px wide and up, from 820 to 959 px tall, Advanced's `LOUDNESS TARGET` label and the loudness number share one header row and the number is a size smaller. Outside that band nothing changes. Main cuts the Intensity caption and the Tone Shape values at 1760×820 too; that is recorded as pre-existing and left alone. |
 
-5. V3: render the line on the receipt card, with the target when the export
-   stopped short.
-6. V5: Space and the arrow keys choose between the two priorities; the
-   transport keys stay away while a radio has focus.
-7. V8, V9, V10: the three timing races.
-8. V11: compare with main at that size, then fix or record.
+### Engine, on `claude/auto-gain-staging-bf8b35`: in progress
 
-**Left for later, with an owner decision each:** V4 (report the realized
-move, or one more sentence in the docs), V12, V13 (a warning for heavy
-limiting needs new copy).
+To be merged into the layout branch after grading, with the owner's
+go-ahead, because the merge restarts his test build.
+
+- **V1.** On a peak-check stop, deliver the loudest pass already rendered,
+  and among passes within 0.1 LU of it the one with the least drive. Reach
+  target must never end below what `Clean` reaches on the same settings,
+  beyond 0.1 LU. The peak-check line must be true whenever it shows. Only
+  Reach target's peak-check stop changes which pass is delivered; `Clean`
+  and exhausted stops are measured and reported, not changed. The frozen
+  search parameters stay. Evidence records every pass, not only the last.
+- **V2.** Option A of three the executor put forward: the estimate plays at
+  once with a landing predicted from its own reading, then the estimate
+  chain's real landing is measured and applied (about 1.5 s on a 4-minute
+  song). No step at settle when the exact result agrees. Accepted costs: on
+  a few bright songs the first 1.5 s can play up to 1.7 dB loud (no hotter
+  than `Preview LUFS` off already plays), and with `Preview LUFS` on the
+  exact result lands about 1.5 s later. Rejected: holding the estimate
+  until its level is measured (slower response on every change), and the
+  predicted landing alone (leaves a step at settle on bright songs).
+- **V6.** No panic for any settings, pinned by a test.
+- **V7.** Partial on purpose: the receipt carries the target whenever the
+  delivered loudness is short of it by more than the existing "target not
+  reached" threshold, so the card shows `Reached … LUFS of ….` for these
+  cases too. No sentence gives the reason, and the Advanced line is
+  unchanged.
+
+### Left for the owner, each a wording or taste decision
+
+- **V4.** Report the move the EQ realized, or add one sentence to the docs.
+- **V7.** A reason sentence for a search that runs out short of the target.
+- **V12.** Whether bass-only material needs its own rule.
+- **V13.** Whether heavy Reach target limiting should raise a warning. It
+  needs new copy.
