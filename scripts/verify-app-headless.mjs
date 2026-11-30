@@ -404,7 +404,7 @@ const SCENARIOS = [
     assert: async (page, report) => {
       await smartMatchStripCheck(3)(page, report);
       await smartMatchBarsCheck({ capped: 3, on: true })(page, report);
-      if (!(await page.locator("#jump-smart-match.is-partial").count())) report("the pill does not carry the partial mark");
+      if (!(await page.locator('#jump-smart-match[data-dot="partial"]').count())) report("the header control does not show the partial (warm) dot");
     },
   },
   // Auto gain staging (Beta) in the deck's Loudness Target block (advanced
@@ -500,7 +500,14 @@ const SCENARIOS = [
     viewports: LAYOUT_VIEWPORTS,
     settle: "ready",
     beforeScreenshot: advancedLayoutProbe([
-      { state: "sm-partial", check: smartMatchBarsCheck({ capped: 3, on: true }) },
+      {
+        state: "sm-partial",
+        check: async (page, report) => {
+          await smartMatchBarsCheck({ capped: 3, on: true })(page, report);
+          if (!(await page.locator('#jump-smart-match[data-dot="partial"]').count())) report("sm-partial: the dot is not warm");
+          await headerControlCheck(page, report, { reference: true });
+        },
+      },
     ]),
   },
   {
@@ -1302,6 +1309,85 @@ function agsDeckCheck({ on, line }) {
   };
 }
 
+/**
+ * The Smart Match header control after the owner's look (planning ruling,
+ * 2026-11-30): a sibling of the gain staging head row. Its label and Beta tag
+ * compute to the same type; it fits its header by dropping the Beta tag, then
+ * the name, then shortening the label, always keeping the amount with a
+ * reference; its accessible name never changes; its tooltip sits above the
+ * header, off the plot and inside the window.
+ */
+async function headerControlCheck(page, report, { reference }) {
+  // At rest: no hover (and its 90 ms transition) left over from a tooltip check.
+  await page.mouse.move(2, 2);
+  await page.waitForTimeout(250);
+  const state = await page.evaluate(() => {
+    const keys = ["fontSize", "fontWeight", "letterSpacing", "textTransform", "color", "fontFamily"];
+    const pick = (el) => (el ? Object.fromEntries(keys.map((k) => [k, getComputedStyle(el)[k]])) : null);
+    const button = document.querySelector("#jump-smart-match");
+    const shown = (selector) => {
+      const el = button.querySelector(selector);
+      return !!el && getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0;
+    };
+    return {
+      label: JSON.stringify(pick(button.querySelector(".smart-match-pill-label-full"))) ===
+        JSON.stringify(pick(document.querySelector(".ags-label"))),
+      beta: JSON.stringify(pick(button.querySelector(".smart-match-beta"))) ===
+        JSON.stringify(pick(document.querySelector(".ags-beta"))),
+      fit: button.dataset.fit,
+      overflows: button.scrollWidth > button.clientWidth + 1,
+      fullLabel: shown(".smart-match-pill-label-full"),
+      shortLabel: shown(".smart-match-pill-label-short"),
+      betaShown: shown(".smart-match-beta"),
+      name: shown(".smart-match-pill-name"),
+      amount: shown(".smart-match-pill-amount"),
+      border: getComputedStyle(button).borderTopColor,
+      radius: getComputedStyle(button).borderTopLeftRadius,
+      radiusToken: getComputedStyle(document.documentElement).getPropertyValue("--radius-sm").trim(),
+      ariaLabel: button.getAttribute("aria-label"),
+    };
+  });
+  const say = (message) => report(`header control (fit ${state.fit}): ${message}`);
+  if (!state.label) say("its label's type differs from AUTO GAIN STAGING's");
+  if (!state.beta) say("its Beta tag differs from the gain staging Beta tag");
+  if (state.overflows) say("its content overflows the header");
+  if (state.radius !== state.radiusToken) say(`its radius is ${state.radius}, not the deck's ${state.radiusToken}`);
+  if (state.border !== "rgba(0, 0, 0, 0)") say(`it has a border at rest (${state.border})`);
+  const fit = Number(state.fit);
+  if (state.betaShown !== fit < 1) say("the Beta tag is not dropped first");
+  if (reference && state.name !== fit < 2) say("the name is not dropped second");
+  if (state.fullLabel !== fit < 3 || state.shortLabel !== fit >= 3) say("the label does not shorten last");
+  if (reference && !state.amount) say("the amount is missing with a reference set");
+  if (!reference && state.amount) say("an amount shows without a reference");
+  if (reference ? !state.ariaLabel?.startsWith("Smart Match, ") : state.ariaLabel !== "Smart Match Beta") {
+    say(`its accessible name is "${state.ariaLabel}"`);
+  }
+  // Ruling 6: the tooltip sits above the header, off the plot.
+  await page.locator(SMART_MATCH_PILL.selector).hover();
+  const tip = await page
+    .waitForSelector(".smart-match-pill-tip", { timeout: 3000 })
+    .then(() =>
+      page.evaluate(() => {
+        const t = document.querySelector(".smart-match-pill-tip").getBoundingClientRect();
+        const head = document.querySelector(".equalizer-block-head").getBoundingClientRect();
+        const plot = document.querySelector(".equalizer-block .eq-overlay").getBoundingClientRect();
+        return {
+          aboveHead: t.bottom <= head.top + 0.5,
+          overPlot: t.bottom > plot.top && t.top < plot.bottom && t.right > plot.left && t.left < plot.right,
+          inside: t.left >= 0 && t.top >= 0 && t.right <= document.documentElement.clientWidth && t.bottom <= document.documentElement.clientHeight,
+        };
+      }),
+    )
+    .catch(() => null);
+  if (!tip) say("hovering shows no tooltip");
+  else {
+    if (!tip.aboveHead) say("its tooltip is not above the header");
+    if (tip.overPlot) say("its tooltip covers the Equalizer plot");
+    if (!tip.inside) say("its tooltip leaves the window");
+  }
+  await page.mouse.move(2, 2);
+}
+
 /** Hover a trigger and read the tooltip it shows (L3, L5, L12). */
 async function tooltipCheck(page, report, trigger, tip, expected, what) {
   await page.locator(trigger).first().hover();
@@ -1323,12 +1409,15 @@ async function tooltipCheck(page, report, trigger, tip, expected, what) {
 }
 
 async function idleLayoutCheck(page, report) {
-  const pillText = ((await page.locator(SMART_MATCH_PILL.selector).textContent()) ?? "").trim();
-  if (pillText !== "Smart MatchBeta") report(`the idle pill reads "${pillText}"`);
+  if ((await page.locator(SMART_MATCH_PILL.selector).getAttribute("aria-label")) !== "Smart Match Beta") {
+    report("the idle header control's accessible name is not Smart Match Beta");
+  }
+  if (!(await page.locator('#jump-smart-match[data-dot="hollow"]').count())) report("the idle header control's dot is not hollow");
   await smartMatchStatusCheck(page, report, SMART_MATCH_NONE_LINE);
   await agsDeckCheck({ on: false, line: AGS_OFF_LINE })(page, report);
   await tooltipCheck(page, report, ".ags-head", ".ags-tip", AGS_OFF_LINE, "gain staging (off)");
   await tooltipCheck(page, report, SMART_MATCH_PILL.selector, ".smart-match-pill-tip", SMART_MATCH_NONE_LINE, "Smart Match pill");
+  await headerControlCheck(page, report, { reference: false });
   if (await page.locator("g.eq-sm-bars").count()) report("bars are drawn without a reference");
 }
 
@@ -1376,7 +1465,8 @@ async function agsMeasuringEnd(page) {
 }
 
 async function bothInUseCheck(page, report) {
-  if (!(await page.locator("#jump-smart-match.is-on").count())) report("both in use: the pill is not on");
+  if (!(await page.locator('#jump-smart-match[data-dot="on"]').count())) report("both in use: the header control's dot is not on");
+  await headerControlCheck(page, report, { reference: true });
   await smartMatchStatusCheck(page, report, SMART_MATCH_APPLIED);
   await agsDeckCheck({ on: true })(page, report);
   if (!(await page.locator("g.eq-sm-bars:not(.is-off)").count())) report("both in use: the graph draws no bars");
@@ -1494,7 +1584,8 @@ async function setMatchAmountZero(page) {
 }
 
 async function switchedOffCheck(page, report) {
-  if (!(await page.locator("#jump-smart-match.is-off").count())) report("the switched-off pill is not in the off styling");
+  if (!(await page.locator('#jump-smart-match[data-dot="hollow"]').count())) report("the switched-off header control's dot is not hollow");
+  await headerControlCheck(page, report, { reference: true });
   await smartMatchStatusCheck(page, report, SMART_MATCH_OFF);
   await smartMatchBarsCheck({ capped: 0, on: false, solids: 0 })(page, report);
 }
