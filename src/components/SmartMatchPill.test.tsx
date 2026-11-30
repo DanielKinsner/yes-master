@@ -237,6 +237,27 @@ describe("SmartMatchPill popover (L9, L11, R6)", () => {
     expect(document.activeElement).toBe(pill());
   });
 
+  it("closes on Escape even while focus is momentarily nowhere (a field just blurred itself)", async () => {
+    await render(<SmartMatchPill {...props(makeView())} />);
+    await click(pill());
+    // The Match amount's number box blurs itself on Enter, leaving focus on
+    // <body> until the popover takes it back.
+    await act(async () => {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(popover()).toBeNull();
+    expect(document.activeElement).toBe(pill());
+  });
+
+  it("leaves an Escape aimed at something else alone", async () => {
+    await render(<SmartMatchPill {...props(makeView())} />);
+    await click(pill());
+    await act(async () => {
+      document.getElementById("outside")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(popover()).not.toBeNull();
+  });
+
   it("closes when the pill is clicked again", async () => {
     await render(<SmartMatchPill {...props(makeView())} />);
     await click(pill());

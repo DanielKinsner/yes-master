@@ -77,6 +77,23 @@ export function SmartMatchPill({
     return () => window.removeEventListener("pointerdown", onDown);
   }, [shown]);
 
+  // Escape while focus is momentarily on <body> (the Match amount's number
+  // box blurs itself on Enter) still closes it, as SourceInsight's window
+  // listener does. An Escape aimed at another control is left alone; one
+  // from inside the widget was already handled by onKeyDown below.
+  useEffect(() => {
+    if (!shown) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const target = event.target as Node | null;
+      if (target && target !== document.body && target !== document.documentElement) return;
+      setOpen(false);
+      pillRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [shown]);
+
   // R6: fully inside the window. Above the pill when it fits there (the deck
   // sits low in the window), else on whichever side has more room, scrolling
   // inside itself only if even that is too short.
