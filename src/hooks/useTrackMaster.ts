@@ -284,6 +284,14 @@ function cancelledRenderMessage(kind: RenderProgressKind): string {
   return "Export cancelled. No file was written.";
 }
 
+/// The set without `id`, or the same set when it was not there (no re-render).
+function withoutTrack(set: ReadonlySet<TrackId>, id: TrackId): ReadonlySet<TrackId> {
+  if (!set.has(id)) return set;
+  const next = new Set(set);
+  next.delete(id);
+  return next;
+}
+
 export function shouldPushLiveChainForSettingsEdit({
   trackId,
   editingAlbumIntent,
@@ -1170,11 +1178,18 @@ export function useTrackMaster() {
   const [lastSmartMatchReadout, setLastSmartMatchReadout] = useState<{
     trackId: TrackId; value: SmartMatchReadout | null;
   } | null>(null);
-  const [smartMatchMeasuring, setSmartMatchMeasuring] = useState<TrackId | null>(null);
+  // The songs with a pick being measured (V8: a pick on one song never
+  // cancels a pick on another, so more than one can be in flight).
+  const [smartMatchMeasuring, setSmartMatchMeasuring] = useState<ReadonlySet<TrackId>>(
+    () => new Set(),
+  );
   const [smartMatchRefusal, setSmartMatchRefusal] = useState<{
     trackId: TrackId; reason: SmartMatchRefusal;
   } | null>(null);
-  const smartMatchPickReq = useRef(0);
+  // Rule 12, per song: the newest pick for each song, by a sequence number.
+  // A newer pick or a removal on the same song supersedes an older pick.
+  const smartMatchPickSeq = useRef(0);
+  const smartMatchPickBySong = useRef(new Map<TrackId, number>());
 
   useEffect(() => {
     let cancelled = false;
@@ -1450,8 +1465,17 @@ export function useTrackMaster() {
   void historyVersion;
 
   const updateSettings = useCallback(
-    (id: TrackId, mutate: (prev: MasteringSettings) => MasteringSettings) => {
-      const editingAlbumIntent = mode === "album" && !overrideAlbum.has(id);
+    (
+      id: TrackId,
+      mutate: (prev: MasteringSettings) => MasteringSettings,
+      // V8: an edit that belongs to the song's own Track settings whatever
+      // mode is showing (a reference pick landing after a switch to Album).
+      // It never reaches the Album settings, and it is not pushed to the
+      // live chain while the song follows the Album settings there.
+      { trackSettings = false }: { trackSettings?: boolean } = {},
+    ) => {
+      const followsAlbum = mode === "album" && !overrideAlbum.has(id);
+      const editingAlbumIntent = followsAlbum && !trackSettings;
       // Phase 7.4: capture pre-mutation state for undo. Coalesces within
       // HISTORY_COALESCE_MS so slider drags are one undo step.
       commitToHistory();
@@ -1477,13 +1501,15 @@ export function useTrackMaster() {
       // Source playback is an explicit no-push case; if the frontend kind is
       // unknown but the backend tick says this track is loaded, keep the
       // conservative Mastered fallback used by earlier live-chain fixes.
-      const shouldPush = shouldPushLiveChainForSettingsEdit({
-        trackId: id,
-        editingAlbumIntent,
-        loadedTrackId,
-        loadedKindByTrack,
-        overrideAlbum,
-      });
+      const shouldPush =
+        !(trackSettings && followsAlbum) &&
+        shouldPushLiveChainForSettingsEdit({
+          trackId: id,
+          editingAlbumIntent,
+          loadedTrackId,
+          loadedKindByTrack,
+          overrideAlbum,
+        });
       if (shouldPush) {
         // Volume Match needs the current track's source-LUFS — see the
         // `withSourceLufs` helper at the top of this hook.
@@ -1515,8 +1541,11 @@ export function useTrackMaster() {
 
   // Smart Match (plan Slice 7, contract rule 12). Choosing, switching,
   // removing and the amount are each one settings edit, so one undo step. A
-  // newer pick supersedes an older one still being measured; a refused or
-  // failed pick leaves the previous reference in place.
+  // newer pick for the same song supersedes an older one still being
+  // measured; a pick on another song does not (V8). A refused or failed pick
+  // leaves the previous reference in place. A pick lands in the song's own
+  // Track settings whatever mode shows by then, never the Album settings,
+  // and is dropped if the song was removed meanwhile (V8).
   const chooseSmartMatchReference = useCallback(async () => {
     const trackId = selectedTrackId;
     if (!trackId || mode === "album") return;
@@ -1533,20 +1562,27 @@ export function useTrackMaster() {
       return;
     }
     if (!path) return;
-    const req = ++smartMatchPickReq.current;
+    const req = ++smartMatchPickSeq.current;
+    smartMatchPickBySong.current.set(trackId, req);
     setSmartMatchRefusal(null);
-    setSmartMatchMeasuring(trackId);
+    setSmartMatchMeasuring((prev) => new Set(prev).add(trackId));
     let result: SmartMatchReferenceMeasurement;
     try {
       result = await api.measureSmartMatchReference(path);
     } catch {
       result = { status: "refused", reason: "unreadable" };
     }
-    if (smartMatchPickReq.current !== req) return;
-    setSmartMatchMeasuring(null);
+    if (smartMatchPickBySong.current.get(trackId) !== req) return;
+    smartMatchPickBySong.current.delete(trackId);
+    setSmartMatchMeasuring((prev) => withoutTrack(prev, trackId));
+    if (!tracksRef.current.some((t) => t.id === trackId)) return;
     if (result.status === "measured") {
       const reference = result.reference;
-      updateSettingsRef.current(trackId, (prev) => withSmartMatchReference(prev, reference));
+      updateSettingsRef.current(
+        trackId,
+        (prev) => withSmartMatchReference(prev, reference),
+        { trackSettings: true },
+      );
     } else {
       setSmartMatchRefusal({ trackId, reason: result.reason });
     }
@@ -1583,9 +1619,9 @@ export function useTrackMaster() {
 
   const removeSmartMatchReference = useCallback(() => {
     if (!selectedTrackId || mode === "album") return;
-    // A pick still being measured is superseded by the removal.
-    smartMatchPickReq.current += 1;
-    setSmartMatchMeasuring(null);
+    // A pick still being measured for this song is superseded by the removal.
+    smartMatchPickBySong.current.delete(selectedTrackId);
+    setSmartMatchMeasuring((prev) => withoutTrack(prev, selectedTrackId));
     setSmartMatchRefusal(null);
     updateSettings(selectedTrackId, (prev) => withoutSmartMatchReference(prev));
   }, [selectedTrackId, mode, updateSettings]);
@@ -3342,7 +3378,7 @@ export function useTrackMaster() {
     readout: freshSmartMatch !== undefined ? freshSmartMatch : lastSmartMatch,
     pending: freshSmartMatch === undefined && lastSmartMatch !== null,
     album: mode === "album",
-    measuring: smartMatchMeasuring !== null && smartMatchMeasuring === selectedTrackId,
+    measuring: selectedTrackId != null && smartMatchMeasuring.has(selectedTrackId),
     refusal:
       smartMatchRefusal && smartMatchRefusal.trackId === selectedTrackId
         ? smartMatchRefusal.reason

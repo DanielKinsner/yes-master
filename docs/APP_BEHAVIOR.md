@@ -252,7 +252,11 @@ picks a reference song) replaces it. What it is and its limits are in
 - **Choosing.** `Choose reference…` opens the audio file dialog. While the file
   is measured the line reads "Listening to your reference…" and the controls
   are busy. A pick that is measured switches Smart Match on at the current
-  amount. A newer pick supersedes one still being measured. A refused or
+  amount. A newer pick for the same song supersedes one still being
+  measured; a pick on another song does not. A pick belongs to the song it
+  was started for: it lands in that song's own Track settings even if Album
+  is showing by then (never in the Album settings), and is dropped if the
+  song was removed meanwhile. A refused or
   unreadable file keeps the previous reference, and the line says why
   ("That file can't be used as a reference: …") until the next pick, switch
   or removal.
