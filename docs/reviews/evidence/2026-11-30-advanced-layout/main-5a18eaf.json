@@ -446,6 +446,240 @@
         "width": 220,
         "height": 162.625
       }
+    },
+    {
+      "scenario": "clean",
+      "size": "CONSOLE_SHORT",
+      "view": {
+        "width": 1760,
+        "height": 820
+      },
+      "document": {
+        "overflow": 0
+      },
+      "rail": {
+        "scrollHeight": 1051,
+        "clientHeight": 730,
+        "overflow": 321
+      },
+      "railCards": [
+        "right-rail-standing"
+      ],
+      "railFeatureElements": 0,
+      "workspace": {
+        "scrollHeight": 730,
+        "clientHeight": 730,
+        "overflow": 0
+      },
+      "deck": {
+        "top": 622.390625,
+        "bottom": 767.390625,
+        "left": 276,
+        "right": 1444,
+        "width": 1168,
+        "height": 145,
+        "cut": {
+          "intensity-block": 37.2,
+          "tone-shape-block": 5.2,
+          "equalizer-block": 0,
+          "loudness-target-block": 0
+        }
+      },
+      "eqPlot": {
+        "top": 669.171875,
+        "bottom": 748.59375,
+        "left": 681.171875,
+        "right": 1233.609375,
+        "width": 552.4375,
+        "height": 79.421875
+      },
+      "loudnessBlock": {
+        "top": 635.390625,
+        "bottom": 754.390625,
+        "left": 1258.609375,
+        "right": 1428.609375,
+        "width": 170,
+        "height": 119
+      }
+    },
+    {
+      "scenario": "clean",
+      "size": "CONSOLE_SHORT_WIDE",
+      "view": {
+        "width": 1920,
+        "height": 820
+      },
+      "document": {
+        "overflow": 0
+      },
+      "rail": {
+        "scrollHeight": 1051,
+        "clientHeight": 730,
+        "overflow": 321
+      },
+      "railCards": [
+        "right-rail-standing"
+      ],
+      "railFeatureElements": 0,
+      "workspace": {
+        "scrollHeight": 730,
+        "clientHeight": 730,
+        "overflow": 0
+      },
+      "deck": {
+        "top": 622.390625,
+        "bottom": 767.390625,
+        "left": 276,
+        "right": 1604,
+        "width": 1328,
+        "height": 145,
+        "cut": {
+          "intensity-block": 37.2,
+          "tone-shape-block": 5.2,
+          "equalizer-block": 0,
+          "loudness-target-block": 0
+        }
+      },
+      "eqPlot": {
+        "top": 669.171875,
+        "bottom": 748.59375,
+        "left": 681.171875,
+        "right": 1393.609375,
+        "width": 712.4375,
+        "height": 79.421875
+      },
+      "loudnessBlock": {
+        "top": 635.390625,
+        "bottom": 754.390625,
+        "left": 1418.609375,
+        "right": 1588.609375,
+        "width": 170,
+        "height": 119
+      }
+    },
+    {
+      "scenario": "album-4",
+      "size": "CONSOLE_SHORT",
+      "view": {
+        "width": 1760,
+        "height": 820
+      },
+      "document": {
+        "overflow": 0
+      },
+      "rail": {
+        "scrollHeight": 1051,
+        "clientHeight": 730,
+        "overflow": 321
+      },
+      "railCards": [
+        "right-rail-standing"
+      ],
+      "railFeatureElements": 0,
+      "workspace": {
+        "scrollHeight": 730,
+        "clientHeight": 730,
+        "overflow": 0
+      },
+      "deck": {
+        "top": 622.390625,
+        "bottom": 767.390625,
+        "left": 276,
+        "right": 1444,
+        "width": 1168,
+        "height": 145,
+        "cut": {
+          "intensity-block": 37.2,
+          "tone-shape-block": 5.2,
+          "equalizer-block": 0,
+          "loudness-target-block": 0
+        }
+      },
+      "eqPlot": {
+        "top": 669.171875,
+        "bottom": 748.59375,
+        "left": 681.171875,
+        "right": 1233.609375,
+        "width": 552.4375,
+        "height": 79.421875
+      },
+      "loudnessBlock": {
+        "top": 635.390625,
+        "bottom": 754.390625,
+        "left": 1258.609375,
+        "right": 1428.609375,
+        "width": 170,
+        "height": 119
+      }
+    },
+    {
+      "scenario": "album-4",
+      "size": "CONSOLE_SHORT_WIDE",
+      "view": {
+        "width": 1920,
+        "height": 820
+      },
+      "document": {
+        "overflow": 0
+      },
+      "rail": {
+        "scrollHeight": 1051,
+        "clientHeight": 730,
+        "overflow": 321
+      },
+      "railCards": [
+        "right-rail-standing"
+      ],
+      "railFeatureElements": 0,
+      "workspace": {
+        "scrollHeight": 730,
+        "clientHeight": 730,
+        "overflow": 0
+      },
+      "deck": {
+        "top": 622.390625,
+        "bottom": 767.390625,
+        "left": 276,
+        "right": 1604,
+        "width": 1328,
+        "height": 145,
+        "cut": {
+          "intensity-block": 37.2,
+          "tone-shape-block": 5.2,
+          "equalizer-block": 0,
+          "loudness-target-block": 0
+        }
+      },
+      "eqPlot": {
+        "top": 669.171875,
+        "bottom": 748.59375,
+        "left": 681.171875,
+        "right": 1393.609375,
+        "width": 712.4375,
+        "height": 79.421875
+      },
+      "loudnessBlock": {
+        "top": 635.390625,
+        "bottom": 754.390625,
+        "left": 1418.609375,
+        "right": 1588.609375,
+        "width": 170,
+        "height": 119
+      }
+    }
+  ],
+  "added": [
+    {
+      "sizes": [
+        "CONSOLE_SHORT",
+        "CONSOLE_SHORT_WIDE"
+      ],
+      "measuredAt": "2026-11-30T22:15:32.384Z",
+      "runtime": {
+        "runtime": "playwright-bundled-chromium",
+        "version": "149.0.7827.55"
+      },
+      "note": "V11 (since-beta verification): the same main build re-served; a recheck at OWNER_SCREENSHOT matched the recorded numbers."
     }
   ]
 }

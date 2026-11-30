@@ -72,6 +72,11 @@ const LAPTOP = [1440, 900];
 // OWNER_SCREENSHOT, where the layout gates compare against main's scroll.
 const OWNER_DESK = [1760, 1125];
 const OWNER_SCREENSHOT = [1760, 990];
+// V11 (since-beta verification): the shortest console height at 1700 px wide
+// and up, where the deck sits at its 145 px floor and the gain staging line
+// once had no room. Gated like the others against main's numbers.
+const CONSOLE_SHORT = [1760, 820];
+const CONSOLE_SHORT_WIDE = [1920, 820];
 
 // U10(c) reachability targets. The two the unit names explicitly, because both
 // live at the far end of a scroll container in a short viewport: Delivery
@@ -163,7 +168,7 @@ const SMART_MATCH_NONE_LINE = "Pick a song you want this track to sit next to.";
 const MAIN_LAYOUT_BASELINE = JSON.parse(
   await readFile("docs/reviews/evidence/2026-11-30-advanced-layout/main-5a18eaf.json", "utf8"),
 );
-const LAYOUT_VIEWPORTS = [MIN_DESKTOP, LAPTOP, OWNER_DESK, OWNER_SCREENSHOT];
+const LAYOUT_VIEWPORTS = [MIN_DESKTOP, LAPTOP, OWNER_DESK, OWNER_SCREENSHOT, CONSOLE_SHORT, CONSOLE_SHORT_WIDE];
 // Every state the plan names, each measured at every layout viewport.
 const EXPECTED_LAYOUT_STATES = [
   "idle",

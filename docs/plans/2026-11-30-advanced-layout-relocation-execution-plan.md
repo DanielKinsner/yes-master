@@ -264,10 +264,15 @@ every change that reached beyond its slice.
    (they were centred), and the Clean / Reach target tabs sit on its floor,
    so switching gain staging on or off never moves the select or the tabs.
 5. **Slice 1, L5 in short windows.** The status line shows only whole lines
-   that fit (two at LAPTOP and 1760×990, one at 1440×820, the shortest
-   console size). Below one whole line, only in windows smaller than the
-   supported console sizes, the line leaves the layout and its text stays
-   in the tooltip and for assistive technology.
+   that fit (two at LAPTOP and 1760×990, one at 1440×820). Below one whole
+   line, the line leaves the layout and its text stays in the tooltip and
+   for assistive technology. *Corrected after the since-beta verification
+   (V11):* this entry said that happened only below the supported console
+   sizes, which was wrong. At 1700 px wide and up and 820 to 869 px tall
+   (the deck at its 145 px floor up to about 169 px), all console sizes, the
+   line was hidden while on. The fix is deviation 19. After it, the only
+   console size without a line is 1280×820, below the supported 1360 px
+   width (the block is 150 px wide there).
 6. **Slices 1 and 2, keyboard reach in Album.** A disabled switch and a
    disabled pill cannot take focus, so their Album sentences (now tooltips,
    L12) would be unreachable by keyboard. The gain staging head row and the
@@ -353,6 +358,28 @@ every change that reached beyond its slice.
 18. **Restyle, the harness.** State checks read the dot (`data-dot`) instead
     of the old pill classes; `headerControlCheck` pins the ruling in the
     idle, both-in-use, switched-off and partial states at all four sizes.
+19. **Since-beta V11, one status line at the shortest console height.** At
+    1700 px wide and up and 820 to 869 px tall the deck is at its 145 px
+    floor (to about 169 px), and the gain staging slot had 33 px for an
+    18 px head row and 19 to 21 px of tabs: no line, the tabs 7.8 px past
+    the deck's inner edge. One line (13.7 px and a gap) cannot come from
+    tightening the slot alone without squeezing the tabs below a usable
+    size. The fix, in that band only (`min-width: 1700px`, 820 to 959 px
+    tall, the band where the console's base rule sets the deck's floor):
+    with the gain staging row present, off or on, the block's
+    `LOUDNESS TARGET` label and the loudness number share one header row,
+    as the Equalizer's label and its control do; the number drops from
+    1.55 rem to 1.2 rem so `-23.0 LUFS` fits beside the label in 240 px;
+    the block's gaps go from 0.35 to 0.3 rem, the slot's from 0.2 to
+    0.15 rem, and the tab tray's padding from 2 to 1 px. That leaves 15.2 px
+    for the line at 820 tall (13.7 needed). Off or on, so the switch never
+    moves the block's top half. A judgment call: it changes how main's
+    Loudness Target header looks in that band, in Advanced only. Deck
+    height, rail and workspace equal main's at 1760×820 and 1920×820, now
+    in the headless gate (all 13 states). Main cuts the Intensity caption
+    by 37.2 px and Tone Shape's values by 5.2 px there too: pre-existing,
+    left as they are. Only 1280×820, below the supported 1360 px width,
+    still shows no line (the block is 150 px wide).
 
 ## Parking lot
 

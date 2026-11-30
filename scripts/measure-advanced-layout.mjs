@@ -34,12 +34,19 @@ export const LAYOUT_SIZES = [
   ["LAPTOP", 1440, 900],
   ["OWNER_DESK", 1760, 1125],
   ["OWNER_SCREENSHOT", 1760, 990],
+  // V11 (since-beta verification): the shortest console height at 1700 px
+  // wide and up, where the deck sits at its 145 px floor.
+  ["CONSOLE_SHORT", 1760, 820],
+  ["CONSOLE_SHORT_WIDE", 1920, 820],
 ];
 
 const baseUrl = (option("--url") ?? "http://127.0.0.1:5292").replace(/\/$/, "");
 const label = option("--label") ?? "run";
 const out = option("--out");
 const scenarios = (option("--scenarios") ?? "clean,album-4").split(",").filter(Boolean);
+// `--sizes NAME,NAME` measures only those of LAYOUT_SIZES (to add sizes to an
+// existing record without re-measuring the rest).
+const sizeNames = option("--sizes")?.split(",").filter(Boolean) ?? null;
 
 const READY = {
   default: (text) => text.includes("READY"),
@@ -121,7 +128,7 @@ if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1])))
   const results = [];
   try {
     for (const scenario of scenarios) {
-      for (const [sizeName, width, height] of LAYOUT_SIZES) {
+      for (const [sizeName, width, height] of LAYOUT_SIZES.filter(([name]) => !sizeNames || sizeNames.includes(name))) {
         const context = await browser.newContext({ viewport: { width, height } });
         const page = await context.newPage();
         await page.goto(`${baseUrl}/app?scenario=${scenario}`, { waitUntil: "networkidle" });

@@ -342,10 +342,13 @@ plan's locked copy
   line is not drawn but stays the polite live status and is the head row's
   tooltip on hover and keyboard focus (in Album the head row takes focus,
   since the disabled switch cannot). On, the line shows the whole lines the
-  block has room for and ends in an ellipsis when longer, with the full line
-  in the same tooltip, so the deck never grows. Where the Equalizer has width
-  to spare beyond a 280 px plot, the block widens to 240 px. Standard shows
-  nothing new.
+  block has room for, at least one at every supported console size, and ends
+  in an ellipsis when longer, with the full line in the same tooltip, so the
+  deck never grows. At 1700 px wide and up, below 960 px tall (where the deck
+  sits at its shortest), the block's `LOUDNESS TARGET` label and the loudness
+  number share one header row, the number a size smaller, to make that line's
+  room. Where the Equalizer has width to spare beyond a 280 px plot, the
+  block widens to 240 px. Standard shows nothing new.
 - **The line.** It is built from the backend's readout:
   - off: "Sets the level for this song automatically, so it is limited only
     as much as your loudness needs.";

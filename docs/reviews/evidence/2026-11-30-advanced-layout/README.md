@@ -110,3 +110,26 @@ the same in all 13 states.
 The EQ plot is narrower at 1440 and 1760 because Loudness Target takes up to
 240 px from it (L6); its height is unchanged and it stays above 280 px. At
 1360×740 neither changes.
+
+## Since-beta verification V11: the shortest console height
+
+At 1700 px wide and up and 820 to 869 px tall the deck sits at its 145 px
+floor (up to about 169 px) and the gain staging line was hidden while on.
+Main's numbers at 1760×820 and 1920×820 were added to
+[main-5a18eaf.json](main-5a18eaf.json) (same main build, re-served; a
+recheck at 1760×990 matched the recorded numbers). The branch's are in
+[branch-v11-console-short.json](branch-v11-console-short.json), and both
+sizes are now in the headless layout gate, all 13 states each.
+
+| Size | Rail scroll / view (R1) | Rail overflow (R2) | Workspace (R2) | Deck (R3) | EQ plot (L6) | Cut off: Intensity, Tone Shape, EQ + Loudness |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1760x820 | 1051/730 (main 1051/730) | +321 (main +321) | +0 (main +0) | 145.0 (main 145.0) | 482x79 (main 552x79) | 37.2, 5.2, 0 (main 37.2, 5.2, 0) |
+| 1920x820 | 1051/730 (main 1051/730) | +321 (main +321) | +0 (main +0) | 145.0 (main 145.0) | 642x79 (main 712x79) | 37.2, 5.2, 0 (main 37.2, 5.2, 0) |
+
+- The Intensity caption cut (37.2 px) and Tone Shape's values (5.2 px) are
+  main's own at these sizes: pre-existing, left as they are.
+- Before the fix the branch's gain staging tabs ran 7.8 px past the deck's
+  inner edge and no line showed; the gate now fails on that build (L5, R3).
+- With the fix (the Loudness Target header on one row in that band) one line
+  shows at every console size from 1360 px wide; only 1280×820, below the
+  supported width, has none.
