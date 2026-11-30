@@ -87,61 +87,75 @@ async function click(el: Element | null) {
   });
 }
 
-describe("SmartMatchPill states (L8)", () => {
-  it("no reference: Smart Match and the Beta tag, keeping the jump anchor", async () => {
+// Restyled at the owner's request (planning ruling, 2026-11-30): a flat
+// header button that reads as a sibling of the Auto gain staging head row.
+// A state dot, the label in the deck's small caps, the Beta tag, and with a
+// reference the name and amount in normal case. The id, the accessible
+// names, the popover and its behaviour are unchanged.
+describe("SmartMatchPill states (L8, restyled)", () => {
+  const part = (selector: string) => pill().querySelector(selector);
+
+  it("no reference: a hollow dot, Smart Match and the Beta tag, keeping the jump anchor", async () => {
     await render(<SmartMatchPill {...props(makeView(NO_REFERENCE))} />);
     const button = pill();
     expect(button.id).toBe("jump-smart-match");
-    expect(button.textContent).toBe("Smart MatchBeta");
-    expect(button.querySelector(".smart-match-pill-prefix")).toBeNull();
+    expect(button.dataset.dot).toBe("hollow");
+    expect(part(".smart-match-pill-dot")!.getAttribute("aria-hidden")).toBe("true");
+    expect(part(".smart-match-pill-label-full")!.textContent).toBe("Smart Match");
+    // The narrow-width label (ruling 5); CSS shows one of the two.
+    expect(part(".smart-match-pill-label-short")!.textContent).toBe("Match");
+    expect(part(".smart-match-beta")!.textContent).toBe("Beta");
+    expect(part(".smart-match-pill-name")).toBeNull();
+    expect(part(".smart-match-pill-amount")).toBeNull();
+    // The old dim prefix is gone (it replaced ruling 5 of Checkpoint L-A).
+    expect(part(".smart-match-pill-prefix")).toBeNull();
+    // The accessible name is what the old pill's content gave, at any width.
+    expect(button.getAttribute("aria-label")).toBe("Smart Match Beta");
     expect(button.disabled).toBe(false);
     expect(button.getAttribute("aria-expanded")).toBe("false");
     expect(button.dataset.state).toBe("no_reference");
   });
 
-  it("reference on: the shortened name and the amount as a percentage, on", async () => {
+  it("reference on: an accent dot, the label, then the shortened name and the amount", async () => {
     const long = "B".repeat(75);
     await render(<SmartMatchPill {...props(makeView({ name: long, amount: 0.65 }))} />);
     const button = pill();
-    // Planning ruling at Checkpoint L-A: a dim "Match" says what the pill is.
-    expect(button.querySelector(".smart-match-pill-prefix")!.textContent).toBe("Match");
-    expect(button.querySelector(".smart-match-pill-name")!.textContent).toBe(`${"B".repeat(59)}…`);
-    expect(button.querySelector(".smart-match-pill-amount")!.textContent).toBe("65%");
-    expect(button.textContent).toBe(`Match${"B".repeat(59)}…65%`);
-    expect(button.classList.contains("is-on")).toBe(true);
-    expect(button.classList.contains("is-off")).toBe(false);
+    expect(button.dataset.dot).toBe("on");
+    expect(part(".smart-match-pill-label-full")!.textContent).toBe("Smart Match");
+    expect(part(".smart-match-beta")!.textContent).toBe("Beta");
+    expect(part(".smart-match-pill-name")!.textContent).toBe(`${"B".repeat(59)}…`);
+    expect(part(".smart-match-pill-amount")!.textContent).toBe("65%");
+    expect(part(".smart-match-pill-prefix")).toBeNull();
     // The full name stays available to assistive technology.
     expect(button.getAttribute("aria-label")).toBe(`Smart Match, ${long}, 65%`);
   });
 
-  it("switched off: the same name and amount, off", async () => {
+  it("switched off: the same name and amount, with a hollow dot", async () => {
     await render(
       <SmartMatchPill
         {...props(makeView({ state: "switched_off", enabled: false, line: 'Match to "Warm Reference" is off.' }))}
       />,
     );
     const button = pill();
-    expect(button.querySelector(".smart-match-pill-prefix")!.textContent).toBe("Match");
-    expect(button.querySelector(".smart-match-pill-name")!.textContent).toBe("Warm Reference");
-    expect(button.classList.contains("is-off")).toBe(true);
-    // The accessible name is unchanged by the prefix.
+    expect(button.dataset.dot).toBe("hollow");
+    expect(part(".smart-match-pill-name")!.textContent).toBe("Warm Reference");
+    expect(part(".smart-match-pill-amount")!.textContent).toBe("50%");
     expect(button.getAttribute("aria-label")).toBe("Smart Match, Warm Reference, 50%");
-    expect(button.classList.contains("is-on")).toBe(false);
   });
 
-  it("measuring: busy", async () => {
+  it("measuring: busy, with the busy dot", async () => {
     await render(
       <SmartMatchPill
         {...props(makeView({ ...NO_REFERENCE, state: "measuring", measuring: true, line: "Listening to your reference…" }))}
       />,
     );
     expect(pill().getAttribute("aria-busy")).toBe("true");
+    expect(pill().dataset.dot).toBe("busy");
   });
 
-  it("partial: the reference-on pill with the partial marking", async () => {
+  it("partial: the warm dot", async () => {
     await render(<SmartMatchPill {...props(makeView({ partial: true }))} />);
-    expect(pill().classList.contains("is-on")).toBe(true);
-    expect(pill().classList.contains("is-partial")).toBe(true);
+    expect(pill().dataset.dot).toBe("partial");
   });
 
   it("Album: disabled, with the Album sentence as tooltip and assistive text (L12)", async () => {
@@ -151,12 +165,17 @@ describe("SmartMatchPill states (L8)", () => {
     );
     const button = pill();
     expect(button.disabled).toBe(true);
-    expect(button.textContent).toBe("Smart MatchBeta");
+    expect(button.dataset.dot).toBe("hollow");
+    expect(part(".smart-match-pill-label-full")!.textContent).toBe("Smart Match");
+    expect(part(".smart-match-pill-name")).toBeNull();
+    expect(button.getAttribute("aria-label")).toBe("Smart Match Beta");
     await click(button);
     expect(popover()).toBeNull();
     const anchor = document.querySelector<HTMLElement>(".smart-match-pill-anchor")!;
-    // A disabled button cannot take focus; its anchor does instead.
+    // A disabled button cannot take focus; its anchor does instead, and
+    // focusing it shows the sentence.
     expect(anchor.tabIndex).toBe(0);
+    await act(async () => anchor.focus());
     expect(document.querySelector(".smart-match-pill-tip")!.textContent).toBe(album);
   });
 
@@ -174,9 +193,92 @@ describe("SmartMatchPill states (L8)", () => {
     expect(status.textContent).toBe(view.line);
     expect(status.getAttribute("aria-live")).toBe("polite");
     expect(pill().getAttribute("aria-describedby")).toBe(status.id);
+    // The tooltip shows on hover.
+    await act(async () => {
+      document.querySelector(".smart-match-pill-anchor")!.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    });
     const tip = document.querySelector(".smart-match-pill-tip")!;
     expect(tip.textContent).toBe(view.line);
     expect(tip.getAttribute("aria-hidden")).toBe("true");
+  });
+});
+
+describe("SmartMatchPill tooltip (ruling 6: above the header, off the plot)", () => {
+  const anchor = () => document.querySelector<HTMLElement>(".smart-match-pill-anchor")!;
+  const tip = () => document.querySelector<HTMLElement>(".smart-match-pill-tip");
+
+  it("shows on hover and keyboard focus, above the header, outside the deck's clipping", async () => {
+    await render(<SmartMatchPill {...props(makeView())} />);
+    expect(tip()).toBeNull();
+    await act(async () => {
+      anchor().dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    });
+    expect(tip()!.textContent).toBe(APPLIED_LINE);
+    // In <body>, not inside the deck, so the deck cannot clip it.
+    expect(anchor().contains(tip())).toBe(false);
+    expect(tip()!.parentElement).toBe(document.body);
+    expect(tip()!.dataset.placement).toBe("above");
+    await act(async () => {
+      anchor().dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body }));
+    });
+    expect(tip()).toBeNull();
+    await act(async () => pill().focus());
+    expect(tip()!.textContent).toBe(APPLIED_LINE);
+    await act(async () => pill().blur());
+    expect(tip()).toBeNull();
+  });
+
+  it("stays hidden while the popover is open", async () => {
+    await render(<SmartMatchPill {...props(makeView())} />);
+    await click(pill());
+    await act(async () => pill().focus());
+    expect(popover()).not.toBeNull();
+    expect(tip()).toBeNull();
+  });
+});
+
+describe("SmartMatchPill narrow headers (ruling 5)", () => {
+  // jsdom has no layout: give the button a width and a content width per
+  // fit level, as the browser would measure them.
+  function stubWidths(available: number, content: Record<string, number>) {
+    const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
+    const client = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    const scroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollWidth");
+    Object.defineProperty(proto, "clientWidth", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.id === "jump-smart-match" ? available : 0;
+      },
+    });
+    Object.defineProperty(proto, "scrollWidth", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.id === "jump-smart-match" ? content[this.dataset.fit ?? "0"] : 0;
+      },
+    });
+    return () => {
+      if (client) Object.defineProperty(HTMLElement.prototype, "clientWidth", client);
+      if (scroll) Object.defineProperty(HTMLElement.prototype, "scrollWidth", scroll);
+    };
+  }
+
+  it.each([
+    [300, "0"],
+    [210, "1"],
+    [130, "2"],
+    [100, "3"],
+    [40, "3"],
+  ])("with %i px it drops the Beta tag, then the name, then shortens the label (level %s)", async (available, level) => {
+    const restore = stubWidths(available, { "0": 250, "1": 200, "2": 120, "3": 90 });
+    try {
+      await render(<SmartMatchPill {...props(makeView())} />);
+      expect(pill().dataset.fit).toBe(level);
+      // The amount always stays, and the accessible name never changes.
+      expect(pill().querySelector(".smart-match-pill-amount")!.textContent).toBe("50%");
+      expect(pill().getAttribute("aria-label")).toBe("Smart Match, Warm Reference, 50%");
+    } finally {
+      restore();
+    }
   });
 });
 

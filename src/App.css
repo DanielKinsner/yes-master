@@ -3319,7 +3319,8 @@ button.primary:disabled {
 }
 
 .panel-reset-button:hover,
-.panel-reset-button:focus-visible {
+.panel-reset-button:focus-visible,
+.smart-match-pill:focus-visible {
   border-color: rgba(111, 163, 255, 0.45);
   background: rgba(111, 163, 255, 0.12);
   color: var(--text-0);
@@ -6833,7 +6834,8 @@ button.primary.std-create-master {
 .std-delivery-change:hover,
 .std-add-track:hover,
 .std-reanalyze-track:hover,
-.panel-reset-button:hover {
+.panel-reset-button:hover,
+.smart-match-pill:hover:not(:disabled):not([aria-expanded="true"]) {
   background: rgba(255, 255, 255, 0.07);
   border-color: var(--border-strong);
   color: var(--text-0);
@@ -8711,7 +8713,8 @@ button.chain-stage:hover .chain-stage-label { color: var(--text-0); }
   min-height: 26px;
 }
 .smart-match-label,
-.ags-label {
+.ags-label,
+.smart-match-pill-label {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
@@ -8889,16 +8892,20 @@ button.chain-stage:hover .chain-stage-label { color: var(--text-0); }
 .smart-match-strip td.is-capped { color: #f0c060; }
 .smart-match-card .adv-field { margin-top: 0.45rem; }
 
-/* Smart Match in Advanced (advanced layout plan L8): a pill in the Equalizer
-   header, no taller than the header's reset button so the plot keeps its
-   height. On styling is the accent; off is muted; partial adds the amber
-   capped-band mark; measuring is the pending fade. */
+/* Smart Match in Advanced (advanced layout plan L8), restyled after the
+   owner's look as a sibling of the Auto gain staging head row: a flat header
+   button at the deck's control radius, no border at rest, the icon-button
+   hover and focus treatment (grouped with .panel-reset-button above), a
+   state dot, the label in the deck's small caps (grouped with the gain
+   staging label below) and the same Beta tag; with a reference, the name and
+   the amount in normal case, dimmer than the label. No taller than the
+   header's reset button, so the plot keeps its height. */
 .smart-match-pill-anchor {
   position: relative;
   display: flex;
   min-width: 0;
   margin-left: auto;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
 }
 .smart-match-pill-anchor:focus-visible {
   outline: 1px solid var(--accent);
@@ -8911,69 +8918,82 @@ button.chain-stage:hover .chain-stage-label { color: var(--text-0); }
   min-width: 0;
   max-width: 100%;
   height: 20px;
-  padding: 0 0.5rem;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface-inset);
+  padding: 0 0.4rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--text-1);
-  font-size: 0.66rem;
-  font-weight: 600;
   line-height: 1;
   white-space: nowrap;
+  overflow: hidden;
   cursor: pointer;
+  transition: border-color 90ms, color 90ms, background 90ms;
 }
-.smart-match-pill:hover:not(:disabled) { border-color: var(--accent); color: var(--text-0); }
-.smart-match-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.smart-match-pill[aria-expanded="true"] {
+  border-color: rgba(111, 163, 255, 0.45);
+  background: rgba(111, 163, 255, 0.12);
+}
 .smart-match-pill:disabled { opacity: 0.45; cursor: default; }
+/* Measuring: the old pill's pending fade and progress cursor, and the
+   session dot's busy throb on a warm ring. */
 .smart-match-pill[aria-busy="true"] { opacity: 0.7; cursor: progress; }
-.smart-match-pill[aria-expanded="true"] { border-color: var(--accent); }
-.smart-match-pill .smart-match-beta {
-  font-size: 0.52rem;
-  padding: 0 0.3rem;
-}
-.smart-match-pill-label { flex: none; }
-/* The dim "Match" before a reference name; the name shortens first. */
-.smart-match-pill-prefix {
+.smart-match-pill-dot {
   flex: none;
-  color: var(--text-2);
+  box-sizing: border-box;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid var(--text-2);
+  background: transparent;
+}
+.smart-match-pill[data-dot="on"] .smart-match-pill-dot {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.smart-match-pill[data-dot="partial"] .smart-match-pill-dot {
+  border-color: var(--accent-warm);
+  background: var(--accent-warm);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent-warm) 55%, transparent);
+}
+.smart-match-pill[data-dot="busy"] .smart-match-pill-dot {
+  border-color: var(--accent-warm);
+  animation: busy-pulse 1s ease-in-out infinite;
+}
+.smart-match-pill-label-short { display: none; }
+.smart-match-pill-name,
+.smart-match-pill-amount {
+  font-size: 0.66rem;
   font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-2);
 }
 .smart-match-pill-name {
-  min-width: 1.5rem;
+  flex: 0 1 auto;
+  min-width: 3rem;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .smart-match-pill-amount {
   flex: none;
   font-variant-numeric: tabular-nums;
-  color: var(--text-2);
 }
-.smart-match-pill.is-on {
-  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
-  background: color-mix(in srgb, var(--accent) 18%, var(--surface-inset));
-  color: var(--text-0);
-}
-.smart-match-pill.is-on .smart-match-pill-amount { color: #8fb2ff; }
-.smart-match-pill.is-off {
-  color: var(--text-2);
-  border-style: dashed;
-}
-.smart-match-pill.is-partial::after {
-  content: "";
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #f0c060;
-}
-/* The result line under the pill, inside the deck, on hover and focus. */
+/* A narrow header (SmartMatchPill measures it): first the Beta tag goes,
+   then the name, then the label shortens to MATCH. The amount stays. */
+.smart-match-pill:is([data-fit="1"], [data-fit="2"], [data-fit="3"]) .smart-match-beta,
+.smart-match-pill:is([data-fit="2"], [data-fit="3"]) .smart-match-pill-name,
+.smart-match-pill[data-fit="3"] .smart-match-pill-label-full { display: none; }
+.smart-match-pill[data-fit="3"] .smart-match-pill-label-short { display: inline; }
+/* The result line, above the header (never over the plot). Portalled and
+   fixed, so the deck's clipping cannot cut it; SmartMatchPill places it. */
 .smart-match-pill-tip {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 0.35rem);
-  right: 0;
+  position: fixed;
+  z-index: var(--z-dropdown);
+  top: 0;
+  left: 0;
   width: max-content;
-  max-width: min(18rem, 60vw);
+  max-width: min(18rem, calc(100vw - 16px));
   padding: 0.4rem 0.5rem;
   border: 1px solid var(--border-strong);
   border-radius: 5px;
@@ -8985,15 +9005,11 @@ button.chain-stage:hover .chain-stage-label { color: var(--text-0); }
   line-height: 1.35;
   white-space: normal;
   pointer-events: none;
-  opacity: 0;
-  visibility: hidden;
-  transform: translateY(-2px);
-  transition: opacity 120ms ease, transform 120ms ease, visibility 120ms;
+  animation: smart-match-tip-in 120ms ease both;
 }
-.smart-match-pill-anchor:not(.is-open):is(:hover, :focus-within) > .smart-match-pill-tip {
-  opacity: 1;
-  visibility: visible;
-  transform: none;
+@keyframes smart-match-tip-in {
+  from { opacity: 0; transform: translateY(2px); }
+  to { opacity: 1; transform: none; }
 }
 /* The popover: fixed, so it costs the deck no height and the deck's clipping
    does not reach it; SmartMatchPill places it inside the window. */
@@ -9052,14 +9068,17 @@ button.chain-stage:hover .chain-stage-label { color: var(--text-0); }
   outline: 1px solid var(--accent);
   outline-offset: 2px;
 }
-/* The block's own label carries the accent tick; this is a sub-row. */
-.ags-slot .ags-label {
+/* The deck's sub-rows share one type: the gain staging head and the Smart
+   Match header control (the block labels carry the accent tick). */
+.ags-slot .ags-label,
+.smart-match-pill-label {
   gap: 0.35rem;
   font-size: 0.6rem;
   letter-spacing: 0.08em;
 }
 .ags-slot .ags-label::before { display: none; }
-.ags-slot .ags-beta {
+.ags-slot .ags-beta,
+.smart-match-pill .smart-match-beta {
   font-size: 0.52rem;
   padding: 0 0.3rem;
 }

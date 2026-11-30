@@ -5,8 +5,13 @@ import { SMART_MATCH_COPY, displayReferenceName } from "../lib/smart-match";
 import { SmartMatchCard, type SmartMatchActions } from "./SmartMatchRow";
 
 // Smart Match in Advanced (advanced layout plan, 2026-11-30, L8 to L12): a
-// pill in the Equalizer header. It shows the reference and the amount at a
-// glance; clicking it opens a popover holding today's Advanced card (the row,
+// header control in the Equalizer header. After the owner's look it was
+// restyled as a sibling of the Auto gain staging head row: a flat button with
+// a state dot, the label in the deck's small caps and the Beta tag, then the
+// reference and the amount in normal case. When the header is narrow it drops
+// the Beta tag, then the name, then shortens the label to "Match"; the amount
+// always stays and the accessible name never changes. Clicking it opens a
+// popover holding today's Advanced card (the row,
 // the six-band table, the Match amount and the captions) plus one caption for
 // the bars on the graph. The popover is `position: fixed` in a portal at the
 // end of <body>, so it costs the deck no height and nothing clips or offsets
@@ -19,6 +24,9 @@ import { SmartMatchCard, type SmartMatchActions } from "./SmartMatchRow";
 // Escape close it. Focus leaving it closes it too; Escape returns focus to the
 // pill. The result line is always mounted as the pill's live status and
 // described-by text, so a screen reader hears what it heard in the rail card.
+// Its visible tooltip (hover and keyboard focus) is portalled too and sits
+// above the header, so it never covers the Equalizer plot and the deck's
+// clipping cannot cut it.
 
 /// The one new visible string the plan approves (L11).
 export const SMART_MATCH_GRAPH_CAPTION = SMART_MATCH_COPY.graphCaption;
@@ -39,6 +47,19 @@ function percent(amount: number): string {
   return `${Math.round(amount * 100)}%`;
 }
 
+/// The state dot (ruling 3): hollow without a reference, switched off or in
+/// Album; the accent when on; the warm accent when the match is partial; the
+/// app's busy throb while a pick is measured.
+export function smartMatchDot(view: SmartMatchView): "hollow" | "on" | "partial" | "busy" {
+  if (view.measuring) return "busy";
+  if (view.state === "album_disabled" || view.name === null || !view.enabled) return "hollow";
+  return view.partial ? "partial" : "on";
+}
+
+/// How much a narrow header drops (ruling 5): 0 nothing, 1 the Beta tag,
+/// 2 also the name, 3 also "Smart Match" shortened to "Match".
+const FIT_LEVELS = 3;
+
 export function SmartMatchPill({
   view,
   onChoose,
@@ -52,10 +73,55 @@ export function SmartMatchPill({
   const panelRef = useRef<HTMLDivElement | null>(null);
   const panelId = useId();
   const lineId = useId();
+  const tipRef = useRef<HTMLSpanElement | null>(null);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
   const album = view.state === "album_disabled";
   // L12: Album disables the pill, and closes the popover if it was open.
   const shown = open && !album;
   const hasReference = view.name !== null && !album;
+  const tipShown = (hovered || focused) && !shown;
+
+  // Ruling 5: drop parts in order until the control fits its header. The
+  // header's width comes from the deck's grid, not from this content, so
+  // measuring it cannot feed back. `data-fit` is written straight to the DOM:
+  // React never sets it, so a re-render cannot wipe it.
+  useLayoutEffect(() => {
+    const button = pillRef.current;
+    const anchor = anchorRef.current;
+    if (!button || !anchor) return;
+    const fit = () => {
+      for (let level = 0; level <= FIT_LEVELS; level += 1) {
+        button.dataset.fit = String(level);
+        if (button.scrollWidth <= button.clientWidth + 1) return;
+      }
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(fit);
+    observer.observe(anchor.parentElement ?? anchor);
+    return () => observer.disconnect();
+  }, [hasReference, view.name, view.amount]);
+
+  // Ruling 6: the tooltip sits above the header, inside the window.
+  useLayoutEffect(() => {
+    if (!tipShown) return;
+    const tip = tipRef.current;
+    const anchor = anchorRef.current;
+    if (!tip || !anchor) return;
+    const r = anchor.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return; // no layout (tests)
+    const viewWidth = document.documentElement.clientWidth || window.innerWidth;
+    const viewHeight = document.documentElement.clientHeight || window.innerHeight;
+    const width = tip.offsetWidth;
+    const height = tip.offsetHeight;
+    const above = r.top - PILL_GAP - height;
+    const placeAbove = above >= VIEWPORT_MARGIN || r.bottom + PILL_GAP + height > viewHeight - VIEWPORT_MARGIN;
+    const left = Math.max(VIEWPORT_MARGIN, Math.min(r.right - width, viewWidth - VIEWPORT_MARGIN - width));
+    tip.style.left = `${Math.round(left)}px`;
+    tip.style.top = `${Math.round(placeAbove ? Math.max(VIEWPORT_MARGIN, above) : r.bottom + PILL_GAP)}px`;
+    tip.dataset.placement = placeAbove ? "above" : "below";
+  }, [tipShown, view.line]);
 
   useEffect(() => {
     if (album) setOpen(false);
@@ -192,7 +258,16 @@ export function SmartMatchPill({
       ref={anchorRef}
       className={"smart-match-pill-anchor" + (shown ? " is-open" : "")}
       onKeyDown={onKeyDown}
-      onBlur={onBlur}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => {
+        // The tooltip follows focus on the pill or its anchor only; focus in
+        // the portalled popover reaches here through React's tree too.
+        const next = event.relatedTarget as Node | null;
+        if (!next || !anchorRef.current?.contains(next)) setFocused(false);
+        onBlur(event);
+      }}
       // A disabled pill cannot take focus; its anchor does, so keyboard users
       // still reach the Album sentence (the Width slider's anchor pattern).
       tabIndex={album ? 0 : undefined}
@@ -202,33 +277,35 @@ export function SmartMatchPill({
         ref={pillRef}
         id="jump-smart-match"
         type="button"
-        className={
-          "smart-match-pill" +
-          (hasReference ? (view.enabled ? " is-on" : " is-off") : "") +
-          (hasReference && view.partial ? " is-partial" : "")
-        }
+        className="smart-match-pill"
         data-state={view.state}
+        data-dot={smartMatchDot(view)}
         aria-haspopup="dialog"
         aria-expanded={shown}
         aria-controls={shown ? panelId : undefined}
         aria-describedby={lineId}
         aria-busy={view.measuring || undefined}
+        // Fixed whatever the width drops, and the same names as before the
+        // restyle ("Smart Match Beta" was the old content's name).
         aria-label={
-          hasReference ? `${SMART_MATCH_COPY.label}, ${view.name}, ${percent(view.amount)}` : undefined
+          hasReference
+            ? `${SMART_MATCH_COPY.label}, ${view.name}, ${percent(view.amount)}`
+            : `${SMART_MATCH_COPY.label} ${SMART_MATCH_COPY.tag}`
         }
         disabled={album}
         onClick={() => setOpen((value) => !value)}
       >
-        {hasReference ? (
+        <span className="smart-match-pill-dot" aria-hidden="true" />
+        {/* The gain staging head row's structure: the Beta tag inside the label. */}
+        <span className="smart-match-pill-label">
+          <span className="smart-match-pill-label-full">{SMART_MATCH_COPY.label}</span>
+          <span className="smart-match-pill-label-short">{SMART_MATCH_COPY.shortLabel}</span>
+          <span className="smart-match-beta">{SMART_MATCH_COPY.tag}</span>
+        </span>
+        {hasReference && (
           <>
-            <span className="smart-match-pill-prefix">{SMART_MATCH_COPY.pillPrefix}</span>
             <span className="smart-match-pill-name">{displayReferenceName(view.name ?? "")}</span>
             <span className="smart-match-pill-amount">{percent(view.amount)}</span>
-          </>
-        ) : (
-          <>
-            <span className="smart-match-pill-label">{SMART_MATCH_COPY.label}</span>
-            <span className="smart-match-beta">{SMART_MATCH_COPY.tag}</span>
           </>
         )}
       </button>
@@ -237,9 +314,13 @@ export function SmartMatchPill({
       </p>
       {/* The result line on hover and keyboard focus; the status above
           already carries it for assistive technology. */}
-      <span className="smart-match-pill-tip" aria-hidden="true">
-        {view.line}
-      </span>
+      {tipShown &&
+        createPortal(
+          <span ref={tipRef} className="smart-match-pill-tip" aria-hidden="true" data-placement="above">
+            {view.line}
+          </span>,
+          document.body,
+        )}
       {shown &&
         createPortal(
           <div
