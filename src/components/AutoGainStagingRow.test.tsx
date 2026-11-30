@@ -134,6 +134,131 @@ describe("AutoGainStagingRow", () => {
   });
 });
 
+// V5 (since-beta verification): the Loudness priority radios behave as a
+// radio group. One Tab stop, the arrows move the choice and focus with it,
+// Space chooses the focused radio, and none of those keys reaches the
+// transport (the owner's 2026-08-25 carve-out: radios keep Space).
+describe("Loudness priority radio group keys (V5)", () => {
+  const ON: AutoGainStagingView = {
+    state: "limiting",
+    enabled: true,
+    priority: "clean",
+    line: LIMITING,
+    pending: false,
+    disabled: false,
+    showPriority: true,
+  };
+
+  // A row whose view follows its own choices, as the app's does.
+  function renderLive(initial: AutoGainStagingView["priority"]) {
+    const onPriority = vi.fn();
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    const draw = (priority: AutoGainStagingView["priority"]) =>
+      root!.render(
+        <AutoGainStagingRow
+          view={{ ...ON, priority }}
+          onToggle={() => {}}
+          onPriority={(p) => {
+            onPriority(p);
+            draw(p);
+          }}
+        />,
+      );
+    act(() => draw(initial));
+    const radios = () => Array.from(host!.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
+    return { onPriority, radios };
+  }
+
+  function press(target: HTMLElement, key: string, code = key) {
+    const event = new KeyboardEvent("keydown", { key, code, bubbles: true, cancelable: true });
+    act(() => {
+      target.dispatchEvent(event);
+    });
+    return event;
+  }
+
+  it("is one Tab stop: only the checked radio is tabbable", () => {
+    const { radios } = renderLive("clean");
+    expect(radios().map((r) => r.tabIndex)).toEqual([0, -1]);
+    // A click still chooses (and Enter, which a button turns into a click).
+    act(() => radios()[1].click());
+    expect(radios().map((r) => r.tabIndex)).toEqual([-1, 0]);
+  });
+
+  it("Right and Down choose the next radio, wrapping, and focus follows", () => {
+    const { radios, onPriority } = renderLive("clean");
+    radios()[0].focus();
+    press(radios()[0], "ArrowRight");
+    expect(onPriority).toHaveBeenLastCalledWith("reach_target");
+    expect(radios()[1].getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(radios()[1]);
+    press(radios()[1], "ArrowDown");
+    expect(onPriority).toHaveBeenLastCalledWith("clean");
+    expect(document.activeElement).toBe(radios()[0]);
+    expect(radios().map((r) => r.tabIndex)).toEqual([0, -1]);
+  });
+
+  it("Left and Up choose the previous radio, wrapping, and focus follows", () => {
+    const { radios, onPriority } = renderLive("clean");
+    radios()[0].focus();
+    press(radios()[0], "ArrowLeft");
+    expect(onPriority).toHaveBeenLastCalledWith("reach_target");
+    expect(document.activeElement).toBe(radios()[1]);
+    press(radios()[1], "ArrowUp");
+    expect(onPriority).toHaveBeenLastCalledWith("clean");
+    expect(document.activeElement).toBe(radios()[0]);
+  });
+
+  it("Space chooses the focused radio", () => {
+    const { radios, onPriority } = renderLive("clean");
+    radios()[1].focus();
+    press(radios()[1], " ", "Space");
+    expect(onPriority).toHaveBeenLastCalledWith("reach_target");
+    expect(radios()[1].getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("keeps Space and the arrows from the transport, and lets other keys through", () => {
+    const { radios } = renderLive("clean");
+    const seen: string[] = [];
+    const spy = (e: KeyboardEvent) => seen.push(e.key);
+    window.addEventListener("keydown", spy);
+    try {
+      for (const key of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) {
+        const radio = radios().find((r) => r.getAttribute("aria-checked") === "true")!;
+        radio.focus();
+        expect(press(radio, key).defaultPrevented).toBe(true);
+      }
+      const radio = radios().find((r) => r.getAttribute("aria-checked") === "true")!;
+      expect(press(radio, " ", "Space").defaultPrevented).toBe(true);
+      expect(press(radio, "ArrowRight", "ArrowRight").defaultPrevented).toBe(true);
+      expect(seen).toEqual([]);
+      // A, L and Home are not radio keys: they still reach the transport.
+      press(radios()[0], "a");
+      press(radios()[0], "Home");
+      expect(seen).toEqual(["a", "Home"]);
+    } finally {
+      window.removeEventListener("keydown", spy);
+    }
+  });
+
+  it("leaves modified keys alone (Ctrl/Cmd+Z stays undo)", () => {
+    const { radios, onPriority } = renderLive("clean");
+    const event = new KeyboardEvent("keydown", {
+      key: "ArrowRight",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      radios()[0].dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(false);
+    expect(onPriority).not.toHaveBeenCalled();
+  });
+});
+
 describe("agsLineClamp (L5: the line never makes the deck taller)", () => {
   it("shows as many whole lines as fit, up to the cap", () => {
     expect(agsLineClamp(50, 14, 3)).toBe(3);

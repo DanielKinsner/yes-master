@@ -422,7 +422,10 @@ const SCENARIOS = [
     mustContainAfterDrive: [AGS_LIMITING_LINE],
     mustReach: [AGS_SWITCH, AGS_LINE, AGS_PRIORITY, DELIVERY_FORMAT, EXPORT_MASTER],
     axe: true,
-    assert: agsDeckCheck({ on: true, line: AGS_LIMITING_LINE }),
+    assert: async (page, report) => {
+      await agsDeckCheck({ on: true, line: AGS_LIMITING_LINE })(page, report);
+      await priorityKeysCheck(page, report);
+    },
   },
   {
     name: "auto-gain-staging-stopped",
@@ -1588,6 +1591,62 @@ async function switchedOffCheck(page, report) {
   await headerControlCheck(page, report, { reference: true });
   await smartMatchStatusCheck(page, report, SMART_MATCH_OFF);
   await smartMatchBarsCheck({ capped: 0, on: false, solids: 0 })(page, report);
+}
+
+/**
+ * V5 (since-beta verification): the Loudness priority radios are a radio
+ * group in a real browser against the real transport. One Tab stop on the
+ * checked radio; Right/Left (and Down/Up) move the choice and focus, wrapping;
+ * Space chooses the focused radio; Enter still chooses. None of Space or the
+ * arrows plays the song or moves the playhead. Ends on Clean, as it started.
+ */
+async function priorityKeysCheck(page, report) {
+  const say = (message) => report(`V5 priority keys: ${message}`);
+  const read = () =>
+    page.evaluate(() => {
+      const radios = [...document.querySelectorAll('.ags-priority [role="radio"]')];
+      const slider = document.querySelector('[role="slider"][aria-valuenow]');
+      return {
+        state: radios.map((el) => `${(el.textContent ?? "").trim()}:${el.getAttribute("aria-checked")}:${el.tabIndex}`).join(","),
+        focused: radios.indexOf(document.activeElement),
+        playhead: slider ? Number(slider.getAttribute("aria-valuenow")) : null,
+        playing: !!document.querySelector('button[aria-label="Pause"]'),
+      };
+    });
+  const expect = async (step, state, focused, start) => {
+    const now = await read();
+    if (now.state !== state) say(`after ${step} the radios read ${now.state}, expected ${state}`);
+    if (now.focused !== focused) say(`after ${step} focus is on radio ${now.focused}, expected ${focused}`);
+    if (now.playing) say(`after ${step} the song is playing`);
+    if (now.playhead !== start.playhead) say(`after ${step} the playhead moved from ${start.playhead} to ${now.playhead}`);
+  };
+  const CLEAN = "Clean:true:0,Reach target:false:-1";
+  const REACH = "Clean:false:-1,Reach target:true:0";
+  try {
+    await page.getByRole("radio", { name: "Clean", exact: true }).focus();
+    const start = await read();
+    if (start.state !== CLEAN) say(`the group starts as ${start.state}, expected ${CLEAN}`);
+    if (start.playing) say("the song is already playing before the check");
+    await page.keyboard.press("ArrowRight");
+    await expect("ArrowRight", REACH, 1, start);
+    await page.keyboard.press("ArrowRight");
+    await expect("ArrowRight (wrap)", CLEAN, 0, start);
+    await page.keyboard.press("ArrowLeft");
+    await expect("ArrowLeft (wrap)", REACH, 1, start);
+    await page.keyboard.press("ArrowDown");
+    await expect("ArrowDown", CLEAN, 0, start);
+    await page.keyboard.press("ArrowUp");
+    await expect("ArrowUp", REACH, 1, start);
+    await page.getByRole("radio", { name: "Clean", exact: true }).focus();
+    await page.keyboard.press("Space");
+    await expect("Space on Clean", CLEAN, 0, start);
+    await page.getByRole("radio", { name: "Reach target", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect("Enter on Reach target", REACH, 1, start);
+    await page.getByRole("radio", { name: "Clean", exact: true }).click();
+  } catch (error) {
+    say(String(error));
+  }
 }
 
 async function chooseReachTarget(page) {

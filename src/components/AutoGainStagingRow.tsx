@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import type { LoudnessPriority } from "../bindings";
 import {
   AUTO_GAIN_STAGING_COPY,
@@ -42,6 +42,31 @@ export function AutoGainStagingRow({
 }: AutoGainStagingActions & { view: AutoGainStagingView }) {
   const rowRef = useRef<HTMLDivElement | null>(null);
   const lineRef = useRef<HTMLParagraphElement | null>(null);
+
+  // V5 (since-beta verification): the Loudness priority radios are a radio
+  // group. Left/Up and Right/Down choose the previous or next radio, wrapping,
+  // and focus follows; Space chooses the focused one (the owner's 2026-08-25
+  // carve-out: radios keep Space). Those keys stop here, so the app's
+  // transport handlers (on window) never see them: no play/pause, no seek.
+  // Enter stays the button's own click. Modified keys pass through, so
+  // Ctrl/Cmd+Z is still undo.
+  const onPriorityKey = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const count = LOUDNESS_PRIORITIES.length;
+    let next: number;
+    if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = (index - 1 + count) % count;
+    else if (e.key === "ArrowRight" || e.key === "ArrowDown") next = (index + 1) % count;
+    else if (e.key === " " || e.code === "Space") next = index;
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+    const choice = LOUDNESS_PRIORITIES[next].value;
+    if (choice !== view.priority) onPriority(choice);
+    if (next !== index) {
+      const radios = e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+      radios?.[next]?.focus();
+    }
+  };
   // L3 and L12: off, and in Album, the visible state is the head row alone.
   const lineShown = view.enabled && !view.disabled;
 
@@ -146,17 +171,20 @@ export function AutoGainStagingRow({
             role="radiogroup"
             aria-labelledby="ags-priority-label"
           >
-            {LOUDNESS_PRIORITIES.map((option) => (
+            {LOUDNESS_PRIORITIES.map((option, index) => (
               <button
                 key={option.value}
                 type="button"
                 role="radio"
                 aria-checked={view.priority === option.value}
+                // V5: one Tab stop for the group, on the checked radio.
+                tabIndex={view.priority === option.value ? 0 : -1}
                 className={
                   "compressor-mode-tab" +
                   (view.priority === option.value ? " is-active" : "")
                 }
                 onClick={() => onPriority(option.value)}
+                onKeyDown={(e) => onPriorityKey(e, index)}
               >
                 {option.label}
               </button>

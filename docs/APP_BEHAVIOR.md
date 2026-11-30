@@ -328,7 +328,11 @@ plan's locked copy
   2026-11-30): a head row with the label `Auto gain staging`, a Beta tag and
   an on/off switch; while the switch is on, its line and the `Clean` /
   `Reach target` tabs. `Loudness priority` names the tabs for screen readers
-  and is not shown. Off and in Album the block shows the head row alone: the
+  and is not shown. The tabs are a radio group: one Tab stop on the chosen
+  one, ← → ↑ ↓ choose the other and move focus with it, Space chooses the
+  focused one and Enter and click still work; while focus is in the group,
+  Space and the arrows never reach the transport (radios keep Space, the
+  2026-08-25 carve-out). Off and in Album the block shows the head row alone: the
   line is not drawn but stays the polite live status and is the head row's
   tooltip on hover and keyboard focus (in Album the head row takes focus,
   since the disabled switch cannot). On, the line shows the whole lines the

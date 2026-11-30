@@ -362,6 +362,10 @@ Not in this plan:
 - Showing the gain staging values on the signal-chain strip.
 - Any change to Standard's layout.
 - Adapt's tone triggers, and the limiter versus final-peak-check mismatch.
+- The compressor-mode tabs (`role="tab"`, on `main`) have the same key gap
+  the Loudness priority radios had before V5: no arrow keys, every tab its
+  own Tab stop, Space plays the song. The radios were fixed (since-beta
+  verification V5); the tabs were left as `main` has them.
 
 ## Execution status
 
