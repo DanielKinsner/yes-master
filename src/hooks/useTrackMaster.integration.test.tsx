@@ -6091,6 +6091,79 @@ describe("project replacement: the user's latest action wins (repair R3)", () =>
     }
   });
 
+
+  it("review regression: a file picked for A cannot be appended to B", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      const loadingB = deferred<ProjectState>();
+      mocks.open.mockResolvedValueOnce("new.ams.json");
+      mocks.api.loadProject.mockReturnValueOnce(loadingB.promise);
+      let openB!: Promise<void>;
+      await act(async () => { openB = h.current().openProjectFromDisk(); });
+
+      const picker = deferred<string[]>();
+      const extra = makeTrack("from-A-picker", "C:/from-A.wav");
+      mocks.open.mockReturnValueOnce(picker.promise);
+      mocks.api.importTracks.mockResolvedValueOnce([extra]);
+      let importing!: Promise<void>;
+      await act(async () => { importing = h.current().openImportDialog(); });
+      await act(async () => { loadingB.resolve(makeProjectState(b)); await openB; });
+      expect(h.current().tracks.map(track => track.id)).toEqual([b.id]);
+      await act(async () => { picker.resolve([extra.path]); await importing; });
+      expect(h.current().tracks.map(track => track.id)).toEqual([b.id]);
+    } finally {
+      await clean(h);
+    }
+  });
+
+
+  it("review regression: a late playback failure from A cannot set B's error", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      const reply = deferred<void>();
+      mocks.api.playTrack.mockReturnValueOnce(reply.promise.then(() => {
+        throw new Error("could not play A");
+      }));
+      let play!: Promise<void>;
+      await act(async () => { play = h.current().togglePlay(); });
+      expect(mocks.api.playTrack).toHaveBeenCalledWith(a.id, a.path, 0);
+      await open(h, b);
+      expect(h.current().error).toBeNull();
+      await act(async () => { reply.resolve(); await play; });
+      expect(h.current().error).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("repair R9: an import dropped because another project opened says so in one info line", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      const picker = deferred<string[]>();
+      mocks.open.mockReturnValueOnce(picker.promise);
+      let importing!: Promise<void>;
+      await act(async () => {
+        importing = h.current().openImportDialog();
+      });
+      await open(h, b);
+      await act(async () => {
+        picker.resolve(["C:/from-A.wav"]);
+        await importing;
+      });
+      expect(mocks.api.importTracks).not.toHaveBeenCalled();
+      expect(h.current().projectFeedback).toEqual({
+        tone: "info",
+        message: "Import canceled: a different project was opened.",
+      });
+      expect(h.current().error).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
   it("a project opened later is never replaced by one requested earlier", async () => {
     const h = await renderHookHarness();
     try {

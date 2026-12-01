@@ -1984,18 +1984,29 @@ export function useTrackMaster() {
   }, []);
 
   const openImportDialog = useCallback(async () => {
+    // Repair R9: the files are picked for the project open at the click. If
+    // another project was opened while the picker was up, they are not added
+    // to it; one info line says so.
+    const stillCurrent = captureProject();
     try {
       const selected = await open({
         multiple: true,
         filters: [AUDIO_DIALOG_FILTER],
       });
       if (!selected) return;
+      if (!stillCurrent()) {
+        setProjectFeedback({
+          tone: "info",
+          message: "Import canceled: a different project was opened.",
+        });
+        return;
+      }
       const paths = Array.isArray(selected) ? selected : [selected];
       await importFiles(paths);
     } catch (err) {
-      setError(messageOf(err));
+      if (stillCurrent()) setError(messageOf(err));
     }
-  }, [importFiles]);
+  }, [importFiles, captureProject]);
 
   const selectTrack = useCallback(
     (id: TrackId) => {
@@ -2739,6 +2750,9 @@ export function useTrackMaster() {
 
   const togglePlay = useCallback(async () => {
     if (!selectedTrack || !selectedTrackId) return;
+    // Repair R9: a request from a replaced project that answers late, with
+    // success or failure, changes nothing in the new project.
+    const stillCurrent = captureProject();
     setError(null);
     try {
       const loadedCorrectTrack = loadedTrackId === selectedTrackId;
@@ -2762,11 +2776,12 @@ export function useTrackMaster() {
         await api.pausePlayback();
       } else {
         await api.resumePlayback();
+        if (!stillCurrent()) return;
         setPlaybackDeviceLost(null);
         setTransport((t) => ({ ...t, deviceLost: false }));
       }
     } catch (err) {
-      setError(messageOf(err));
+      if (stillCurrent()) setError(messageOf(err));
     }
   }, [
     selectedTrack,
@@ -2777,6 +2792,7 @@ export function useTrackMaster() {
     transport.isPlaying,
     transport.currentTimeSec,
     playWithKind,
+    captureProject,
   ]);
 
   // Spacebar = toggle play/pause anywhere the app is focused (DAW-style
