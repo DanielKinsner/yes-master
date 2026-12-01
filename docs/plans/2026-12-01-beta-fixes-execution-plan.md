@@ -745,3 +745,34 @@ build passed; `verify:headless` PASSED (landing suite; app suite 44 scenario/vie
 full suite with the slow lane 48 binaries, 749 passed, 0 failed, 40 ignored; the four real-fixture tests ran; iPhone cargo check --all-targets passed, cargo test 46 passed (1 ignored); Android cargo test 26 passed, cargo ndk -t arm64-v8a --platform 29 check passed. D4
 after R1: 0 differences. Local Windows installer: `npm run build:windows`, no
 keys needed (not built). **STOP: report to the planning session.**
+
+**Final grade (planning session, 2026-12-01): passed at `c24746c`.**
+- Read the R1 to R7 changes.
+- Re-ran the old failures against the repaired code at `a7d00b4` in a clean copy: the audit's six project-ordering probes and my two export-ownership probes no longer reproduce; the repaired decoder returns every section of the audit's seven ffmpeg-made chained Ogg files (checked against ffmpeg frame counts and the tones in each half), and still refuses mismatched sections clearly; the autosave reproduction keeps the named copy with its original bytes through the next autosave; the comparator exits 0 on a known match and 1 on a known mismatch.
+- Own runs on `c24746c` in this worktree: `npm test` 96 files, 1,037 passed; `cargo test --target-dir target\codex-rc` with the slow lane 48 suites, 749 passed, 0 failed, 40 ignored (the four real-fixture tests ran); `npm run verify:headless` passed (44 scenario/viewport checks).
+- Confirmed: `a7d00b4..c24746c` is docs only; no workflow run, deployment or tag for the branch.
+- Not re-run by the planning session: fmt, clippy, the mobile bridges, the export baseline harness (the recorded `export-r1.json` was checked with the repaired comparator: 987 fields, 0 differences), and the hand tests. Nobody has run this branch as an app.
+- Owner decision the same day: the merge into the feature stack and any release stay parked until he says otherwise.
+
+**Local installer (2026-12-01).** Built at the planning session's request from
+exactly `c24746c` (`c24746c691e4128714fad42cbc8f164d59dab038`, clean tree)
+with `npm run build:windows`, 20:41 to 20:45 UTC. Unsigned and local only: no
+key or secret was asked for or used, no updater artifacts, no upload, tag,
+release or deploy, and nothing was installed or launched. The files stay in
+the git-ignored build folder of this worktree:
+
+- NSIS: `src-tauri/target/release/bundle/nsis/YES Master_0.9.2_x64-setup.exe`,
+  14,571,341 bytes, SHA-256
+  `b4494b195e83e3f2974906f1663338591c4255efb30899ffc21564174a008044`.
+- MSI: `src-tauri/target/release/bundle/msi/YES Master_0.9.2_x64_en-US.msi`,
+  16,998,400 bytes, SHA-256
+  `8c9d2b8b7ed45b9a4c629626ccaca4cd1d8c8cb36ca79651966257e50b775fc7`.
+- Version 0.9.2; build stamp read from the built `yes-master.exe` without
+  running it: `c24746c · 2026-12-01 12:43` (local time, no "+" dirty mark),
+  so Help shows "0.9.2 · build c24746c · 2026-12-01 12:43".
+- The build rewrote `src-tauri/Cargo.toml` (the known Tauri rewrite noted in
+  `build.rs`); its bytes were identical to HEAD, so git's modified flag was
+  cleared with `git checkout -- src-tauri/Cargo.toml`, leaving the tree clean.
+  No code or configuration changed.
+- This is not a release: unsigned (Windows may show a SmartScreen prompt) and
+  not an updater-capable artifact. The owner installs it himself.
