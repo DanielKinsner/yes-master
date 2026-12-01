@@ -858,6 +858,49 @@ focus moves only between Adjust Settings and Export Anyway, never to the
 Track/Album Master buttons behind. Press **Escape**. **Expect:** the dialog
 closes, nothing is exported, and focus is back on Export With Review.
 
+### R3: when projects are replaced, the user's latest action wins
+
+**Reproduced.** The audit's six ordering probes (they assert the faulty
+behaviour) all passed on this branch before the fix. As correct-behaviour
+tests (`repairs/R3-before.txt`) 7 failed: the six, plus the owner's case
+(open A, open B, A's read finishes last: A replaced B).
+
+**Two causes.** (1) Nothing ordered the open requests: the project identity
+advanced when a read FINISHED and adoption began, so a slow earlier read (or
+a slow startup restore) replaced a project the user opened later. (2) Several
+flows captured the identity only after their first await: the Track export
+after its save dialog, the Album export after planning, the waveform rebuild
+after the re-analysis; so old work passed the check and landed in the new
+project. Separately, a late play answer from the old project sent a global
+stop that stopped the new project's playback.
+
+**Changed** (`src/hooks/useTrackMaster.ts`).
+- `projectRequest`: Open Project claims a request once the user has chosen a
+  file (a dismissed dialog claims nothing); the startup restore claims one
+  when it starts. A read that finishes after a newer request was made is
+  dropped, error included.
+- `captureProject()`: returns a check that stays true until a project
+  replacement. Track export, Album export, re-analysis (and its analysis and
+  waveform steps), import, waveform rebuild and play capture it at the start
+  of the action, check it before dispatching native work (no render is
+  started for a replaced project) and before publishing. A render already
+  dispatched still writes its file and shows no report (Checkpoint 1 ruling).
+  It is a plain callback, reusable by the feature stack's reference picker.
+- A late play answer from a replaced project now changes nothing.
+
+**Tests (ran):** `useTrackMaster.integration.test.tsx`, describe "project
+replacement: the user's latest action wins (repair R3)": the six probes as
+correct behaviour; the owner's case (B stays selected with intensity 0.3,
+Track mode, no album title, feedback naming `project-b.ams.json`, no trace of
+A's track or analysis); a dismissed Open dialog leaves a running export's
+receipt alone (a control: it passed before and after). Before 1 of 8, after 8
+of 8. The Checkpoint 1 point D test (a project opened mid-export leaves no
+stuck bar or Cancel) stays green; full frontend suite 1,031 passed.
+
+**Hand test:** open a large project, and while it is still loading, open a
+small one. **Expect:** the small one stays open when the large one finishes
+loading, and the message names the small one.
+
 ## Final verification (on `5ded177`, all sixteen slices)
 
 **Ran (this PC, this worktree):**

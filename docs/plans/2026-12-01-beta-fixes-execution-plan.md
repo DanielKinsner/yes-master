@@ -716,3 +716,10 @@ Before 15/17, after 17/17.
 **R7 (2026-12-01).** Reproduced (Tab left the dialog; no focus return: 3 of 3
 new tests failed). The review dialog uses S6's shared focus hook. Before 0/3,
 after 3/3; headless scenario `export-review-dialog` added. Captures re-taken.
+
+**R3 (2026-12-01).** Reproduced (the six audit probes passed, i.e. the defects
+were present; as correct-behaviour tests 7 of 8 failed, the owner's case
+included). Open requests are ordered (`projectRequest`); every flow captures
+`captureProject()` before its first await and checks it before dispatch and
+publish; a late play answer no longer stops the new project. Before 1/8,
+after 8/8; frontend 1,031 passed.

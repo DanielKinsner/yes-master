@@ -1002,6 +1002,21 @@ export function useTrackMaster() {
   // its audio, and a repeated track id kept its old analysis when the new
   // re-analysis failed.
   const projectGeneration = useRef(0);
+  // Repair R3: the project an action belongs to, captured at the START of the
+  // action, before its first await. The returned check is true until a
+  // project replacement; check it before dispatching native work and before
+  // publishing a result. Reusable from any callback (the feature stack's
+  // reference picker needs the same guard).
+  const captureProject = useCallback(() => {
+    const generation = projectGeneration.current;
+    return () => projectGeneration.current === generation;
+  }, []);
+  // Repair R3: which open request is the newest. Open Project claims one once
+  // the user has chosen a file (a dismissed dialog claims nothing), and the
+  // startup restore claims one when it starts. A read that finishes after a
+  // newer request was made is dropped, so the user's latest action wins
+  // whichever file read finishes first.
+  const projectRequest = useRef(0);
   const adoptProject = useCallback(
     async (
       state: ProjectState,
@@ -1163,6 +1178,7 @@ export function useTrackMaster() {
   // Phase 7.2: load the autosaved session on mount, then enable autosave.
   useEffect(() => {
     let cancelled = false;
+    const request = ++projectRequest.current;
     api
       .loadRecentSession()
       .then(async (loaded) => {
@@ -1176,7 +1192,9 @@ export function useTrackMaster() {
         const notice = recentSessionNotice(loaded);
         if (notice) setProjectFeedback({ tone: "warn", message: notice });
         const session = loaded.status === "restored" ? loaded.state : null;
-        if (cancelled || !session || session.schema_version !== 1) {
+        // Repair R3: a project the user opened meanwhile wins.
+        const superseded = projectRequest.current !== request;
+        if (cancelled || superseded || !session || session.schema_version !== 1) {
           setHadPriorSession(false);
           setSessionLoaded(true);
           return;
@@ -1662,15 +1680,21 @@ export function useTrackMaster() {
   const importFilesRef = useRef<(paths: string[]) => Promise<void>>(async () => {});
 
   const analyzeKnownTracks = useCallback(
-    async (targetTracks: ImportedTrack[]): Promise<AnalysisResult[]> => {
+    async (
+      targetTracks: ImportedTrack[],
+      // Repair R3: the caller's project, captured before its first await.
+      stillCurrent: () => boolean = () => true,
+    ): Promise<AnalysisResult[]> => {
       if (targetTracks.length === 0) return [];
       await analysisReadySubscription.current;
+      if (!stillCurrent()) return [];
       const batchId = beginAnalysis(targetTracks.map((t) => t.id));
       try {
         const results = await api.analyzeTracks(
           targetTracks.map((t) => ({ id: t.id, path: t.path })),
           batchId,
         );
+        if (!stillCurrent()) return [];
         setAnalysisMap((prev) => {
           const next = { ...prev };
           for (const r of results) if (latestAnalysisBatch.current.get(r.track_id)===batchId) next[r.track_id] = r;
@@ -1684,47 +1708,59 @@ export function useTrackMaster() {
     [beginAnalysis, finishAnalysis],
   );
 
-  const rebuildWaveforms = useCallback(async (targetTracks: ImportedTrack[]) => {
-    if (targetTracks.length === 0) return;
-    setIsLoadingWaveform(true);
-    const generation = projectGeneration.current;
-    try {
-      await waveformQueue.current;
-      for (const track of targetTracks) {
-        // Beta-fix S2: stop drawing the replaced project's waveforms.
-        if (projectGeneration.current !== generation) return;
-        if (preparedWaveformBatch.current.get(track.id)===latestAnalysisBatch.current.get(track.id)) continue;
-        const wf = await api.prepareWaveform(track.id, track.path, 1200);
-        if (projectGeneration.current !== generation) return;
-        setWaveformMap((prev) => ({ ...prev, [track.id]: wf }));
+  const rebuildWaveforms = useCallback(
+    async (
+      targetTracks: ImportedTrack[],
+      // Repair R3: a caller that awaited something first passes the project
+      // it captured at its own start; otherwise this call's start counts.
+      stillCurrentFromCaller?: () => boolean,
+    ) => {
+      if (targetTracks.length === 0) return;
+      const stillCurrent = stillCurrentFromCaller ?? captureProject();
+      if (!stillCurrent()) return;
+      setIsLoadingWaveform(true);
+      try {
+        await waveformQueue.current;
+        for (const track of targetTracks) {
+          // Beta-fix S2: stop drawing the replaced project's waveforms.
+          if (!stillCurrent()) return;
+          if (preparedWaveformBatch.current.get(track.id)===latestAnalysisBatch.current.get(track.id)) continue;
+          const wf = await api.prepareWaveform(track.id, track.path, 1200);
+          if (!stillCurrent()) return;
+          setWaveformMap((prev) => ({ ...prev, [track.id]: wf }));
+        }
+      } finally {
+        setIsLoadingWaveform(false);
       }
-    } finally {
-      setIsLoadingWaveform(false);
-    }
-  }, []);
+    },
+    [captureProject],
+  );
 
   const reanalyzeTracks = useCallback(
     async (targetTracks: ImportedTrack[]) => {
       if (targetTracks.length === 0) return;
+      // Beta-fix S2 / repair R3: a re-analysis outlived by a project
+      // replacement neither analyses, draws nor reports tracks that are no
+      // longer open. Captured before the first await; the waveform rebuild
+      // uses the same capture, not a fresh one taken after the analysis.
+      const stillCurrent = captureProject();
       setError(null);
       for (const track of targetTracks) {
         markStale(track.id);
       }
-      // Beta-fix S2: a re-analysis outlived by a project replacement reports
-      // nothing about tracks that are no longer open.
-      const generation = projectGeneration.current;
       try {
-        const results = await analyzeKnownTracks(targetTracks);
+        const results = await analyzeKnownTracks(targetTracks, stillCurrent);
+        if (!stillCurrent()) return;
         const missing = missingAnalysisTracks(targetTracks, results);
-        await rebuildWaveforms(targetTracks);
-        if (missing.length > 0 && projectGeneration.current === generation) {
+        await rebuildWaveforms(targetTracks, stillCurrent);
+        if (missing.length > 0 && stillCurrent()) {
           setError(`${analysisGapSummary(missing)}.`);
         }
       } catch (err) {
-        if (projectGeneration.current === generation) setError(messageOf(err));
+        if (stillCurrent()) setError(messageOf(err));
       }
     },
-    [analyzeKnownTracks, rebuildWaveforms, markStale],
+    [analyzeKnownTracks, rebuildWaveforms, markStale, captureProject],
   );
 
   const reanalyzeTrack = useCallback(
@@ -1758,8 +1794,7 @@ export function useTrackMaster() {
       setError(null);
       // Beta-fix S2: an import that finishes after a project replacement
       // belongs to the replaced project; it must not add tracks to the new one.
-      const generation = projectGeneration.current;
-      const stillCurrent = () => projectGeneration.current === generation;
+      const stillCurrent = captureProject();
       try {
         const imported = await api.importTracks(paths);
         if (imported.length === 0 || !stillCurrent()) return;
@@ -1816,7 +1851,7 @@ export function useTrackMaster() {
           /* opportunistic; cold decode path still works */
         });
 
-        const results = await analyzeKnownTracks(imported);
+        const results = await analyzeKnownTracks(imported, stillCurrent);
         if (!stillCurrent()) return;
         const missing = missingAnalysisTracks(imported, results);
         setSettingsMap((prev) => {
@@ -1830,7 +1865,7 @@ export function useTrackMaster() {
           return next;
         });
 
-        await rebuildWaveforms(imported);
+        await rebuildWaveforms(imported, stillCurrent);
         if (missing.length > 0 && stillCurrent()) {
           setError(`${analysisGapSummary(missing)}.`);
         }
@@ -1840,7 +1875,7 @@ export function useTrackMaster() {
         }
       }
     },
-    [markStale, analyzeKnownTracks, rebuildWaveforms],
+    [markStale, analyzeKnownTracks, rebuildWaveforms, captureProject],
   );
 
   // Keep the ref in sync with the latest importFiles closure so the long-lived
@@ -2235,6 +2270,8 @@ export function useTrackMaster() {
   /// after the UI converged on AlbumPlan export.
   const exportAlbumPlan = useCallback(async () => {
     if (tracks.length === 0) return;
+    // Repair R3: this export belongs to the project open at the click.
+    const stillCurrent = captureProject();
     setAlbumRendering(true);
     setError(null);
     setRenderFeedback(null);
@@ -2251,7 +2288,7 @@ export function useTrackMaster() {
       }
       const durations = tracks.map((t) => t.duration_seconds ?? 0);
       const outputDir = await chooseAlbumExportFolder();
-      if (!outputDir) return;
+      if (!outputDir || !stillCurrent()) return;
       // A receipt describes the previous attempt. Keep it if the picker is
       // dismissed, but never show its cancelled/success state during a new job.
       setAlbumExportReport(null);
@@ -2286,13 +2323,14 @@ export function useTrackMaster() {
             override_album: isOverride,
           };
         });
-      const generation = projectGeneration.current;
+      // Repair R3: a plan that returns after a replacement is not rendered.
+      if (!stillCurrent()) return;
       beginRenderCommand("album");
       began = true;
       const report = await api.renderAlbumPlan(plan, renderTracks, outputDir,
         ...exportApiArgs(exportEncoding(exportFormat, exportFormat === "mp3" ? mp3Bitrate : aacBitrate, vorbisQuality)));
       // Beta-fix S2: an album receipt for a replaced project is not shown.
-      if (projectGeneration.current !== generation) return;
+      if (!stillCurrent()) return;
       setAlbumExportReport(report);
       if (isCancelledStatus(report.status)) {
         setRenderFeedback({
@@ -2301,7 +2339,7 @@ export function useTrackMaster() {
         });
       }
     } catch (err) {
-      setError(messageOf(err));
+      if (stillCurrent()) setError(messageOf(err));
     } finally {
       if (began) settleRenderCommand("album");
       else clearIncompleteRenderProgress("album");
@@ -2309,6 +2347,7 @@ export function useTrackMaster() {
       setAlbumRendering(false);
     }
   }, [
+    captureProject,
     exportFormat,mp3Bitrate,aacBitrate,vorbisQuality,
     tracks,
     analysisMap,
@@ -2435,6 +2474,9 @@ export function useTrackMaster() {
   const runExport = useCallback(
     async (exportSettings: MasteringSettings) => {
       if (!selectedTrackId || !selectedAnalysis) return;
+      // Repair R3: this export belongs to the project open at the click,
+      // captured before the filename lookup and the save dialog.
+      const stillCurrent = captureProject();
       setError(null);
       let began = false;
       try {
@@ -2458,7 +2500,9 @@ export function useTrackMaster() {
           defaultPath: defaultExportPath(store, "track", uniqueFilename),
           filters: [{ name: `${EXPORT_FORMATS[exportFormat].label} audio`, extensions: [EXPORT_FORMATS[exportFormat].extension] }],
         });
-        if (!chosenPath) return;
+        // Repair R3: a save dialog answered after a project replacement starts
+        // no render for the replaced project.
+        if (!chosenPath || !stillCurrent()) return;
         const chosenOutputPath = ensureExportExtension(chosenPath, exportFormat);
         rememberExportDirectory(store, "track", chosenOutputPath);
         setIsExporting(true);
@@ -2468,7 +2512,6 @@ export function useTrackMaster() {
         began = true;
         // B2: the backend derives + injects the source profile inside
         // render_track_master (keyed by track id); the FE sends raw settings.
-        const generation = projectGeneration.current;
         const job = await api.renderTrackMaster(
           selectedTrackId,
           selectedTrack.path,
@@ -2478,7 +2521,7 @@ export function useTrackMaster() {
         );
         // Beta-fix S2: the file is written either way, but its receipt
         // describes a project that has since been replaced; do not show it.
-        if (projectGeneration.current !== generation) return;
+        if (!stillCurrent()) return;
         if (isCancelledStatus(job.status)) {
           setRenderFeedback({
             kind: "master",
@@ -2505,7 +2548,7 @@ export function useTrackMaster() {
           exportSettings,
         });
         const checks = await api.runExportChecks(report, selectedAnalysis, exportSettings);
-        if (projectGeneration.current !== generation) return;
+        if (!stillCurrent()) return;
         setLastExportReceipt({
           trackId: selectedTrackId,
           outputPath,
@@ -2519,7 +2562,7 @@ export function useTrackMaster() {
           analysis: selectedAnalysis,
         });
       } catch (err) {
-        setError(messageOf(err));
+        if (stillCurrent()) setError(messageOf(err));
       } finally {
         if (began) settleRenderCommand("master");
         else clearIncompleteRenderProgress("master");
@@ -2527,7 +2570,7 @@ export function useTrackMaster() {
         setIsExporting(false);
       }
     },
-    [selectedTrackId, selectedAnalysis, selectedTrack, clearIncompleteRenderProgress, beginRenderCommand, settleRenderCommand,exportFormat,mp3Bitrate,aacBitrate,vorbisQuality],
+    [selectedTrackId, selectedAnalysis, selectedTrack, clearIncompleteRenderProgress, beginRenderCommand, settleRenderCommand,exportFormat,mp3Bitrate,aacBitrate,vorbisQuality,captureProject],
   );
 
   const exportMaster = useCallback(
@@ -2555,7 +2598,7 @@ export function useTrackMaster() {
   const playWithKind = useCallback(
     async (kind: PlaybackKindUI, positionSec: number) => {
       if (!selectedTrack || !selectedTrackId) return;
-      const generation = projectGeneration.current;
+      const stillCurrent = captureProject();
       if (kind === "source") {
         await api.playTrack(selectedTrackId, selectedTrack.path, positionSec);
       } else {
@@ -2585,12 +2628,12 @@ export function useTrackMaster() {
           throw new Error(playbackErrorMessage(err, kind));
         }
       }
-      if (projectGeneration.current !== generation) {
-        // Beta-fix S2: a play request from the replaced project resolved after
-        // the replacement's stop; stop again so its audio does not continue.
-        api.stopPlayback().catch(() => {
-          /* swallow — best-effort */
-        });
+      if (!stillCurrent()) {
+        // Repair R3: a play request from the replaced project answered after
+        // the replacement. The replacement already stopped the old audio and
+        // the new project may be playing now, so this late answer changes
+        // nothing: no global stop (that used to stop the new project's
+        // playback) and no transport state.
         return;
       }
       setLoadedKindByTrack((prev) => ({ ...prev, [selectedTrackId]: kind }));
@@ -2606,6 +2649,7 @@ export function useTrackMaster() {
       mode,
       effectivePreviewLanding,
       previewEncoding,
+      captureProject,
     ],
   );
 
@@ -3269,7 +3313,18 @@ export function useTrackMaster() {
         setProjectFeedback({ tone: "info", message: "Open project canceled." });
         return;
       }
-      const state = await api.loadProject(path);
+      // Repair R3: this open is now the newest request; a later one (or this
+      // one finishing after a later one) decides which project is shown.
+      const request = ++projectRequest.current;
+      const isNewestRequest = () => projectRequest.current === request;
+      let state: ProjectState;
+      try {
+        state = await api.loadProject(path);
+      } catch (err) {
+        if (!isNewestRequest()) return;
+        throw err;
+      }
+      if (!isNewestRequest()) return;
       if (state.schema_version !== 1) {
         setProjectFeedback(null);
         setError(`Unsupported project schema: v${state.schema_version}`);
