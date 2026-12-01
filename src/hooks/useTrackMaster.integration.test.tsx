@@ -4933,6 +4933,214 @@ describe("render progress timer", () => {
   });
 });
 
+describe("Cancel stays available until the render command settles (beta-fix S7)", () => {
+  type ProgressEvent = { job_id: string; fraction: number; kind: "preview" | "master" | "album" };
+  function captureProgress() {
+    let emit: ((evt: ProgressEvent) => void) | undefined;
+    mocks.onRenderProgress.mockImplementation((cb) => {
+      emit = cb;
+      return Promise.resolve(() => {});
+    });
+    return (evt: ProgressEvent) => emit!(evt);
+  }
+  function deferredJob() {
+    let resolve!: (job: RenderJob) => void;
+    const promise = new Promise<RenderJob>((res) => {
+      resolve = res;
+    });
+    return { promise, resolve };
+  }
+  function job(status: RenderJob["status"], paths: string[] = []): RenderJob {
+    return {
+      id: "job-7",
+      job_id: "job-7",
+      kind: "master",
+      target_tracks: ["s7"],
+      status,
+      progress: 1,
+      started_at_iso: "2026-12-01T00:00:00Z",
+      output_paths: paths,
+      measurements: null,
+    };
+  }
+  async function exportInFlight() {
+    const emit = captureProgress();
+    const track = makeTrack("s7", "C:/audio/s7.wav");
+    mocks.api.importTracks.mockResolvedValueOnce([track]);
+    mocks.save.mockResolvedValue("C:/exports/s7.wav");
+    mocks.api.runExportChecks.mockResolvedValue([]);
+    const reply = deferredJob();
+    mocks.api.renderTrackMaster.mockReturnValueOnce(reply.promise);
+    const harness = await renderHookHarness();
+    await act(async () => {
+      await harness.current().importFiles([track.path]);
+    });
+    let done!: Promise<void>;
+    await act(async () => {
+      done = harness.current().exportMaster();
+    });
+    await waitFor(() => {
+      expect(mocks.api.renderTrackMaster).toHaveBeenCalled();
+    });
+    return { harness, emit, reply, done: () => done };
+  }
+
+  it("keeps the job and Cancel through the work after 100%, and clears them when the command settles", async () => {
+    const { harness, emit, reply, done } = await exportInFlight();
+    try {
+      await act(async () => {
+        emit({ job_id: "job-7", fraction: 0.5, kind: "master" });
+        emit({ job_id: "job-7", fraction: 1, kind: "master" });
+      });
+      // Well past the old 600 ms clear: still converting, verifying, writing.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 800));
+      });
+      expect(harness.current().renderProgress).toEqual({
+        job_id: "job-7",
+        fraction: 1,
+        kind: "master",
+      });
+      expect(harness.current().isExporting).toBe(true);
+
+      await act(async () => {
+        await harness.current().cancelActiveRender();
+      });
+      expect(mocks.api.cancelRender).toHaveBeenCalledWith("job-7");
+      expect(harness.current().cancelRequestedJobId).toBe("job-7");
+
+      await act(async () => {
+        reply.resolve(job({ status: "cancelled" }));
+        await done();
+      });
+      expect(harness.current().renderProgress).toBeNull();
+      expect(harness.current().cancelRequestedJobId).toBeNull();
+      expect(harness.current().isExporting).toBe(false);
+      expect(harness.current().renderFeedback?.kind).toBe("master");
+      expect(harness.current().lastExportReceipt).toBeNull();
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  }, 10_000);
+
+  it("clears the bar the moment a finished export settles", async () => {
+    const { harness, emit, reply, done } = await exportInFlight();
+    try {
+      await act(async () => {
+        emit({ job_id: "job-7", fraction: 1, kind: "master" });
+      });
+      await act(async () => {
+        reply.resolve(job({ status: "done" }, ["C:/exports/s7.wav"]));
+        await done();
+      });
+      expect(harness.current().renderProgress).toBeNull();
+      expect(harness.current().lastExportReceipt?.outputPath).toBe("C:/exports/s7.wav");
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  });
+
+  it("leaves no stuck bar or Cancel when a project is opened while an export runs (with S2's guard)", async () => {
+    const { harness, emit, reply, done } = await exportInFlight();
+    try {
+      await act(async () => {
+        emit({ job_id: "job-7", fraction: 0.4, kind: "master" });
+      });
+      const next = makeTrack("s7-next", "C:/audio/s7-next.wav");
+      mocks.open.mockResolvedValueOnce("C:/projects/next.ams.json");
+      mocks.api.loadProject.mockResolvedValueOnce(makeProjectState(next));
+      await act(async () => {
+        await harness.current().openProjectFromDisk();
+      });
+      expect(harness.current().selectedTrackId).toBe(next.id);
+      // The old project's export keeps running and can still be cancelled.
+      expect(harness.current().renderProgress?.job_id).toBe("job-7");
+      await act(async () => {
+        emit({ job_id: "job-7", fraction: 1, kind: "master" });
+      });
+      await act(async () => {
+        reply.resolve(job({ status: "done" }, ["C:/exports/s7.wav"]));
+        await done();
+      });
+      expect(harness.current().renderProgress).toBeNull();
+      expect(harness.current().cancelRequestedJobId).toBeNull();
+      expect(harness.current().isExporting).toBe(false);
+      expect(harness.current().lastExportReceipt).toBeNull();
+      // And it stays that way: no late timer brings it back.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+      });
+      expect(harness.current().renderProgress).toBeNull();
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  }, 10_000);
+
+  it("keeps an album render's bar through its final assembly too", async () => {
+    const emit = captureProgress();
+    const tracks = [makeTrack("al-1", "C:/audio/al-1.wav"), makeTrack("al-2", "C:/audio/al-2.wav")];
+    mocks.api.importTracks.mockResolvedValueOnce(tracks);
+    mocks.open.mockResolvedValue("C:/exports/album");
+    mocks.api.planAlbum.mockResolvedValue({
+      title: "A",
+      tracks: tracks.map((t, i) => ({ track_id: t.id, position: i + 1 })),
+      transitions: [],
+    } as unknown as AlbumPlan);
+    let resolveAlbum!: (report: unknown) => void;
+    mocks.api.renderAlbumPlan.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveAlbum = resolve;
+      }),
+    );
+    const harness = await renderHookHarness();
+    try {
+      await act(async () => {
+        await harness.current().importFiles(tracks.map((t) => t.path));
+      });
+      await act(async () => {
+        harness.current().setMode("album");
+      });
+      let done!: Promise<void>;
+      await act(async () => {
+        done = harness.current().exportAlbumPlan();
+      });
+      await waitFor(() => {
+        expect(mocks.api.renderAlbumPlan).toHaveBeenCalled();
+      });
+      await act(async () => {
+        emit({ job_id: "album-7", fraction: 1, kind: "album" });
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 800));
+      });
+      expect(harness.current().renderProgress?.job_id).toBe("album-7");
+      expect(harness.current().albumRendering).toBe(true);
+      await act(async () => {
+        resolveAlbum({
+          job_id: "album-7",
+          status: { status: "done" },
+          album_wav_path: "C:/exports/album/A.wav",
+          manifest_path: "C:/exports/album/metadata/manifest.json",
+          tracks: [],
+        });
+        await done;
+      });
+      expect(harness.current().renderProgress).toBeNull();
+      expect(harness.current().albumRendering).toBe(false);
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  }, 10_000);
+});
+
 describe("Standard auditions the recipe it exports (beta-fix S3)", () => {
   type Sent = MasteringSettings;
   const recipe = (s: Sent) => ({

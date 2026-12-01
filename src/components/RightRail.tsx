@@ -2,6 +2,7 @@
 // telemetry only; QualityCheckPanel owns source/export analysis.
 
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { renderProgressText } from "../lib/render-progress";
 import { useMeterBallistics } from "../hooks/useMeterBallistics";
 import type { AnalysisResult, QualityCheck } from "../bindings";
 import type { RenderFeedback, RenderProgressState } from "../hooks/useTrackMaster";
@@ -90,6 +91,7 @@ export function RightRail({
     (isExporting || isRendering) && renderProgress
       ? {
           percent: Math.round(Math.max(0, Math.min(1, renderProgress.fraction)) * 100),
+          fraction: renderProgress.fraction,
           label: `${renderProgress.kind[0].toUpperCase()}${renderProgress.kind.slice(
             1,
           )} render`,
@@ -174,7 +176,7 @@ export function RightRail({
             <div className="right-rail-render-progress" role="status" aria-live="polite">
               <div className="right-rail-render-progress-head">
                 <span>
-                  {activeRenderProgress.label} {activeRenderProgress.percent}%
+                  {renderProgressText(activeRenderProgress.label, activeRenderProgress.fraction)}
                 </span>
                 <button
                   type="button"

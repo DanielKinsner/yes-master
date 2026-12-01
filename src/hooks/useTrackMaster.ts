@@ -464,6 +464,29 @@ export function useTrackMaster() {
     },
     [],
   );
+  // Beta-fix S7: the progress bar and its Cancel belong to the render COMMAND,
+  // not to the progress fraction. The engine reports 100% when its DSP loop
+  // ends, but sample-rate conversion, verification, encoding and the write
+  // still follow; the old 600 ms "clear at 100%" timer dropped the job id
+  // during that tail, so Cancel sent nothing. Now the bar (showing
+  // "Finishing…") and Cancel stay until the command settles, and are cleared
+  // exactly then.
+  const pendingRenderCommands = useRef(new Map<RenderProgressKind, number>());
+  const beginRenderCommand = useCallback((kind: RenderProgressKind) => {
+    const map = pendingRenderCommands.current;
+    map.set(kind, (map.get(kind) ?? 0) + 1);
+  }, []);
+  const settleRenderCommand = useCallback((kind: RenderProgressKind) => {
+    const map = pendingRenderCommands.current;
+    const left = (map.get(kind) ?? 1) - 1;
+    if (left > 0) {
+      map.set(kind, left);
+      return;
+    }
+    map.delete(kind);
+    setRenderProgress((prev) => (prev?.kind === kind ? null : prev));
+    setCancelRequestedJobId(null);
+  }, []);
   // Requested preview landing or Volume Match is being measured in the
   // background. Edge-triggered from the backend, including while paused.
   const [exportFormat,setExportFormat] = useState<ExportFormat>("wav");
@@ -909,9 +932,12 @@ export function useTrackMaster() {
       }
       setCancelRequestedJobId((prev) => (prev === evt.job_id ? prev : null));
       setRenderProgress({ job_id: evt.job_id, fraction: evt.fraction, kind: evt.kind });
-      // Clear the bar shortly after reaching 1.0 so it doesn't linger.
+      // Clear the bar shortly after reaching 1.0 so it doesn't linger, but
+      // never while its render command is still pending (beta-fix S7): the
+      // command's own settle clears it then.
       if (evt.fraction >= 1.0) {
         renderProgressClearTimer = setTimeout(() => {
+          if ((pendingRenderCommands.current.get(evt.kind) ?? 0) > 0) return;
           setRenderProgress(null);
           setCancelRequestedJobId(null);
         }, 600);
@@ -2213,6 +2239,7 @@ export function useTrackMaster() {
     setError(null);
     setRenderFeedback(null);
     setCancelRequestedJobId(null);
+    let began = false;
     try {
       const analyses = tracks
         .map((t) => analysisMap[t.id])
@@ -2260,6 +2287,8 @@ export function useTrackMaster() {
           };
         });
       const generation = projectGeneration.current;
+      beginRenderCommand("album");
+      began = true;
       const report = await api.renderAlbumPlan(plan, renderTracks, outputDir,
         ...exportApiArgs(exportEncoding(exportFormat, exportFormat === "mp3" ? mp3Bitrate : aacBitrate, vorbisQuality)));
       // Beta-fix S2: an album receipt for a replaced project is not shown.
@@ -2274,7 +2303,8 @@ export function useTrackMaster() {
     } catch (err) {
       setError(messageOf(err));
     } finally {
-      clearIncompleteRenderProgress("album");
+      if (began) settleRenderCommand("album");
+      else clearIncompleteRenderProgress("album");
       setCancelRequestedJobId(null);
       setAlbumRendering(false);
     }
@@ -2291,6 +2321,8 @@ export function useTrackMaster() {
     albumSampleRate,
     albumBitDepth,
     clearIncompleteRenderProgress,
+    beginRenderCommand,
+    settleRenderCommand,
   ]);
 
   /// Phase A3 — pick a delivery profile. Replaces lufs_offset_db /
@@ -2356,6 +2388,7 @@ export function useTrackMaster() {
     setError(null);
     setRenderFeedback(null);
     setCancelRequestedJobId(null);
+    beginRenderCommand("preview");
     try {
       // Phase 5: Mastered playback runs through the live chain, so a "preview
       // render" no longer needs to swap the audio source. The button still
@@ -2384,7 +2417,7 @@ export function useTrackMaster() {
     } catch (err) {
       setError(messageOf(err));
     } finally {
-      clearIncompleteRenderProgress("preview");
+      settleRenderCommand("preview");
       setCancelRequestedJobId(null);
       setIsRendering(false);
     }
@@ -2395,13 +2428,15 @@ export function useTrackMaster() {
     selectedSettings,
     auditionSettingsFor,
     markFresh,
-    clearIncompleteRenderProgress,
+    beginRenderCommand,
+    settleRenderCommand,
   ]);
 
   const runExport = useCallback(
     async (exportSettings: MasteringSettings) => {
       if (!selectedTrackId || !selectedAnalysis) return;
       setError(null);
+      let began = false;
       try {
         if (!selectedTrack) return;
         const store = browserExportLocationStore();
@@ -2429,6 +2464,8 @@ export function useTrackMaster() {
         setIsExporting(true);
         setRenderFeedback(null);
         setCancelRequestedJobId(null);
+        beginRenderCommand("master");
+        began = true;
         // B2: the backend derives + injects the source profile inside
         // render_track_master (keyed by track id); the FE sends raw settings.
         const generation = projectGeneration.current;
@@ -2484,12 +2521,13 @@ export function useTrackMaster() {
       } catch (err) {
         setError(messageOf(err));
       } finally {
-        clearIncompleteRenderProgress("master");
+        if (began) settleRenderCommand("master");
+        else clearIncompleteRenderProgress("master");
         setCancelRequestedJobId(null);
         setIsExporting(false);
       }
     },
-    [selectedTrackId, selectedAnalysis, selectedTrack, clearIncompleteRenderProgress,exportFormat,mp3Bitrate,aacBitrate,vorbisQuality],
+    [selectedTrackId, selectedAnalysis, selectedTrack, clearIncompleteRenderProgress, beginRenderCommand, settleRenderCommand,exportFormat,mp3Bitrate,aacBitrate,vorbisQuality],
   );
 
   const exportMaster = useCallback(

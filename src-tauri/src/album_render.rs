@@ -11,7 +11,6 @@ use crate::peak_meter::{
     self,
     pcm::{PcmSource, WavPcm},
 };
-use crate::sample_rate::convert_interleaved;
 use crate::types::*;
 use crate::wav_writer::{
     finalize_never_overwrite, wav_spec, write_samples_into_writer, write_wav_with_cancel,
@@ -662,6 +661,20 @@ pub fn render_album_plan_impl_with_cancel(
     cancel_flag: Option<&AtomicBool>,
     job_id: Option<&str>,
 ) -> CommandResult<AlbumRenderReport> {
+    render_album_plan_staged(request, out_dir, on_progress, cancel_flag, job_id, &|_| {})
+}
+
+/// `render_album_plan_impl_with_cancel` with a stage observer (tests only;
+/// beta-fix S7).
+#[doc(hidden)]
+pub fn render_album_plan_staged(
+    request: &AlbumPlanRenderRequest,
+    out_dir: &Path,
+    on_progress: Option<&dyn Fn(f32)>,
+    cancel_flag: Option<&AtomicBool>,
+    job_id: Option<&str>,
+    on_stage: &dyn Fn(crate::engine::RenderStage),
+) -> CommandResult<AlbumRenderReport> {
     let job_id = job_id
         .map(ToOwned::to_owned)
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
@@ -924,11 +937,13 @@ pub fn render_album_plan_impl_with_cancel(
             // land. `convert_interleaved` would copy even on a match, so guard
             // it to avoid a needless full-buffer clone on already-matching tracks.
             if pcm.sample_rate != album_sample_rate {
-                samples = convert_interleaved(
+                // Beta-fix S7: cancellable (same conversion when not cancelled).
+                samples = crate::sample_rate::convert_interleaved_cancellable(
                     &samples,
                     pcm.sample_rate,
                     album_sample_rate,
                     source_channel_count,
+                    || render_cancelled(cancel_flag),
                 )?;
             }
 
@@ -1056,6 +1071,7 @@ pub fn render_album_plan_impl_with_cancel(
         let album_path = unique_album_path(out_dir, &source_paths)?;
         let spec = wav_spec(album_channels, album_sample_rate, bit_depth)?;
         let mut album_tmp_path = staging.path().join("programme.wav");
+        on_stage(crate::engine::RenderStage::AlbumAssembly);
         assemble_programme(&album_tmp_path, &staged_tracks, request, spec, cancel_flag)?;
         let (programme_frames, upper) = measure_programme(&album_tmp_path, cancel_flag)?;
         // Per-track overrides retain their own ceiling. The programme cannot

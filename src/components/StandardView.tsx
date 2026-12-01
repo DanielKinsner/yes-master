@@ -33,6 +33,7 @@ import {
   standardLoudnessTarget,
 } from "../lib/standard-export";
 import { api } from "../lib/api";
+import { renderProgressText } from "../lib/render-progress";
 import { MasterOutPanel } from "./RightRail";
 import { DisabledReason, PanelResetButton } from "./fields";
 import { formatDuration } from "../lib/time-format";
@@ -371,6 +372,7 @@ function StandardRightRail({
           percent: Math.round(
             Math.max(0, Math.min(1, tm.renderProgress.fraction)) * 100,
           ),
+          fraction: tm.renderProgress.fraction,
           label: `${tm.renderProgress.kind[0].toUpperCase()}${tm.renderProgress.kind.slice(
             1,
           )} render`,
@@ -493,7 +495,7 @@ function StandardRightRail({
           <div className="std-render-progress" role="status" aria-live="polite">
             <div className="std-render-progress-label">
               <span>
-                {activeRenderProgress.label} {activeRenderProgress.percent}%
+                {renderProgressText(activeRenderProgress.label, activeRenderProgress.fraction)}
               </span>
               <button
                 type="button"

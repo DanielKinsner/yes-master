@@ -10,6 +10,7 @@ import { useTrackReorder } from "./hooks/useTrackReorder";
 import { useNavigationMachine } from "./hooks/useNavigationMachine";
 import { useFirstRunGuide } from "./hooks/useFirstRunGuide";
 import { useModalDialogFocus } from "./hooks/useModalDialogFocus";
+import { renderProgressText } from "./lib/render-progress";
 import { StandardView } from "./components/StandardView";
 import { TrackIdentity } from "./components/TrackIdentity";
 import { FirstRunOverlay } from "./components/FirstRunOverlay";
@@ -1779,7 +1780,7 @@ function SessionStatus({
     progressFraction !== null ? Math.round(progressFraction * 100) : null;
   const statusLabel =
     renderProgress !== null && progressPct !== null
-      ? `Rendering ${renderProgress?.kind ?? ""} ${progressPct}%`
+      ? renderProgressText(`Rendering ${renderProgress.kind}`, renderProgress.fraction)
       : isAnalyzing && analysisProgress
       ? analysisProgress.label
       : isRendering

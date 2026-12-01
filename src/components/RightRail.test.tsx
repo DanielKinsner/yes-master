@@ -515,6 +515,31 @@ describe("RightRail source checks", () => {
     });
   });
 
+  it("says Finishing… (not 100%) and keeps Cancel while the export is still writing (beta-fix S7)", async () => {
+    const onCancelRender = vi.fn();
+    const { container, root } = await renderNode(
+      <RightRail
+        analysis={CLEAN_SOURCE_ANALYSIS}
+        lastChecks={undefined}
+        canExport
+        isExporting
+        isRendering={false}
+        renderProgress={{ job_id: "render-job-1", kind: "master", fraction: 1 }}
+        onExport={vi.fn()}
+        onCancelRender={onCancelRender}
+      />,
+    );
+    expect(container.textContent).toContain("Master render · Finishing…");
+    expect(container.textContent).not.toContain("Master render 100%");
+    const cancel = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Cancel",
+    ) as HTMLButtonElement | undefined;
+    expect(cancel?.disabled).toBe(false);
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
   // 2026-08-18: SOURCE CHECK (measurements + Re-analyze) moved out of the rail
   // into Source Insight under the track title — see SourceInsight.test.tsx.
   // The pre-export gate above still derives its rows from the same analysis.
