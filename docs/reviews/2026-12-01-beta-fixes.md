@@ -6,11 +6,11 @@ line `ebee875` plus one docs commit). Plan:
 Evidence: [evidence/2026-12-01-beta-fixes/](evidence/2026-12-01-beta-fixes/).
 Nothing merged to `main`, no tag, no release, no version change, no deploy.
 
-**Status: graded PASSED by the planning session at `c24746c` (see "Final
-grade"). All sixteen slices and the repair slices R1 to R7 are committed and
-pushed; a local unsigned Windows installer was built from `c24746c` (see
-"Local installer"). The merge into the feature stack and any release stay
-parked by the owner's decision.**
+**Status: round 3 (R8 to R11) done; final code commit `8584f35`, awaiting the
+planning session's re-grade and the owner's independent re-review. The grade
+at `c24746c` stands for that commit only; the installer built from `c24746c`
+is superseded (see "Local installer"). The merge into the feature stack and
+any release stay parked by the owner's decision.**
 
 ## Bottom line
 
@@ -58,6 +58,14 @@ Tiers 2 and 3 and the website demo, all reproduced first and fixed:
   restores a cleared number field; Export With Review keeps keyboard focus
   inside. Each repair's test was run failing before and passing after, both
   runs kept in `evidence/2026-12-01-beta-fixes/repairs/`.
+- **R8 to R11 (round 3, after an independent review of `c24746c`).** A failed
+  Open no longer discards a pending restore or Open (which had left an empty
+  project that autosave wrote over a healthy session); every wait in the hook
+  and App was listed and every unguarded one fixed (the import picker, a late
+  play failure, the demo import, transport and loop actions, preview, Cancel,
+  the live chain, and App's Back to Standard preset save), with a structural
+  pin; "Finishing" stays final when a late progress message arrives; the
+  comparator treats an absent field as a difference.
 
 ## Commits
 
@@ -96,6 +104,14 @@ Tiers 2 and 3 and the website demo, all reproduced first and fixed:
 | `ad0e8cf` | R3: the user's latest open wins; old work never lands in the new project |
 | `c964a55` | R1: a chained Ogg delivers every section, or fails clearly |
 | `a7d00b4` | R4: one export at a time, owned from the click until it settles |
+| `c24746c` | FINAL STOP note after R1 to R7 (graded passed) |
+| `f188bd1` | The grade and the local installer recorded |
+| `b1073d2` | Plan addendum: round 3 repair slices R8 to R11 |
+| `aacdf97` | R11: the comparator treats an absent field as a difference |
+| `31648d4` | R10: finishing is final for that export |
+| `384d8e5` | R8: a failed Open supersedes nothing |
+| `d05db60` | R9 (cases): the import picker and a late play failure stay with their project |
+| `8584f35` | R9 (sweep): every wait is followed by a guarded write |
 
 Each fix commit body has the plain-English root cause.
 
@@ -133,6 +149,10 @@ the git-ignored build folder of this worktree:
   No code or configuration changed.
 - This is not a release: unsigned (Windows may show a SmartScreen prompt) and
   not an updater-capable artifact. The owner installs it himself.
+- **Superseded (round 3):** this installer is built from `c24746c`, which still
+  contains the five cases R8 to R11 fix. It is not the candidate. Per the
+  planning session, no new installer is built until it re-grades and the
+  owner's independent re-review of the final commit is done.
 
 ## Checkpoint 1 grade (planning session, 2026-12-01)
 
@@ -284,6 +304,23 @@ shared helper and recaptured file:
 - **R7 (`RightRail.tsx`):** `ExportReviewDialog` uses `useModalDialogFocus`.
   New headless scenario `export-review-dialog`.
 - **Landing captures** re-taken at R6, R7 and R4 (pixel-identical or noise).
+- **R8 (hook):** `adoptedRequest` and `isSupersededRequest`; reads are
+  compared with the last adopted request. A feature-stack flow that opens or
+  restores a project must set `adoptedRequest` when it adopts.
+- **R9:** `projectGeneration` and `captureProject` moved up the hook (next to
+  the render bookkeeping) and `captureProject` is now returned by the hook
+  (App's Back to Standard save uses it). New pin
+  `src/hooks/useTrackMaster.wait-guards.test.ts`: every
+  `useCallback(async …)` in the hook must call `captureProject()` or be a
+  named exemption, and the wait counts are pinned (55 hook, 12 App). Merging
+  the feature stack will change those counts and will make the pin name any
+  new async action without the guard (`chooseSmartMatchReference`, for
+  example): add each to the sweep table with its guard and update the pin;
+  that is the pin doing its job.
+- **R10 (hook):** `returnedRenderJobs` / `noteRenderReturned`; every render
+  command's reply must be noted (track, album and preview already are).
+- **R11:** `compare_baseline.py` compares field presence.
+- **Landing captures** re-taken at R9 (App.tsx; noise only).
 - **From the planning session's merge simulation** (information for the
   merge): merging this branch into `claude/advanced-layout-06d0cc` at
   `11ceeb9` conflicted in 10 files (`engine.rs`, `wire_shape.rs`, `App.tsx`,
@@ -322,6 +359,9 @@ shared helper and recaptured file:
   a single file and import it again."
 - R2 to R7 add no new sentences (R4 reuses "An export is already running…",
   "Finishing…" and "Rendering Album...").
+- R9, when files picked (or the demo track prepared) for one project would
+  land in another that was opened meanwhile: "Import canceled: a different
+  project was opened." (info line; the sentence the planning session gave).
 
 ## Known limits
 
@@ -340,6 +380,9 @@ shared helper and recaptured file:
 - R1: a chained Ogg that cannot be walked page by page (for example damaged
   bytes between pages) is no longer imported in part; it fails with the
   "can't be read completely" message.
+- R8: when Open A finishes while a later Open B is still loading, A is shown
+  until B finishes (then B replaces it; if B fails, A stays). A was the
+  user's own request and had finished, so it is shown rather than held back.
 - Parked by the planning session (plan section 7): analysis is stored per
   track id with no check that the file changed on disk (a mix bounced over
   the same path keeps its old analysis until re-analysed); Cancel is checked
@@ -1124,8 +1167,9 @@ the very end the bar reads "Finishing…" with no Cancel, then the report opens.
 
 After an independent review of `c24746c` reproduced five remaining cases (the
 planning session re-ran its patch on a clean copy), the owner approved four
-more slices. The review's five tests are in place exactly as written (checked
-with `git apply --reverse --check` against the review's patch).
+more slices. The review's five tests are in place exactly as written: each was
+checked to be present verbatim. (This round's own tests sit between them in
+the same file, so the review's patch no longer reverses as one block.)
 
 ### R11: the comparator compares whether a field is present
 
@@ -1328,6 +1372,27 @@ choosing files, open another project (for example with a keyboard shortcut,
 or let a slow Open finish). Choose files. **Expect:** they are not added, and
 the message "Import canceled: a different project was opened." appears.
 
+## Final verification after round 3 (on `8584f35`)
+
+All on `8584f35` with a clean working tree; the later commit changes only
+this note and the plan ledger.
+
+- `npm test`: 97 files, 1,063 tests passed (landing capture gate included).
+- `npm run build`: passed.
+- `npm run verify:landing-assets`: passed.
+- `npm run verify:headless`: PASSED (landing suite; app suite 44 scenario/viewport checks, 0 failures).
+- `check_comparator.py`: 4 of 4 controls (known match exits 0; one changed
+  checksum, one missing output and one missing null field exit 1).
+- Rust: not re-run; round 3 changed no Rust or web-engine file
+  (`git diff c24746c 8584f35 -- src-tauri apps web` is empty). The last Rust
+  runs (`a7d00b4` and the planning session's on `c24746c`) stand.
+- Per-repair before/after (`evidence/2026-12-01-beta-fixes/repairs/`): R8 1/6
+  to 6/6; R9 cases 0/3 to 3/3; R9 sweep 0/10 hook tests and 0/1 App test to
+  11/11, pin 2/3 on the pre-sweep source to 3/3; R10 1/3 to 3/3; R11 3/4 to
+  4/4 controls. The eight repair-R3 tests (the owner's A/B case included)
+  stayed green throughout.
+- The independent review's five tests are present verbatim and pass.
+
 ## Final verification after the repair slices (on `a7d00b4`)
 
 All suites below ran on `a7d00b4` with a clean working tree (the later
@@ -1423,6 +1488,8 @@ S12 curve matches the engine at sample rates other than 44.1, 48 and 96 kHz
 - R1 with real-world chained files beyond the synthetic fixture and the
   audit's ffmpeg-made files.
 - R2 against a real clock change (unit tests use fixed dates).
+- R8 to R10 in the running app: proved by hook tests (R9's App case by a
+  real-hook App render). Nobody has run this branch as an app.
 
 ## Deviation log
 
@@ -1636,3 +1703,39 @@ S12 curve matches the engine at sample rates other than 44.1, 48 and 96 kHz
 56. **Evidence file headers.** "Before" files name the commit they ran on plus
     the uncommitted test; "after" files name the commit plus the fix, which
     was then committed as that repair's commit (hashes in the commits table).
+
+57. **Round-3 order.** Worked R11, R10, R8, then R9 (cases, then the sweep),
+    smallest and most isolated first; R9 is two commits so the sweep is
+    reviewable apart from the two named cases.
+58. **Review tests placement.** The five tests are verbatim; each was added
+    with its own slice's commit, and this round's other tests sit beside them,
+    so the review's patch no longer applies in reverse as one block.
+59. **R8 mechanism.** Followed the suggested hypothesis: compare a finished
+    read with the last ADOPTED request (`adoptedRequest`, set when adoption
+    begins). Case 5 (A finishes while B loads): A is shown until B lands.
+60. **R8 error reporting.** A failed Open still shows its error unless a newer
+    project was adopted meanwhile.
+61. **R9 demo track.** Not named in the spec; same hole as the import picker,
+    so it reuses the same info line.
+62. **R9 Return to start.** Its guard was the selected track id, which a new
+    project can reuse; it now also requires the same project.
+63. **R9 Save As.** Left unguarded on purpose: it writes the project as it was
+    at the click (the user's request) and reports the real file name.
+64. **R9 App.** The hook now returns `captureProject`; App's Back to Standard
+    save keeps the preset but closes the dialog without resetting when
+    another project opened meanwhile.
+65. **R9 code move.** `projectGeneration` and `captureProject` moved up the
+    hook (no behaviour change) so the live-chain callback, declared earlier,
+    can list it as a dependency.
+66. **R9 pin limits.** The pin checks `useCallback(async …)` actions; the
+    live-chain update (a non-async callback) is covered by its own test. The
+    pinned wait counts deliberately fail on any new wait.
+67. **R10 scope.** Every render command's reply is recorded (track, album,
+    preview), not only the track export the review named; late progress for
+    any of them is ignored and Cancel refuses them.
+68. **R11.** Presence is compared before values; nothing else in the
+    comparator changed.
+69. **No Rust re-run.** Round 3 touched no Rust; the spec asks for Rust suites
+    only when Rust changes.
+70. **Installer.** Marked superseded in place; not rebuilt, per the planning
+    session.

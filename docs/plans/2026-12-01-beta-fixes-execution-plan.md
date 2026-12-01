@@ -869,3 +869,10 @@ already guarded, 19 hook waits, 1 App wait and the live-chain callback fixed,
 19 need none; 11 tests (before 0/11, after 11/11) and a structural pin (async
 actions must capture the project or be a named exemption; wait counts
 pinned). Captures re-taken (App.tsx); frontend 1,063 passed.
+
+**ROUND 3 FINAL CHECKPOINT (2026-12-01), on `8584f35`.** R8 to R11 done, each
+with a failing-then-passing pair in the evidence folder; the review's five
+tests present verbatim and passing. `npm test` 97 files / 1,063 passed; build
+passed; landing gate passed; `verify:headless` PASSED (landing suite; app suite 44 scenario/viewport checks, 0 failures); comparator 4 of 4.
+No Rust changed. The `c24746c` installer is marked superseded; not rebuilt.
+**STOP: report to the planning session for re-grade.**
