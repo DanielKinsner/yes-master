@@ -1577,6 +1577,7 @@ function TrackMaster({ tm }: { tm: ReturnType<typeof useTrackMaster> }) {
           onResetTone={tm.resetToneControls}
           onLoudnessTargetProfile={tm.setLoudnessTargetProfile}
           spectrumDb={tm.transport.spectrumDb}
+          sampleRate={tm.selectedTrack?.sample_rate ?? null}
         />
       </div>
     </div>
@@ -2170,6 +2171,7 @@ export function Macros({
   onResetTone,
   onLoudnessTargetProfile,
   spectrumDb,
+  sampleRate = null,
 }: {
   settings: MasteringSettings;
   onIntensity: (v: number) => void;
@@ -2192,6 +2194,8 @@ export function Macros({
   // means no spectrum yet (idle / Original playback); VisualEqPanel
   // simply omits the spectrum layer in that case.
   spectrumDb: number[];
+  // Beta-fix S12: the selected track's rate; the EQ curve is drawn at it.
+  sampleRate?: number | null;
 }) {
   return (
     <section className="macros knobs-row">
@@ -2285,6 +2289,7 @@ export function Macros({
           onEqPoint={onEqPoint}
           compact
           spectrumDb={spectrumDb}
+          sampleRate={sampleRate}
         />
       </div>
       <LoudnessTarget
