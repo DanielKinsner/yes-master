@@ -1139,7 +1139,7 @@ export function ShortcutsPanel({ onClose }: { onClose: () => void }) {
         ))}
       </dl>
       <p className="shortcut-note">
-        Shortcuts yield to text fields, and seek / A / L also yield while a knob, number field or select has focus.
+        Shortcuts yield to text fields (except Save), and seek / A / L also yield while a knob, number field or select has focus.
       </p>
     </ChromeDialog>
   );

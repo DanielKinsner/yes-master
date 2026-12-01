@@ -285,6 +285,24 @@ describe("top chrome", () => {
     });
   });
 
+  // Ctrl+S (owner request, 2026-12-01): both save keys are on the list, and
+  // the note no longer says every shortcut yields to text fields.
+  it("lists Ctrl+S (Save project) and Ctrl+Shift+S (Save project as)", async () => {
+    const { container, root } = await renderNode(<ShortcutsPanel onClose={vi.fn()} />);
+    const rows = [...container.querySelectorAll(".shortcut-row")].map((row) => ({
+      keys: [...row.querySelectorAll("kbd")].map((k) => k.textContent),
+      label: row.querySelector(".shortcut-label")?.textContent,
+    }));
+    expect(rows).toContainEqual({ keys: ["Ctrl", "S"], label: "Save project" });
+    expect(rows).toContainEqual({ keys: ["Ctrl", "Shift", "S"], label: "Save project as" });
+    expect(container.querySelector(".shortcut-note")?.textContent).toBe(
+      "Shortcuts yield to text fields (except Save), and seek / A / L also yield while a knob, number field or select has focus.",
+    );
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
   it("saves a diagnostics report from Help and confirms the location", async () => {
     vi.mocked(save).mockResolvedValue("C:/reports/diag.txt");
     const report = vi
