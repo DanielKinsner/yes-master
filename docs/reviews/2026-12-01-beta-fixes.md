@@ -832,6 +832,32 @@ stay green: before 15 of 17, after 17 of 17.
 **Hand test:** not practical by hand (it needs a damaged autosave and backup
 files dated in the future). The tests are the evidence.
 
+### R7: Export With Review keeps keyboard focus inside
+
+**Reproduced** (`repairs/R7-before.txt`): the review dialog moved focus in and
+handled Escape, but Tab was left to the browser (focus walked out to Track
+Master and Album Master behind it) and nothing returned focus to the opener
+after Escape or Adjust Settings. All three new tests failed on the old dialog.
+
+**Changed** (`src/components/RightRail.tsx`). `ExportReviewDialog` uses S6's
+shared `useModalDialogFocus`: Tab and Shift+Tab cycle inside, Escape means
+Adjust Settings (never Export Anyway), and Escape, Adjust Settings and a
+backdrop click return focus to Export With Review. Export Anyway leaves focus
+handling to the export and its receipt, as before.
+
+**Tests (ran):** RightRail tests: Tab and Shift+Tab are taken by the dialog and
+focus never reaches a control behind it; Escape closes without exporting and
+focus returns to Export With Review; Adjust Settings does the same. Before 0 of
+3, after 3 of 3. New headless scenario `export-review-dialog` (real Chromium,
+both supported sizes) runs in the final lane. Landing captures re-taken
+(pixel-identical; `RightRail.tsx` is a capture input).
+
+**Hand test:** load a track that shows a REVIEW warning (a hot, loud file). Tab
+to **Export With Review** and press Enter. Press Tab several times. **Expect:**
+focus moves only between Adjust Settings and Export Anyway, never to the
+Track/Album Master buttons behind. Press **Escape**. **Expect:** the dialog
+closes, nothing is exported, and focus is back on Export With Review.
+
 ## Final verification (on `5ded177`, all sixteen slices)
 
 **Ran (this PC, this worktree):**

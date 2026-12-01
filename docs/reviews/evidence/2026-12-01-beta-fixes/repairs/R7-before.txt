@@ -1,0 +1,150 @@
+R7 BEFORE the fix
+commit: 1cdd631 (RightRail.tsx ExportReviewDialog unchanged since before this branch) + the R7 tests (uncommitted)
+command: npx vitest run --config vite.config.ts src/components/RightRail.test.tsx -t repair R7 --reporter=verbose
+output:
+
+ RUN  v4.1.12 C:/Users/SM - Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815
+
+ ↓ src/components/RightRail.test.tsx > MasterOutPanel > does not show source analysis as live output while idle
+ ↓ src/components/RightRail.test.tsx > MasterOutPanel > shows live playback tick values only while playing
+ ↓ src/components/RightRail.test.tsx > MasterOutPanel > renders a peak-hold pip per channel while playing
+ ↓ src/components/RightRail.test.tsx > MasterOutPanel > hides the peak-hold pip while idle
+ ↓ src/components/RightRail.test.tsx > MasterOutPanel > flags a hold above the -1 dBFS ceiling
+ ↓ src/components/RightRail.test.tsx > MasterOutPanel > uses simpler readout labels in Standard mode
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > keeps the primary action as Export Master when current checks are clean
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > labels the primary action Export With Review when source checks warn
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > opens review instead of exporting when warnings are present
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > exports from the review panel when the user chooses Export Anyway
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > does not double-fire Export Anyway while an export is already in flight (§6)
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > exports immediately when current checks are clean
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > uses the Album export action directly in album mode
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > shows render progress with a cancel action while exporting
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > says Finishing… (not 100%) and keeps Cancel while the export is still writing (beta-fix S7)
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > offers only export actions in track mode
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > offers only export actions in album mode
+ × src/components/RightRail.test.tsx > Export With Review keeps keyboard focus inside (repair R7) > Tab and Shift+Tab cycle inside the dialog and never reach the page behind 26ms
+   → expected false to be true // Object.is equality
+ × src/components/RightRail.test.tsx > Export With Review keeps keyboard focus inside (repair R7) > Escape means Adjust Settings and focus returns to Export With Review 17ms
+   → expected <body><button></button>
+…(1)</body> to be <button type="button" …(1)></button> // Object.is equality
+ × src/components/RightRail.test.tsx > Export With Review keeps keyboard focus inside (repair R7) > Adjust Settings returns focus to Export With Review 14ms
+   → expected <body><button></button>
+…(1)</body> to be <button type="button" …(1)></button> // Object.is equality
+ ↓ src/components/RightRail.test.tsx > MasterOutPanel landing note > shows the landing note while the corrective gain is pending
+ ↓ src/components/RightRail.test.tsx > MasterOutPanel landing note > hides the note once the landing has settled (and by default)
+ ↓ src/components/RightRail.test.tsx > RightRail export-in-progress tooltip (Q27) > explains the disabled export button while an export is running
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/components/RightRail.test.tsx > Export With Review keeps keyboard focus inside (repair R7) > Tab and Shift+Tab cycle inside the dialog and never reach the page behind
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/components/RightRail.test.tsx:611:38
+    609|       // The dialog moves focus itself; the browser's own Tab (which w…
+    610|       // leave the dialog) is suppressed.
+    611|       expect(event.defaultPrevented).toBe(true);
+       |                                      ^
+    612|       expect(dialog.contains(document.activeElement)).toBe(true);
+    613|       expect(document.activeElement).not.toBe(behind);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  src/components/RightRail.test.tsx > Export With Review keeps keyboard focus inside (repair R7) > Escape means Adjust Settings and focus returns to Export With Review
+AssertionError: expected <body><button></button>
+…(1)</body> to be <button type="button" …(1)></button> // Object.is equality
+
+- Expected
++ Received
+
++ <body>
++   <button>
++     Album Master
++   </button>
++   <div>
++     <aside
++       class="right-rail"
++     >
++       <div
++         class="right-rail-standing"
++       >
++         <div
++           class="right-rail-export-group"
++         >
+            <button
+              class="primary right-rail-export"
+              type="button"
+            >
+              Export With Review
+            </button>
++         </div>
++       </div>
++     </aside>
++   </div>
++ </body>
+
+ ❯ src/components/RightRail.test.tsx:624:36
+    622|     expect(container.querySelector('[role="dialog"]')).toBeNull();
+    623|     expect(onExport).not.toHaveBeenCalled();
+    624|     expect(document.activeElement).toBe(opener);
+       |                                    ^
+    625|     await act(async () => root.unmount());
+    626|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  src/components/RightRail.test.tsx > Export With Review keeps keyboard focus inside (repair R7) > Adjust Settings returns focus to Export With Review
+AssertionError: expected <body><button></button>
+…(1)</body> to be <button type="button" …(1)></button> // Object.is equality
+
+- Expected
++ Received
+
++ <body>
++   <button>
++     Album Master
++   </button>
++   <div>
++     <aside
++       class="right-rail"
++     >
++       <div
++         class="right-rail-standing"
++       >
++         <div
++           class="right-rail-export-group"
++         >
+            <button
+              class="primary right-rail-export"
+              type="button"
+            >
+              Export With Review
+            </button>
++         </div>
++       </div>
++     </aside>
++   </div>
++ </body>
+
+ ❯ src/components/RightRail.test.tsx:638:36
+    636|     await settleFocus();
+    637|     expect(container.querySelector('[role="dialog"]')).toBeNull();
+    638|     expect(document.activeElement).toBe(opener);
+       |                                    ^
+    639|     await act(async () => root.unmount());
+    640|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 20 skipped (23)
+   Start at  11:57:42
+   Duration  2.04s (transform 85ms, setup 40ms, import 106ms, tests 58ms, environment 1.52s)
+
+exit 1

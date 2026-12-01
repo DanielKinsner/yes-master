@@ -712,3 +712,7 @@ still means Auto. Before 8/10, after 10/10. Captures re-taken.
 and still reported kept). This call's copy is never pruned (three remain in
 all); the copy is confirmed to exist before it is reported and the gate opens.
 Before 15/17, after 17/17.
+
+**R7 (2026-12-01).** Reproduced (Tab left the dialog; no focus return: 3 of 3
+new tests failed). The review dialog uses S6's shared focus hook. Before 0/3,
+after 3/3; headless scenario `export-review-dialog` added. Captures re-taken.

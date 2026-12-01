@@ -560,6 +560,86 @@ describe("RightRail source checks", () => {
   });
 });
 
+describe("Export With Review keeps keyboard focus inside (repair R7)", () => {
+  async function openReview() {
+    // A control behind the dialog, like the Track/Album Master tabs.
+    const behind = document.createElement("button");
+    behind.textContent = "Album Master";
+    document.body.appendChild(behind);
+    const onExport = vi.fn();
+    const { container, root } = await renderNode(
+      <RightRail
+        analysis={HOT_SOURCE_ANALYSIS}
+        lastChecks={undefined}
+        canExport
+        isExporting={false}
+        isRendering={false}
+        onExport={onExport}
+      />,
+    );
+    const opener = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Export With Review",
+    ) as HTMLButtonElement;
+    await act(async () => {
+      opener.focus();
+      opener.click();
+    });
+    const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
+    return { container, root, opener, dialog, behind, onExport };
+  }
+
+  async function press(key: string, shiftKey = false) {
+    const event = new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true });
+    await act(async () => {
+      (document.activeElement ?? document.body).dispatchEvent(event);
+    });
+    return event;
+  }
+
+  const settleFocus = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+  it("Tab and Shift+Tab cycle inside the dialog and never reach the page behind", async () => {
+    const { dialog, behind, root } = await openReview();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    for (const shift of [false, false, false, false, false, true, true, true]) {
+      const event = await press("Tab", shift);
+      // The dialog moves focus itself; the browser's own Tab (which would
+      // leave the dialog) is suppressed.
+      expect(event.defaultPrevented).toBe(true);
+      expect(dialog.contains(document.activeElement)).toBe(true);
+      expect(document.activeElement).not.toBe(behind);
+    }
+    await act(async () => root.unmount());
+  });
+
+  it("Escape means Adjust Settings and focus returns to Export With Review", async () => {
+    const { container, opener, onExport, root } = await openReview();
+    await press("Escape");
+    await settleFocus();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(onExport).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(opener);
+    await act(async () => root.unmount());
+  });
+
+  it("Adjust Settings returns focus to Export With Review", async () => {
+    const { container, opener, root } = await openReview();
+    const adjust = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Adjust Settings",
+    ) as HTMLButtonElement;
+    await act(async () => {
+      adjust.click();
+    });
+    await settleFocus();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    await act(async () => root.unmount());
+  });
+});
+
 describe("MasterOutPanel landing note", () => {
   function panel(landingPending: boolean) {
     return (

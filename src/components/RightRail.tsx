@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { renderProgressText } from "../lib/render-progress";
 import { useMeterBallistics } from "../hooks/useMeterBallistics";
+import { useModalDialogFocus } from "../hooks/useModalDialogFocus";
 import type { AnalysisResult, QualityCheck } from "../bindings";
 import type { RenderFeedback, RenderProgressState } from "../hooks/useTrackMaster";
 import { friendlyCheckLabel } from "../lib/source-insight";
@@ -248,18 +249,18 @@ function ExportReviewDialog({
   onExportAnyway: () => void;
 }) {
   const dialogRef = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    dialogRef.current?.focus();
-    const onKeyDown = (e: KeyboardEvent) => {
-      // Escape is "Adjust Settings", never "Export Anyway" — dismissing a
-      // warning gate must not become a route to the flagged export.
-      if (e.key === "Escape") onAdjust();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onAdjust]);
+  // Repair R7: the same modal focus handling as the app's other dialogs
+  // (S6): focus moves in, Tab and Shift+Tab stay inside, and focus goes back
+  // to the control that opened it. Escape is "Adjust Settings", never
+  // "Export Anyway" — dismissing a warning gate must not become a route to
+  // the flagged export.
+  const restoreFocus = useModalDialogFocus(dialogRef, () => adjust());
+  const adjust = () => {
+    onAdjust();
+    restoreFocus();
+  };
   return (
-    <div className="export-review-backdrop" role="presentation" onClick={onAdjust}>
+    <div className="export-review-backdrop" role="presentation" onClick={adjust}>
       <section
         ref={dialogRef}
         tabIndex={-1}
@@ -299,7 +300,7 @@ function ExportReviewDialog({
           ))}
         </ul>
         <div className="export-review-actions">
-          <button type="button" className="ghost-btn" onClick={onAdjust}>
+          <button type="button" className="ghost-btn" onClick={adjust}>
             Adjust Settings
           </button>
           <button type="button" className="primary" onClick={onExportAnyway}>
