@@ -115,6 +115,14 @@ export function NumberField({
     }
   }, [value, draft]);
   const commitDraft = (raw: string) => {
+    // Repair R6: a cleared field means Auto, but only once the edit is
+    // committed; until then the empty draft is local, so Escape can still
+    // restore the value from before the edit.
+    if (raw.trim() === "") {
+      if (value !== null) onChange(null);
+      setDraft(null);
+      return;
+    }
     const parsed = parseFloat(raw);
     if (!Number.isFinite(parsed)) {
       setDraft(null);
@@ -232,14 +240,7 @@ export function NumberField({
           value={draft !== null ? draft : value ?? ""}
           aria-label={`${label} value`}
           placeholder={autoLabel.toLowerCase()}
-          onChange={(e) => {
-            if (e.target.value === "") {
-              onChange(null);
-              setDraft(null);
-            } else {
-              setDraft(e.target.value);
-            }
-          }}
+          onChange={(e) => setDraft(e.target.value)}
           onBlur={(e) => {
             if (!blurSettledByKey.current) commitDraft(e.target.value);
           }}

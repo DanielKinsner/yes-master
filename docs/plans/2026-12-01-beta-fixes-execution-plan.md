@@ -703,3 +703,7 @@ tests and deviation log 1 to 41. **STOP: report to the planning session.**
 both exited 0). The comparator exits non-zero on any difference;
 `check_comparator.py` keeps the match and mismatch controls (before 1 of 3,
 after 3 of 3). Evidence README's Album wording corrected.
+
+**R6 (2026-12-01).** Reproduced (clear, type, Escape published Auto: 2 of 10
+field tests failed). An empty draft stays local until commit; committing it
+still means Auto. Before 8/10, after 10/10. Captures re-taken.

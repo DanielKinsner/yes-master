@@ -785,6 +785,29 @@ once per run (track exports, 72, are rendered twice with full measurements).
 (exit 1); after, 3 of 3 (exit 0). All four recorded runs (`0829c4c`, S7, S8,
 S9) still compare clean against the baseline with exit 0.
 
+### R6: Escape restores a number field even after it was cleared
+
+**Reproduced** (`repairs/R6-before.txt`): Width 1.35, clear the field, type
+0.4, Escape: the parent had already received Auto (`null`) at the moment the
+field was cleared, so Escape "restored" Auto and the readout showed
+"Auto · 1.11". 2 of the 10 field tests failed on the old field.
+
+**Changed** (`src/components/fields.tsx`). Clearing the field is now an
+ordinary local draft. Committing an empty field (Enter, Tab, clicking away)
+still means Auto, exactly once; Escape discards the draft and shows the value
+from before the edit.
+
+**Tests (ran):** the owner's sequence with a parent that stores the value (back
+to 1.35, nothing published); clearing alone publishes nothing; a cleared field
+commits Auto once on Enter and once when focus moves on; the six S5 tests stay
+green. Before 8 of 10, after 10 of 10. Landing captures re-taken (noise only;
+`fields.tsx` is a capture input).
+
+**Hand test:** Advanced, a number field with a typed box such as **Width**.
+Type 1.35 and press Enter. Click in the box, delete everything, type 0.4,
+press **Escape**. **Expect:** it shows 1.35 again. Then delete everything and
+press **Enter**. **Expect:** Auto.
+
 ## Final verification (on `5ded177`, all sixteen slices)
 
 **Ran (this PC, this worktree):**
