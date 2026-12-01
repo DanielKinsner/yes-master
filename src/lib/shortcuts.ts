@@ -6,7 +6,9 @@
 // handler skips text entry (inputs except range/number/checkbox/radio,
 // textareas, contenteditable) so typing is never hijacked, and the seek /
 // loop / A-B keys ALSO skip range/number inputs and selects, where arrows
-// and letters already mean something.
+// and letters already mean something. The one exception is Save (Ctrl+S,
+// owner request 2026-12-01): it works in text and number boxes too, since
+// it types nothing (handler in hooks/useTrackMaster.ts).
 
 export type ShortcutEntry = {
   keys: string[];
@@ -27,6 +29,8 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
   { keys: ["L"], label: "Toggle loop region", scope: "advanced" },
   { keys: ["Ctrl", "Z"], label: "Undo" },
   { keys: ["Ctrl", "Shift", "Z"], label: "Redo (or Ctrl+Y)" },
+  { keys: ["Ctrl", "S"], label: "Save project" },
+  { keys: ["Ctrl", "Shift", "S"], label: "Save project as" },
   { keys: ["?"], label: "Show this list" },
 ];
 

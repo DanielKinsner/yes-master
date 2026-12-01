@@ -1,0 +1,253 @@
+CtrlS BEFORE the fix
+commit: ad76e46 (new tests only, on main; the fix is not applied)
+command: npx vitest run src/hooks/useTrackMaster.integration.test.tsx src/App.chrome.test.tsx -t Ctrl\+S
+output:
+
+ RUN  v4.1.12 C:/Users/SM - Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815
+
+ ❯ src/App.chrome.test.tsx (11 tests | 1 failed | 10 skipped) 28ms
+     × lists Ctrl+S (Save project) and Ctrl+Shift+S (Save project as) 27ms
+ ❯ src/hooks/useTrackMaster.integration.test.tsx (177 tests | 9 failed | 168 skipped) 7625ms
+     × asks for a file the first time, then saves over it with no dialog, naming the file every time 24ms
+     × after Open Project, saves over the opened file with no dialog (Cmd+S too) 1519ms
+     × a restored session did not come from a file: Ctrl+S asks 1516ms
+     × Ctrl+Shift+S always asks and the chosen file becomes the current one; the Save button stays Save As 3ms
+     × works with focus in a number or text box, and does nothing behind a modal dialog 4ms
+     × opening B while A's save is in flight: B keeps B's file and nothing from A's save shows in B 1515ms
+     × a save of A that fails after B opened sets no error in B 1506ms
+     × two quick presses make one write, and open one dialog 32ms
+     × a failed save reports through the error path and keeps the current file 1507ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 10 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/App.chrome.test.tsx > top chrome > lists Ctrl+S (Save project) and Ctrl+Shift+S (Save project as)
+AssertionError: expected [ { keys: [ 'Space' ], …(1) }, …(8) ] to deep equally contain { keys: [ 'Ctrl', 'S' ], …(1) }
+
+- Expected:
+{
+  "keys": [
+    "Ctrl",
+    "S",
+  ],
+  "label": "Save project",
+}
+
++ Received:
+[
+  {
+    "keys": [
+      "Space",
+    ],
+    "label": "Play / pause",
+  },
+  {
+    "keys": [
+      "←",
+      "→",
+    ],
+    "label": "Seek 5 s",
+  },
+  {
+    "keys": [
+      "Shift",
+      "←/→",
+    ],
+    "label": "Seek 30 s",
+  },
+  {
+    "keys": [
+      "Home",
+    ],
+    "label": "Jump to start",
+  },
+  {
+    "keys": [
+      "A",
+    ],
+    "label": "Flip Original / Mastered",
+  },
+  {
+    "keys": [
+      "L",
+    ],
+    "label": "Toggle loop regionAdvanced",
+  },
+  {
+    "keys": [
+      "Ctrl",
+      "Z",
+    ],
+    "label": "Undo",
+  },
+  {
+    "keys": [
+      "Ctrl",
+      "Shift",
+      "Z",
+    ],
+    "label": "Redo (or Ctrl+Y)",
+  },
+  {
+    "keys": [
+      "?",
+    ],
+    "label": "Show this list",
+  },
+]
+
+ ❯ src/App.chrome.test.tsx:296:18
+    294|       label: row.querySelector(".shortcut-label")?.textContent,
+    295|     }));
+    296|     expect(rows).toContainEqual({ keys: ["Ctrl", "S"], label: "Save pr…
+       |                  ^
+    297|     expect(rows).toContainEqual({ keys: ["Ctrl", "Shift", "S"], label:…
+    298|     expect(container.querySelector(".shortcut-note")?.textContent).toB…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/10]⎯
+
+ FAIL  src/hooks/useTrackMaster.integration.test.tsx > Ctrl+S saves the project (owner request 2026-12-01) > asks for a file the first time, then saves over it with no dialog, naming the file every time
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7051:38
+    7049|     try {
+    7050|       const first = await pressSave();
+    7051|       expect(first.defaultPrevented).toBe(true);
+       |                                      ^
+    7052|       await waitFor(() => {
+    7053|         expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/10]⎯
+
+ FAIL  src/hooks/useTrackMaster.integration.test.tsx > Ctrl+S saves the project (owner request 2026-12-01) > after Open Project, saves over the opened file with no dialog (Cmd+S too)
+AssertionError: expected "vi.fn()" to be called 1 times, but got 0 times
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7097:39
+    7095|       await pressSave();
+    7096|       await waitFor(() => {
+    7097|         expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+       |                                       ^
+    7098|       });
+    7099|       expect(mocks.save).not.toHaveBeenCalled();
+ ❯ waitFor src/hooks/useTrackMaster.integration.test.tsx:338:7
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7096:7
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/10]⎯
+
+ FAIL  src/hooks/useTrackMaster.integration.test.tsx > Ctrl+S saves the project (owner request 2026-12-01) > a restored session did not come from a file: Ctrl+S asks
+AssertionError: expected "vi.fn()" to be called 1 times, but got 0 times
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7135:39
+    7133|       await pressSave();
+    7134|       await waitFor(() => {
+    7135|         expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+       |                                       ^
+    7136|       });
+    7137|       expect(mocks.save).toHaveBeenCalledTimes(1);
+ ❯ waitFor src/hooks/useTrackMaster.integration.test.tsx:338:7
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7134:7
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/10]⎯
+
+ FAIL  src/hooks/useTrackMaster.integration.test.tsx > Ctrl+S saves the project (owner request 2026-12-01) > Ctrl+Shift+S always asks and the chosen file becomes the current one; the Save button stays Save As
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7156:40
+    7154|       mocks.save.mockResolvedValueOnce("C:/projects/b.ams.json");
+    7155|       const shifted = await pressSave(window, { shift: true });
+    7156|       expect(shifted.defaultPrevented).toBe(true);
+       |                                        ^
+    7157|       await waitFor(() => {
+    7158|         expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/10]⎯
+
+ FAIL  src/hooks/useTrackMaster.integration.test.tsx > Ctrl+S saves the project (owner request 2026-12-01) > works with focus in a number or text box, and does nothing behind a modal dialog
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7222:43
+    7220|       numberBox.focus();
+    7221|       const fromNumber = await pressSave(numberBox);
+    7222|       expect(fromNumber.defaultPrevented).toBe(true);
+       |                                           ^
+    7223|       await waitFor(() => {
+    7224|         expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/10]⎯
+
+ FAIL  src/hooks/useTrackMaster.integration.test.tsx > Ctrl+S saves the project (owner request 2026-12-01) > opening B while A's save is in flight: B keeps B's file and nothing from A's save shows in B
+AssertionError: expected "vi.fn()" to be called 1 times, but got 0 times
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7261:39
+    7259|       await pressSave();
+    7260|       await waitFor(() => {
+    7261|         expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+       |                                       ^
+    7262|       });
+    7263|       expect(mocks.api.saveProject).toHaveBeenLastCalledWith(
+ ❯ waitFor src/hooks/useTrackMaster.integration.test.tsx:338:7
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7260:7
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/10]⎯
+
+ FAIL  src/hooks/useTrackMaster.integration.test.tsx > Ctrl+S saves the project (owner request 2026-12-01) > a save of A that fails after B opened sets no error in B
+AssertionError: expected "vi.fn()" to be called 1 times, but got 0 times
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7313:39
+    7311|       await pressSave();
+    7312|       await waitFor(() => {
+    7313|         expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+       |                                       ^
+    7314|       });
+    7315|       await openFile(h, "C:/projects/b.ams.json", b);
+ ❯ waitFor src/hooks/useTrackMaster.integration.test.tsx:338:7
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7312:7
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/10]⎯
+
+ FAIL  src/hooks/useTrackMaster.integration.test.tsx > Ctrl+S saves the project (owner request 2026-12-01) > two quick presses make one write, and open one dialog
+AssertionError: expected "vi.fn()" to be called 1 times, but got 0 times
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7341:37
+    7339|       });
+    7340|       await settle();
+    7341|       expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+       |                                     ^
+    7342|       await act(async () => {
+    7343|         write.resolve(null);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/10]⎯
+
+ FAIL  src/hooks/useTrackMaster.integration.test.tsx > Ctrl+S saves the project (owner request 2026-12-01) > a failed save reports through the error path and keeps the current file
+AssertionError: the given combination of arguments (null and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7381:35
+    7379|       await pressSave(window, { shift: true });
+    7380|       await waitFor(() => {
+    7381|         expect(h.current().error).toContain("disk full");
+       |                                   ^
+    7382|       });
+    7383|       expect(h.current().projectFeedback).toBeNull();
+ ❯ waitFor src/hooks/useTrackMaster.integration.test.tsx:338:7
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7380:7
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/10]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  10 failed | 178 skipped (188)
+   Start at  15:41:08
+   Duration  8.87s (transform 1.02s, setup 54ms, import 1.22s, tests 7.65s, environment 1.25s)
+
+exit 1

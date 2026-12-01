@@ -22,6 +22,7 @@ import type {
   TrackId,
   WaveformPeaks,
 } from "../bindings";
+import { NumberField } from "../components/fields";
 import { lastExportDirectory } from "../lib/export-location";
 import { NO_RECENT_SESSION, restoredSession } from "../lib/recent-session";
 import { SUPPORTED_FORMATS_COPY } from "../lib/supported-formats";
@@ -6978,6 +6979,511 @@ describe("every wait is followed by a guarded write (repair R9 sweep)", () => {
       expect(h.current().error).toBeNull();
     } finally {
       await clean(h);
+    }
+  });
+});
+
+// Ctrl+S (owner request, 2026-12-01: "ctrl s should definitely save and i
+// dont think it does"). The app remembers the project file a project was
+// opened from or last saved to, for this run only. Ctrl/Cmd+S saves over it
+// with no dialog, or asks like the Save button when there is none;
+// Ctrl/Cmd+Shift+S always asks. A save belongs to the project open at the key
+// press.
+describe("Ctrl+S saves the project (owner request 2026-12-01)", () => {
+  const a = makeTrack("song-a", "C:/audio/a.wav");
+  const b = makeTrack("song-b", "C:/audio/b.wav");
+
+  function press(
+    target: EventTarget = window,
+    init: { shift?: boolean; meta?: boolean } = {},
+  ): KeyboardEvent {
+    const event = new KeyboardEvent("keydown", {
+      key: init.shift ? "S" : "s",
+      ctrlKey: !init.meta,
+      metaKey: init.meta ?? false,
+      shiftKey: init.shift ?? false,
+      bubbles: true,
+      cancelable: true,
+    });
+    target.dispatchEvent(event);
+    return event;
+  }
+
+  async function pressSave(
+    target: EventTarget = window,
+    init: { shift?: boolean; meta?: boolean } = {},
+  ): Promise<KeyboardEvent> {
+    let event!: KeyboardEvent;
+    await act(async () => {
+      event = press(target, init);
+    });
+    return event;
+  }
+
+  async function settle() {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+  }
+
+  async function openFile(
+    h: Awaited<ReturnType<typeof renderHookHarness>>,
+    path: string,
+    track: ImportedTrack,
+  ) {
+    mocks.open.mockResolvedValueOnce(path);
+    mocks.api.loadProject.mockResolvedValueOnce(makeProjectState(track));
+    await act(async () => {
+      await h.current().openProjectFromDisk();
+    });
+  }
+
+  async function clean(h: Awaited<ReturnType<typeof renderHookHarness>>) {
+    await act(async () => {
+      h.root.unmount();
+    });
+  }
+
+  it("asks for a file the first time, then saves over it with no dialog, naming the file every time", async () => {
+    mocks.save.mockResolvedValue("C:/projects/first.ams.json");
+    const h = await renderHookHarness();
+    try {
+      const first = await pressSave();
+      expect(first.defaultPrevented).toBe(true);
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+      });
+      expect(mocks.save).toHaveBeenCalledTimes(1);
+      expect(mocks.api.saveProject).toHaveBeenLastCalledWith(
+        "C:/projects/first.ams.json",
+        expect.objectContaining({ schema_version: 1 }),
+      );
+      await waitFor(() => {
+        expect(h.current().projectFeedback).toEqual({
+          tone: "ok",
+          message: "Project saved to first.ams.json.",
+        });
+      });
+
+      await act(async () => {
+        h.current().clearProjectFeedback();
+      });
+      await pressSave();
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(2);
+      });
+      expect(mocks.save).toHaveBeenCalledTimes(1);
+      expect(mocks.api.saveProject).toHaveBeenLastCalledWith(
+        "C:/projects/first.ams.json",
+        expect.objectContaining({ schema_version: 1 }),
+      );
+      await waitFor(() => {
+        expect(h.current().projectFeedback).toEqual({
+          tone: "ok",
+          message: "Project saved to first.ams.json.",
+        });
+      });
+      expect(h.current().error).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("after Open Project, saves over the opened file with no dialog (Cmd+S too)", async () => {
+    const h = await renderHookHarness();
+    try {
+      await openFile(h, "C:/projects/opened.ams.json", a);
+      await pressSave();
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+      });
+      expect(mocks.save).not.toHaveBeenCalled();
+      expect(mocks.api.saveProject).toHaveBeenLastCalledWith(
+        "C:/projects/opened.ams.json",
+        expect.objectContaining({
+          tracks: [expect.objectContaining({ id: a.id })],
+        }),
+      );
+      await waitFor(() => {
+        expect(h.current().projectFeedback).toEqual({
+          tone: "ok",
+          message: "Project saved to opened.ams.json.",
+        });
+      });
+
+      await pressSave(window, { meta: true });
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(2);
+      });
+      expect(mocks.save).not.toHaveBeenCalled();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a restored session did not come from a file: Ctrl+S asks", async () => {
+    mocks.api.loadRecentSession.mockResolvedValue(
+      restoredSession(makeProjectState(a)),
+    );
+    mocks.save.mockResolvedValue("C:/projects/named.ams.json");
+    const h = await renderHookHarness();
+    try {
+      await waitFor(() => {
+        expect(h.current().tracks.map((t) => t.id)).toEqual([a.id]);
+      });
+      await pressSave();
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+      });
+      expect(mocks.save).toHaveBeenCalledTimes(1);
+      expect(mocks.api.saveProject).toHaveBeenLastCalledWith(
+        "C:/projects/named.ams.json",
+        expect.objectContaining({
+          tracks: [expect.objectContaining({ id: a.id })],
+        }),
+      );
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("Ctrl+Shift+S always asks and the chosen file becomes the current one; the Save button stays Save As", async () => {
+    const h = await renderHookHarness();
+    try {
+      await openFile(h, "C:/projects/a.ams.json", a);
+
+      mocks.save.mockResolvedValueOnce("C:/projects/b.ams.json");
+      const shifted = await pressSave(window, { shift: true });
+      expect(shifted.defaultPrevented).toBe(true);
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+      });
+      expect(mocks.save).toHaveBeenCalledTimes(1);
+      expect(mocks.api.saveProject).toHaveBeenLastCalledWith(
+        "C:/projects/b.ams.json",
+        expect.anything(),
+      );
+
+      await pressSave();
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(2);
+      });
+      expect(mocks.save).toHaveBeenCalledTimes(1);
+      expect(mocks.api.saveProject).toHaveBeenLastCalledWith(
+        "C:/projects/b.ams.json",
+        expect.anything(),
+      );
+
+      mocks.save.mockResolvedValueOnce("C:/projects/c.ams.json");
+      await pressSave(window, { shift: true });
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(3);
+      });
+      expect(mocks.save).toHaveBeenCalledTimes(2);
+      expect(mocks.api.saveProject).toHaveBeenLastCalledWith(
+        "C:/projects/c.ams.json",
+        expect.anything(),
+      );
+
+      // The floppy button is Save As: it asks even with a current file, and
+      // the file it saves to becomes the current one.
+      mocks.save.mockResolvedValueOnce("C:/projects/d.ams.json");
+      await act(async () => {
+        await h.current().saveProjectAs();
+      });
+      expect(mocks.save).toHaveBeenCalledTimes(3);
+      expect(mocks.api.saveProject).toHaveBeenLastCalledWith(
+        "C:/projects/d.ams.json",
+        expect.anything(),
+      );
+      await pressSave();
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(5);
+      });
+      expect(mocks.save).toHaveBeenCalledTimes(3);
+      expect(mocks.api.saveProject).toHaveBeenLastCalledWith(
+        "C:/projects/d.ams.json",
+        expect.anything(),
+      );
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("works with focus in a number or text box, and does nothing behind a modal dialog", async () => {
+    const h = await renderHookHarness();
+    try {
+      await openFile(h, "C:/projects/a.ams.json", a);
+
+      const numberBox = document.createElement("input");
+      numberBox.type = "number";
+      document.body.appendChild(numberBox);
+      numberBox.focus();
+      const fromNumber = await pressSave(numberBox);
+      expect(fromNumber.defaultPrevented).toBe(true);
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+      });
+
+      const textBox = document.createElement("input");
+      textBox.type = "text";
+      document.body.appendChild(textBox);
+      textBox.focus();
+      await pressSave(textBox);
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(2);
+      });
+      expect(mocks.save).not.toHaveBeenCalled();
+
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      dialog.setAttribute("aria-modal", "true");
+      document.body.appendChild(dialog);
+      const behindModal = await pressSave();
+      const shiftedBehindModal = await pressSave(window, { shift: true });
+      await settle();
+      expect(behindModal.defaultPrevented).toBe(true);
+      expect(shiftedBehindModal.defaultPrevented).toBe(true);
+      expect(mocks.api.saveProject).toHaveBeenCalledTimes(2);
+      expect(mocks.save).not.toHaveBeenCalled();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("opening B while A's save is in flight: B keeps B's file and nothing from A's save shows in B", async () => {
+    const h = await renderHookHarness();
+    try {
+      await openFile(h, "C:/projects/a.ams.json", a);
+      const write = deferred<null>();
+      mocks.api.saveProject.mockReturnValueOnce(write.promise);
+      await pressSave();
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+      });
+      expect(mocks.api.saveProject).toHaveBeenLastCalledWith(
+        "C:/projects/a.ams.json",
+        expect.objectContaining({
+          tracks: [expect.objectContaining({ id: a.id })],
+        }),
+      );
+
+      await openFile(h, "C:/projects/b.ams.json", b);
+      expect(h.current().projectFeedback).toEqual({
+        tone: "ok",
+        message: "Project opened from b.ams.json.",
+      });
+      await act(async () => {
+        write.resolve(null);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(h.current().projectFeedback).toEqual({
+        tone: "ok",
+        message: "Project opened from b.ams.json.",
+      });
+      expect(h.current().error).toBeNull();
+
+      await pressSave();
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(2);
+      });
+      expect(mocks.save).not.toHaveBeenCalled();
+      expect(mocks.api.saveProject).toHaveBeenLastCalledWith(
+        "C:/projects/b.ams.json",
+        expect.objectContaining({
+          tracks: [expect.objectContaining({ id: b.id })],
+        }),
+      );
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a save of A that fails after B opened sets no error in B", async () => {
+    const h = await renderHookHarness();
+    try {
+      await openFile(h, "C:/projects/a.ams.json", a);
+      let fail!: () => void;
+      const failing = new Promise<never>((_, reject) => {
+        fail = () => reject(new Error("disk full (A)"));
+      });
+      failing.catch(() => {});
+      mocks.api.saveProject.mockReturnValueOnce(failing);
+      await pressSave();
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+      });
+      await openFile(h, "C:/projects/b.ams.json", b);
+      await act(async () => {
+        fail();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(h.current().error).toBeNull();
+      expect(h.current().projectFeedback).toEqual({
+        tone: "ok",
+        message: "Project opened from b.ams.json.",
+      });
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("two quick presses make one write, and open one dialog", async () => {
+    const h = await renderHookHarness();
+    try {
+      await openFile(h, "C:/projects/a.ams.json", a);
+      const write = deferred<null>();
+      mocks.api.saveProject.mockReturnValueOnce(write.promise);
+      await act(async () => {
+        press();
+        press();
+      });
+      await settle();
+      expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        write.resolve(null);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      await settle();
+      expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+
+      // The same with the dialog open: a second Ctrl+Shift+S asks nothing.
+      const chosen = deferred<string | null>();
+      mocks.save.mockReturnValueOnce(chosen.promise);
+      await act(async () => {
+        press(window, { shift: true });
+        press(window, { shift: true });
+      });
+      await settle();
+      expect(mocks.save).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        chosen.resolve("C:/projects/b.ams.json");
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(2);
+      });
+      await settle();
+      expect(mocks.api.saveProject).toHaveBeenCalledTimes(2);
+      expect(mocks.save).toHaveBeenCalledTimes(1);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a failed save reports through the error path and keeps the current file", async () => {
+    const h = await renderHookHarness();
+    try {
+      await openFile(h, "C:/projects/a.ams.json", a);
+      mocks.save.mockResolvedValueOnce("C:/projects/b.ams.json");
+      mocks.api.saveProject.mockRejectedValueOnce(new Error("disk full"));
+      await pressSave(window, { shift: true });
+      await waitFor(() => {
+        expect(h.current().error).toContain("disk full");
+      });
+      expect(h.current().projectFeedback).toBeNull();
+
+      await pressSave();
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(2);
+      });
+      expect(mocks.save).toHaveBeenCalledTimes(1);
+      expect(mocks.api.saveProject).toHaveBeenLastCalledWith(
+        "C:/projects/a.ams.json",
+        expect.anything(),
+      );
+    } finally {
+      await clean(h);
+    }
+  });
+});
+
+// Ctrl+S with a number still being typed: a number box keeps what is typed as
+// a draft until Enter or leaving the box. Ctrl+S commits the focused box
+// first, so the value on screen is the value saved.
+describe("Ctrl+S commits the number being typed before saving", () => {
+  const a = makeTrack("song-a", "C:/audio/a.wav");
+
+  function FieldHarness({
+    onRender,
+  }: {
+    onRender: (value: ReturnType<typeof useTrackMaster>) => void;
+  }) {
+    const tm = useTrackMaster();
+    onRender(tm);
+    return (
+      <NumberField
+        label="Output gain"
+        value={tm.selectedSettings.output_gain_db}
+        min={-12}
+        max={12}
+        step={0.1}
+        format={(v) => v.toFixed(1)}
+        onChange={(v) => {
+          if (v !== null) tm.setOutputGain(v);
+        }}
+      />
+    );
+  }
+
+  it("saves the typed value, not the one before it", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    let current: ReturnType<typeof useTrackMaster> | null = null;
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<FieldHarness onRender={(value) => { current = value; }} />);
+    });
+    const h = {
+      current: () => {
+        if (current === null) throw new Error("hook has not rendered");
+        return current;
+      },
+      root,
+      container,
+    };
+    try {
+      mocks.open.mockResolvedValueOnce("C:/projects/a.ams.json");
+      mocks.api.loadProject.mockResolvedValueOnce(makeProjectState(a));
+      await act(async () => {
+        await h.current().openProjectFromDisk();
+      });
+      expect(h.current().selectedTrackId).toBe(a.id);
+      expect(h.current().selectedSettings.output_gain_db).toBe(0);
+
+      const input = container.querySelector<HTMLInputElement>('input[type="number"]')!;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      await act(async () => {
+        input.focus();
+      });
+      await act(async () => {
+        setter.call(input, "-3.5");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      // Still a draft: nothing committed yet.
+      expect(h.current().selectedSettings.output_gain_db).toBe(0);
+
+      await act(async () => {
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "s",
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+      });
+      const saved = mocks.api.saveProject.mock.calls[0][1] as ProjectState;
+      expect(saved.track_settings[a.id].output_gain_db).toBe(-3.5);
+      expect(h.current().selectedSettings.output_gain_db).toBe(-3.5);
+      expect(mocks.save).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
     }
   });
 });

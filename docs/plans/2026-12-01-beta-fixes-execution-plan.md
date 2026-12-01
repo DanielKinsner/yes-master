@@ -587,6 +587,32 @@ session after the round-3 spec).**
   without signing keys or secrets, and the exact documented command. Do not
   build it; if it would need keys or secrets, say so and stop there.
 
+### Ctrl+S addendum (2026-12-01, owner request; owner-delegated behaviour)
+
+After the merge into `main` (`6b482fd`, then `ad76e46`) the owner asked: "ctrl
+s should definitely save and i dont think it does". The planning session's
+recommended behaviour was shown to him before he said to go ahead, so it is
+recorded as an owner-delegated decision.
+
+- The app remembers the current project file: set by a successful Save As and
+  by Open Project; a project not from a file (the startup restore, a fresh
+  import) has none. In memory for the run only; no project-schema or
+  wire-shape change (a known limit).
+- Ctrl+S (Cmd+S): with a current file, save over it with no dialog and show
+  the success message naming the file every time; with none, exactly the
+  floppy button (Save As), and the chosen file becomes current.
+- Ctrl+Shift+S (Cmd+Shift+S): always Save As; the floppy button stays Save As.
+- Works with focus in a text or number box; ignored behind a modal dialog
+  (the Undo/Redo rule); always prevents the webview's own Ctrl+S; does
+  nothing when the floppy button would be disabled.
+- A save belongs to the project open at the key press (R9 pin, counts and
+  sweep table updated); no overlapping writes; a failed save reports through
+  the error path and keeps the current file.
+- Both keys on the `?` list; new sentences on the owner wording list.
+- Tests failing before and passing after, kept in the evidence folder. Verify
+  on the final commit: `npm test`, `npm run build`, `npm run verify:headless`,
+  the landing gate; Rust only if touched. Push; no installer, no merge.
+
 ## 5. Do not touch
 
 - Presets, voicing, any DSP constant, the Adaptive Compressor's
@@ -663,6 +689,12 @@ the deviation log.
   at 1440x900) failed once in three runs on a loaded machine; the probe reads
   the row order with no wait after the key press. This branch does not touch
   the reorder code.
+
+### Parking lot additions (Ctrl+S; below the blocking bar, does not block)
+
+- On a Mac the `?` list shows "Ctrl" for the save keys, as it already does
+  for Undo/Redo, though the key there is Cmd; trigger: press `?` on macOS;
+  cosmetic, and fixing it means platform detection for every row.
 
 ## 8. Progress ledger
 
@@ -927,3 +959,15 @@ NSIS `YES Master_0.9.2_x64-setup.exe` 14,565,206 bytes, SHA-256
 `eecae2896cb1fef5b4dc4209e7659624f2d11b302551982ff51388e13bc7aafc`; build
 stamp `de8e325 · 2026-12-01 13:49`. Replaces the `c24746c` build. Next: the
 owner's hand test and his 0.9.3 decision.
+
+**Ctrl+S (2026-12-01, owner request after the merge).** Branch fast-forwarded
+to `main` `ad76e46` and pushed first. Commits `2270786` (the hook: current
+project file, Ctrl+S / Ctrl+Shift+S, one save at a time, project identity;
+Save As joins the guards), `cda6ed0` (the `?` list and its note; captures
+re-taken, noise only) and `2052309` (a number still being typed is committed
+before saving). Tests: 0 of 10 before, 10 of 10 after; the typed-number test
+0 of 1 before, 1 of 1 after; R9 pin updated (Save As off the exemptions,
+counts unchanged at 55 and 12). On `2052309`: `npm test` 97 files, 1,074 tests passed (1,063 before plus the 11 new ones); build
+passed; landing gate passed; `verify:headless` passed (landing suite, then the app suite's 44 scenario/viewport checks), run once. No Rust changed.
+One parking line (the Mac `?` list says Ctrl). **STOP: report to the planning
+session for the grade; no installer, no merge.**

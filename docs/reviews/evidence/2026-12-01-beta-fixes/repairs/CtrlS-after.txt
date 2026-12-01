@@ -1,0 +1,14 @@
+CtrlS AFTER the fix
+commit: cda6ed0 (the hook change 2270786 plus this shortcut-list commit)
+command: npx vitest run src/hooks/useTrackMaster.integration.test.tsx src/App.chrome.test.tsx -t Ctrl\+S
+output:
+
+ RUN  v4.1.12 C:/Users/SM - Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815
+
+
+ Test Files  2 passed (2)
+      Tests  10 passed | 178 skipped (188)
+   Start at  15:46:23
+   Duration  1.60s (transform 1.01s, setup 53ms, import 1.21s, tests 273ms, environment 1.17s)
+
+exit 0
