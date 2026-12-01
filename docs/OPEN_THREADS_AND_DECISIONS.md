@@ -32,6 +32,35 @@
 > ending) needs its own evaluation plan, because fixing it shifts the
 > measurements Smart Match and Adapt were tuned on.
 >
+> **A second audit the same day** tested this stack at `11ceeb9` and the
+> release line at `b24c7bc` (file in the git-ignored
+> `test-output/audit-feature-branches-20261201/` on the office PC). The
+> planning session re-ran its reproductions and they held. For this stack:
+>
+> - **What this branch is.** It has the new features and F13, and none of
+>   the release-line fixes. There is no combined build until the merge.
+> - **To do at the merge.** A Smart Match reference pick started in one
+>   project can land in another project that shares the song ID (two saved
+>   copies of one project). The pick checks only a per-song request number
+>   and that the ID exists, so it must also check the project identity the
+>   release line adds. `engine.rs` conflicts where the gain staging render
+>   meets the new cancel path, and both must survive. Ten files conflict in
+>   a simulated merge. Afterwards, re-run the Standard audition, export
+>   report and cancel tests on the merged result.
+> - **Parked, needs its own plan after the merge.** A mix bounced over the
+>   same file while its project is open keeps its old analysis, because
+>   analysis is stored per song ID with no check that the file changed.
+>   Mastered audition then stages gain from the old mix's stored level
+>   while export measures the new file, so the two disagree until the song
+>   is re-analysed. The stale analysis itself is also in 0.9.2. Traced in
+>   code by the planning session; the audit's numbers were not re-run.
+> - **On the release line.** The owner approved seven repair slices (R1 to
+>   R7) for `claude/beta-fixes-90f815`: a short first section of a chained
+>   Ogg is lost, autosave can prune the copy it just kept, a slow Open can
+>   replace a newer project, Cancel is lost across modes, the export
+>   comparator exits 0 on a difference, and two keyboard cases. Their spec
+>   is being added to that branch's plan.
+>
 > A correction to earlier entries: `ebee875` is `origin/main`, not the
 > release tag. The tag `yes-master-v0.9.2-manual-10` is `6b3c7bb`, twelve
 > commits earlier, and the engine source differs by five lines (a lint
