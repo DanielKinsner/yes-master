@@ -321,6 +321,100 @@ pub(super) fn pass_history_song(song: &Song) -> Result<Vec<serde_json::Value>, S
     Ok(rows)
 }
 
+/// V2 (2026-11-30 verification): for each Standard Style and loudness with
+/// Clean, the landing audition's fast estimate predicts for its own chain
+/// against that chain's real preview landing (the file landing, as
+/// `engine::preview_landing` measures it), and the level it then plays
+/// against the settled level. The exact gains come from a prior
+/// `estimate-check.json` (`cached`), which these fixes leave unchanged for
+/// Clean; where the exact drive differs by 0.3 dB or more, audition plays
+/// the exact gains and their landing is measured too.
+pub(super) fn landing_check_song(
+    song: &Song,
+    cached: &[serde_json::Value],
+) -> Result<Vec<serde_json::Value>, String> {
+    let src = load(song, None)?;
+    let ch = src.channels as u16;
+    let level = yes_master_lib::analysis::measure_source_level(&src.samples, src.rate, ch)
+        .map_err(|e| format!("{}: {e}", song.label))?;
+    let db = |g: f32| 20.0 * g.log10();
+    let mut rows = Vec::new();
+    for (style, preset) in standard_styles() {
+        for target in STANDARD_TARGETS {
+            let mut s =
+                standard_export_settings(preset.clone(), target, src.profile, Some(src.lufs));
+            s.advanced.auto_gain_staging = Some(AutoGainStagingSettings {
+                enabled: true,
+                priority: LoudnessPriority::Clean,
+            });
+            let Some(exact) = cached.iter().find(|r| {
+                r["song"] == song.label.as_str()
+                    && r["style"] == style
+                    && r["target"].as_f64() == Some(f64::from(target))
+                    && r["priority"] == "Clean"
+            }) else {
+                continue;
+            };
+            let exact = &exact["exact"];
+            let t0 = Instant::now();
+            let Some(est) = yes_master_lib::gain_staging::estimate_preview(
+                &src.samples,
+                src.rate,
+                ch,
+                &s,
+                Some(&level),
+                None,
+            )
+            .map_err(|e| format!("{}: estimate: {e}", song.label))?
+            else {
+                continue;
+            };
+            let estimate_s = t0.elapsed().as_secs_f64();
+            let mut playing = s.clone();
+            playing.advanced.gain_staging_resolved = Some(est.resolution.gains);
+            let t0 = Instant::now();
+            let real =
+                yes_master_lib::engine::preview_landing(&src.samples, src.rate, ch, &playing)
+                    .map_err(|e| format!("{}: landing: {e}", song.label))?;
+            let landing_s = t0.elapsed().as_secs_f64();
+            let exact_drive = exact["drive_db"].as_f64().unwrap_or(f64::NAN) as f32;
+            let exact_level_in = exact["level_in_db"].as_f64().unwrap_or(f64::NAN) as f32;
+            let keeps = (est.resolution.gains.limiter_drive_db - exact_drive).abs() < 0.3
+                && est.resolution.gains.level_in_db == exact_level_in;
+            let settled_level = if keeps {
+                real.mastered_lufs
+            } else {
+                let mut settled = s.clone();
+                settled.advanced.gain_staging_resolved =
+                    Some(yes_master_lib::types::ResolvedGainStaging {
+                        level_in_db: exact_level_in,
+                        limiter_drive_db: exact_drive,
+                        limiter_load_db: exact["load_db"].as_f64().unwrap_or(0.0) as f32,
+                        stopped_at_clean_limit: exact["stopped_at_clean_limit"] == true,
+                        stopped_by_peak_check: false,
+                    });
+                yes_master_lib::engine::preview_landing(&src.samples, src.rate, ch, &settled)
+                    .map_err(|e| format!("{}: settled landing: {e}", song.label))?
+                    .mastered_lufs
+            };
+            let predicted_db = db(est.landing_gain_lin);
+            let real_db = db(real.gain_lin);
+            rows.push(serde_json::json!({
+                "song": song.label, "group": song.group, "style": style, "target": target,
+                "estimate_drive_db": est.resolution.gains.limiter_drive_db,
+                "exact_drive_db": exact_drive, "audition_keeps_estimate": keeps,
+                "predicted_landing_db": predicted_db, "real_landing_db": real_db,
+                "predicted_minus_real_db": predicted_db - real_db,
+                "predicted_level_lufs": real.mastered_lufs + (predicted_db - real_db),
+                "real_level_lufs": real.mastered_lufs,
+                "settled_level_lufs": settled_level,
+                "estimate_seconds": estimate_s, "landing_seconds": landing_s,
+            }));
+        }
+    }
+    Ok(rows)
+}
+
 pub(super) fn estimate_check_song(
     song: &Song,
     variants: &[EstimateVariant],
@@ -399,7 +493,7 @@ pub(super) fn estimate_check_song(
                                 Some(&level),
                                 None,
                             )
-                            .map(|e| e.map(|e| (e, false))),
+                            .map(|e| e.map(|e| (e.resolution, false))),
                         ),
                         #[cfg(feature = "gain-staging-research")]
                         EstimateVariant::Research(peak, margin) => (

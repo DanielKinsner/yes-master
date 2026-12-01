@@ -1093,15 +1093,22 @@ struct EstimateStop {
 }
 
 impl EstimatePasses<'_> {
-    /// The export's landing rule for one pass's loudness and peak reading.
+    /// The export's landing rule (`ceiling_bounded_landing_delta_db`) for one
+    /// pass's loudness and peak reading, in dB: toward the target, bounded
+    /// by the peak's headroom under the ceiling, and no boost on an unknown
+    /// peak.
+    fn landing_db(&self, raw_lufs: f32, peak_dbtp: f32) -> f32 {
+        crate::engine::ceiling_bounded_landing_delta_db(
+            raw_lufs.is_finite().then_some(raw_lufs),
+            peak_dbtp.is_finite().then_some(peak_dbtp + self.margin_db),
+            Some(self.target),
+            self.ceiling_dbtp,
+        )
+    }
+
+    /// One pass's delivered loudness under the export's landing rule.
     fn landed(&self, raw_lufs: f32, peak_dbtp: f32) -> f32 {
-        raw_lufs
-            + crate::engine::ceiling_bounded_landing_delta_db(
-                raw_lufs.is_finite().then_some(raw_lufs),
-                peak_dbtp.is_finite().then_some(peak_dbtp + self.margin_db),
-                Some(self.target),
-                self.ceiling_dbtp,
-            )
+        raw_lufs + self.landing_db(raw_lufs, peak_dbtp)
     }
 
     /// The drive search with `peak` as every pass's reading, with the
@@ -1233,6 +1240,27 @@ pub fn has_estimate(settings: &MasteringSettings) -> bool {
     )
 }
 
+/// Audition's fast estimate (Slice 8): the gains, and the preview landing it
+/// predicts for them (V2).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Estimate {
+    pub resolution: Resolution,
+    /// The landing gain the estimate predicts for its own delivered pass: the
+    /// export's landing rule on that pass's loudness and lowpass peak
+    /// reading, for these settings, and never a boost. Audition plays it,
+    /// with `Preview LUFS` on, until the real landing of the estimate's chain
+    /// is measured.
+    ///
+    /// - Never a boost, so the estimate never plays louder than its chain
+    ///   does with `Preview LUFS` off, and never boosts where the real
+    ///   landing would not. On the development material the real landing's
+    ///   boosts were at most 0.07 dB, so the cap costs nothing measurable.
+    /// - The real reading adds the finite-sinc half, so on bright material
+    ///   the prediction can be louder than the real landing (up to 1.7 dB
+    ///   on Funkorama) until that is measured.
+    pub landing_gain_lin: f32,
+}
+
 /// A fast estimate of the gains [`resolve_preview`] resolves, for audition
 /// only (Slice 8), when [`has_estimate`] says so; otherwise `None`. It runs
 /// the same drive search with the same rules, but:
@@ -1253,7 +1281,7 @@ pub fn estimate_preview(
     settings: &MasteringSettings,
     level: Option<&SourceLevel>,
     cancel: Option<&AtomicBool>,
-) -> CommandResult<Option<Resolution>> {
+) -> CommandResult<Option<Estimate>> {
     if !has_estimate(settings) {
         return Ok(None);
     }
@@ -1267,7 +1295,14 @@ pub fn estimate_preview(
         0.0,
         cancel,
     )?
-    .map(|(resolution, _)| resolution))
+    .map(|(resolution, _, landing_db)| Estimate {
+        resolution,
+        landing_gain_lin: if landing_db < 0.0 {
+            10.0_f32.powf(landing_db / 20.0)
+        } else {
+            1.0
+        },
+    }))
 }
 
 /// The estimate with any reading and true-peak margin, for either priority:
@@ -1285,7 +1320,7 @@ pub fn estimate_preview_with(
     true_peak_margin_db: f32,
     cancel: Option<&AtomicBool>,
 ) -> CommandResult<Option<(Resolution, bool)>> {
-    estimate_run(
+    Ok(estimate_run(
         samples,
         sample_rate,
         channels,
@@ -1294,10 +1329,13 @@ pub fn estimate_preview_with(
         peak,
         true_peak_margin_db,
         cancel,
-    )
+    )?
+    .map(|(resolution, searched_again, _)| (resolution, searched_again)))
 }
 
-/// The estimate for any priority with one reading and margin.
+/// The estimate for any priority with one reading and margin: its
+/// resolution, whether the verified reading searched again, and the landing
+/// in dB its delivered pass predicts.
 #[allow(clippy::too_many_arguments)]
 fn estimate_run(
     samples: &[f32],
@@ -1308,7 +1346,7 @@ fn estimate_run(
     peak: EstimatePeak,
     true_peak_margin_db: f32,
     cancel: Option<&AtomicBool>,
-) -> CommandResult<Option<(Resolution, bool)>> {
+) -> CommandResult<Option<(Resolution, bool, f32)>> {
     let mut resolved = settings.clone();
     resolved.volume_match = false;
     resolved.advanced.gain_staging_resolved = None;
@@ -1373,7 +1411,8 @@ fn estimate_run(
         EstimatePeak::Verified => passes.verified(cancel)?,
         other => (passes.search(other, cancel)?, false),
     };
-    Ok(Some((stop.resolution, searched_again)))
+    let landing_db = passes.landing_db(stop.raw_lufs, stop.peak_dbtp);
+    Ok(Some((stop.resolution, searched_again, landing_db)))
 }
 
 /// What the line shows when the feature cannot run for these settings
@@ -1924,7 +1963,8 @@ mod tests {
                 let est =
                     estimate_preview(&pcm.samples, rate, channels, &settings, Some(&level), None)
                         .unwrap()
-                        .unwrap();
+                        .unwrap()
+                        .resolution;
                 let est_s = t.elapsed().as_secs_f64();
                 let t = Instant::now();
                 let exact =

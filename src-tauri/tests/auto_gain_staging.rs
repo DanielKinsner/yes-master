@@ -656,7 +656,7 @@ fn a_clean_cap_below_the_drive_range_never_panics() {
                 .unwrap()
                 .expect("Clean has an estimate");
         assert_eq!(
-            estimate.gains.limiter_drive_db, -GAIN_STAGING_RANGE_DB,
+            estimate.resolution.gains.limiter_drive_db, -GAIN_STAGING_RANGE_DB,
             "{case}"
         );
     }

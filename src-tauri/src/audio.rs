@@ -1573,6 +1573,11 @@ struct AudioThreadState {
     vm_gain_cache: PreviewLandingCache,
     /// Last applied same-source VM gain, independent of stale worker results.
     live_vm_gain_lin: f32,
+    /// V2: the landing audition's fast estimate predicts for the settings it
+    /// plays, used for exactly those settings while their real landing is
+    /// not yet measured. Never stored as a measurement; cleared with the
+    /// landing caches.
+    provisional_landing: Option<ProvisionalLanding>,
     /// Auto gain staging: the gains the live chain applies for the current
     /// source, and the line for them (`Measuring` while pending, rule 8).
     live_gain_staging_applied: Option<ResolvedGainStaging>,
@@ -1705,6 +1710,7 @@ impl AudioThreadState {
             device_gain_cache: PreviewLandingCache::new(),
             vm_gain_cache: PreviewLandingCache::new(),
             live_vm_gain_lin: 1.0,
+            provisional_landing: None,
             live_gain_staging_applied: None,
             live_gain_staging_readout: None,
             peak_linear: Arc::new(AtomicU32::new(0)),
@@ -1885,11 +1891,45 @@ fn drain_clears_landing_pending(pending_generation: u64, live_generation: u64) -
     pending_generation == live_generation
 }
 
+/// The landing audition's fast estimate predicts for one combination of
+/// settings (V2): the file landing and the post-device correction, as the
+/// real measurement splits them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ProvisionalLanding {
+    settings: u64,
+    file_gain: f32,
+    device_gain: f32,
+}
+
+impl ProvisionalLanding {
+    /// The estimate's predicted landing for `settings`, split as
+    /// `measure_for_device` splits a real one (the chain's landing shortcut,
+    /// then the remainder after the device); no device-rate correction is
+    /// known yet. `None` for settings that never cache.
+    fn new(settings: &MasteringSettings, gain: f32) -> Option<Self> {
+        let LandingSettingsHash::Stable(hash) = settings_landing_hash(settings) else {
+            return None;
+        };
+        let file_gain = preparation_cache::applied_source_landing(gain);
+        Some(Self {
+            settings: hash,
+            file_gain,
+            device_gain: if file_gain == 1.0 { gain } else { 1.0 },
+        })
+    }
+
+    /// This prediction, when it is for `settings`.
+    fn for_settings(this: Option<Self>, settings: &MasteringSettings) -> Option<Self> {
+        this.filter(|p| settings_landing_hash(settings) == LandingSettingsHash::Stable(p.settings))
+    }
+}
+
 fn update_chain_preview_landing_plan(
     cache: &PreviewLandingCache,
     settings: &MasteringSettings,
     preview_lufs_landing: bool,
     current_live_gain: f32,
+    provisional: Option<f32>,
 ) -> UpdateChainPreviewLandingPlan {
     if !preview_lufs_landing {
         return UpdateChainPreviewLandingPlan {
@@ -1907,11 +1947,17 @@ fn update_chain_preview_landing_plan(
         };
     }
 
+    // An old boost was measured against a different chain. Retain only
+    // attenuation while the new whole-track measurement is pending, unless
+    // audition's fast estimate predicted a landing for these very settings
+    // (V2): that is not a leftover, so it applies, boost included. Either
+    // way the measurement is still pending.
+    let gain = provisional
+        .filter(|g| g.is_finite() && *g > 0.0)
+        .unwrap_or(current_live_gain.min(1.0));
     UpdateChainPreviewLandingPlan {
-        // An old boost was measured against a different chain. Retain only
-        // attenuation while the new whole-track measurement is pending.
-        coeff_gain: current_live_gain.min(1.0),
-        remembered_gain: current_live_gain.min(1.0),
+        coeff_gain: gain,
+        remembered_gain: gain,
         needs_measurement: true,
     }
 }
@@ -2143,7 +2189,7 @@ fn worker_readout(
         return current;
     }
     match outcome {
-        Some(GainStagingOutcome::Estimated(estimate)) => Some(estimate.estimated_readout()),
+        Some(GainStagingOutcome::Estimated(estimate, _)) => Some(estimate.estimated_readout()),
         Some(GainStagingOutcome::Resolved(entry)) => Some(entry.exact.readout()),
         Some(GainStagingOutcome::Inert) => Some(AutoGainStagingReadout::Unusable),
         None => current,
@@ -2153,8 +2199,9 @@ fn worker_readout(
 /// What the worker learned about auto gain staging for its settings.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum GainStagingOutcome {
-    /// Slice 8: the fast estimate audition plays until the exact result.
-    Estimated(crate::gain_staging::Resolution),
+    /// Slice 8: the fast estimate audition plays until the exact result,
+    /// with the landing it predicts when `Preview LUFS` lands audition (V2).
+    Estimated(crate::gain_staging::Resolution, Option<f32>),
     Resolved(gain_staging_live::LiveEntry),
     /// No usable measurement: the feature is inert for this song.
     Inert,
@@ -2329,19 +2376,79 @@ fn try_spawn_lufs_preview_worker(
                 if gain_staging_live::lookup(&key).is_none() {
                     match gain_staging_live::estimate(&key, &pcm, &settings, analysis, &cancelled) {
                         Ok(Some(found)) if !cancelled.load(Ordering::Relaxed) => {
+                            let crate::gain_staging::Estimate {
+                                resolution: found,
+                                landing_gain_lin,
+                            } = found;
                             let mut playing = settings.clone();
                             playing.advanced.gain_staging_resolved = Some(found.gains);
+                            // V2: Volume Match for the chain the estimate
+                            // plays, measured now (an eight-second window),
+                            // so audition is matched from the start and
+                            // nothing steps when the exact result agrees.
+                            // A gain for these very settings is not a
+                            // leftover (rule 8).
+                            let vm_gain = playing
+                                .volume_match
+                                .then(|| {
+                                    crate::engine::preview_volume_match_gain(
+                                        &pcm.samples,
+                                        pcm.sample_rate,
+                                        pcm.channels,
+                                        &playing,
+                                    )
+                                    .unwrap_or(1.0)
+                                })
+                                .filter(|_| !cancelled.load(Ordering::Relaxed));
+                            // V2: with `Preview LUFS` on it plays at once with
+                            // the landing it predicts (not a measurement), ...
                             let _ = command_tx.send(AudioCommand::PreviewLandingReady {
                                 track_epoch,
                                 generation,
-                                settings: playing,
+                                settings: playing.clone(),
                                 gain: None,
                                 device_gain: None,
                                 error: None,
-                                vm_gain: None,
+                                vm_gain,
                                 finished: false,
-                                gain_staging: Some(GainStagingOutcome::Estimated(found)),
+                                gain_staging: Some(GainStagingOutcome::Estimated(
+                                    found,
+                                    landing_enabled.then_some(landing_gain_lin),
+                                )),
                             });
+                            // ... then its chain's real landing, measured
+                            // before the exact search so it lands about
+                            // 1.5 s later on a 4-minute song and always
+                            // reaches the audio thread before the exact
+                            // result. When the exact result keeps these
+                            // gains, settle then reuses this measurement:
+                            // no step.
+                            if landing_enabled && !cancelled.load(Ordering::Relaxed) {
+                                let measured = preparation_cache::measure_for_device(
+                                    &pcm,
+                                    &playing,
+                                    device_rate,
+                                    &cancelled,
+                                );
+                                let error = measured
+                                    .as_ref()
+                                    .err()
+                                    .map(ToString::to_string)
+                                    .filter(|_| !cancelled.load(Ordering::Relaxed));
+                                let measured =
+                                    measured.ok().filter(|_| !cancelled.load(Ordering::Relaxed));
+                                let _ = command_tx.send(AudioCommand::PreviewLandingReady {
+                                    track_epoch,
+                                    generation,
+                                    settings: playing,
+                                    gain: measured.as_ref().map(|m| m.file_gain),
+                                    device_gain: measured.as_ref().map(|m| m.device_gain),
+                                    error,
+                                    vm_gain: None,
+                                    finished: false,
+                                    gain_staging: None,
+                                });
+                            }
                             estimate = Some(found);
                         }
                         Ok(_) => {}
@@ -2478,11 +2585,13 @@ fn publish_preview_coeffs(s: &mut AudioThreadState, settings: &MasteringSettings
         settings,
         &mut s.live_vm_gain_lin,
     );
+    let provisional = ProvisionalLanding::for_settings(s.provisional_landing, settings);
     let landing = update_chain_preview_landing_plan(
         &s.landing_gain_cache,
         settings,
         s.live_preview_lufs_landing,
         s.live_landing_gain_lin,
+        provisional.map(|p| p.file_gain),
     );
     coeffs.export_landing_gain_lin = landing.coeff_gain;
     s.live_landing_gain_lin = landing.remembered_gain;
@@ -2491,6 +2600,7 @@ fn publish_preview_coeffs(s: &mut AudioThreadState, settings: &MasteringSettings
         settings,
         s.live_preview_lufs_landing,
         s.live_device_correction_lin,
+        provisional.map(|p| p.device_gain),
     );
     s.live_device_correction_lin = device.remembered_gain;
     s.landing_pending = landing.needs_measurement
@@ -2983,6 +3093,11 @@ fn process_audio_command(
                         s.live_coeff_generation,
                         gain_staging,
                     );
+                    // V2: the estimate's predicted landing, for the settings
+                    // it plays only, until their real landing arrives.
+                    if let Some(GainStagingOutcome::Estimated(_, Some(gain))) = gain_staging {
+                        s.provisional_landing = ProvisionalLanding::new(&settings, gain);
+                    }
                     if let Some(error) = error {
                         if generation == s.live_coeff_generation
                             || s.preview_work.pending.as_ref().is_some_and(|pending| {
@@ -3555,6 +3670,7 @@ fn handle_play(
             s.device_gain_cache.clear();
             s.vm_gain_cache.clear();
             s.live_vm_gain_lin = 1.0;
+            s.provisional_landing = None;
         }
     }
 
@@ -3739,6 +3855,7 @@ fn handle_play_master(
             s.device_gain_cache.clear();
             s.vm_gain_cache.clear();
             s.live_vm_gain_lin = 1.0;
+            s.provisional_landing = None;
             // Gains resolved for another song never carry over.
             s.live_gain_staging_applied = None;
         }
@@ -5247,7 +5364,7 @@ mod tests {
         let cache = PreviewLandingCache::new();
         let settings = settings_with_intensity(0.5);
 
-        let plan = update_chain_preview_landing_plan(&cache, &settings, false, 0.42);
+        let plan = update_chain_preview_landing_plan(&cache, &settings, false, 0.42, None);
 
         assert!((plan.coeff_gain - 1.0).abs() < f32::EPSILON);
         assert!((plan.remembered_gain - 1.0).abs() < f32::EPSILON);
@@ -5395,12 +5512,57 @@ mod tests {
     fn pending_preview_never_reuses_boost_from_different_settings() {
         let cache = PreviewLandingCache::new();
         let settings = settings_with_intensity(0.5);
-        let plan = update_chain_preview_landing_plan(&cache, &settings, true, 4.0);
+        let plan = update_chain_preview_landing_plan(&cache, &settings, true, 4.0, None);
         assert!(
             plan.coeff_gain <= 1.0,
             "unmeasured settings inherited an unsafe boost"
         );
         assert!(plan.needs_measurement);
+    }
+
+    /// V2: the landing audition's fast estimate predicts applies to exactly
+    /// the settings it was predicted for, boost included (it is not a
+    /// leftover), while their measurement stays pending. Other settings
+    /// keep the old rule, and a real measurement always wins.
+    #[test]
+    fn a_predicted_landing_applies_only_to_its_own_settings() {
+        let mut cache = PreviewLandingCache::new();
+        let playing = settings_with_intensity(0.5);
+        let other = settings_with_intensity(0.6);
+        let boost = ProvisionalLanding::new(&playing, 1.3).unwrap();
+        assert_eq!((boost.file_gain, boost.device_gain), (1.3, 1.0));
+        // Within the chain's landing shortcut, the device stage carries it,
+        // as a real measurement splits it.
+        let tiny = ProvisionalLanding::new(&playing, 1.000_05).unwrap();
+        assert_eq!((tiny.file_gain, tiny.device_gain), (1.0, 1.000_05));
+
+        let own = ProvisionalLanding::for_settings(Some(boost), &playing);
+        assert_eq!(own, Some(boost));
+        let plan = update_chain_preview_landing_plan(
+            &cache,
+            &playing,
+            true,
+            0.5,
+            own.map(|p| p.file_gain),
+        );
+        assert_eq!((plan.coeff_gain, plan.remembered_gain), (1.3, 1.3));
+        assert!(plan.needs_measurement, "a prediction is not a measurement");
+
+        let elsewhere = ProvisionalLanding::for_settings(Some(boost), &other);
+        assert_eq!(elsewhere, None);
+        let plan = update_chain_preview_landing_plan(
+            &cache,
+            &other,
+            true,
+            4.0,
+            elsewhere.map(|p| p.file_gain),
+        );
+        assert_eq!(plan.coeff_gain, 1.0, "never a boost carried over");
+
+        cache.insert(&playing, 0.9);
+        let plan = update_chain_preview_landing_plan(&cache, &playing, true, 0.5, Some(1.3));
+        assert_eq!(plan.coeff_gain, 0.9);
+        assert!(!plan.needs_measurement);
     }
 
     #[test]
