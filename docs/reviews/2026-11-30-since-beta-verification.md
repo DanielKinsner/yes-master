@@ -18,9 +18,10 @@ he is about to listen to implemented properly?
 - **Nine smaller defects and twelve notes** are listed below. None changes
   exported audio on a path the interface can reach today.
 - **Status of the fixes** (the owner approved starting them on 2026-11-30):
-  the interface fixes (V3, V5, V8 to V11) are done and graded. The engine
-  fixes (V1, V2, V6, V7) are in progress on the gain staging branch. See
-  [Fixes](#fixes).
+  the interface fixes (V3, V5, V8 to V11) and the engine fixes (V1, V2, V6,
+  V7) are done, graded and together on `claude/advanced-layout-06d0cc`
+  from merge `a2cad63`. V4, V12, V13 and the reason sentence for V7 wait
+  on owner decisions. See [Fixes](#fixes).
 
 ## How it was tested
 
@@ -79,6 +80,11 @@ planning session.
 
 ### V1. Reach target delivers its worst pass when the peak check stops it
 
+**Fixed** in `80297ec`: on that stop the export keeps its best pass, and the
+stop cannot fire below the song's clean cap. Funkorama at -11 now delivers
+-11.51 LUFS with 11.6 dB of limiting. What follows describes the defect as
+found.
+
 Important. Priority `Reach target` only, on bright material.
 
 When a pass adds at least 1 dB of drive and gains less than 0.1 LU, the
@@ -104,6 +110,11 @@ Code: `src-tauri/src/gain_staging.rs`, `after_pass` and the `Err(stop)` arm
 of `render_with_level`. The preview resolver has the same arm.
 
 ### V2. The fast estimate plays with a stale preview level
+
+**Fixed** in `2a1e9c6`: the estimate plays at once at a predicted level,
+then at its measured level, and nothing steps when the exact result agrees
+(0.000 dB on the reference song). What follows describes the defect as
+found.
 
 Important. Audition only; exports are unaffected. Needs `Preview LUFS` or
 `Volume Match` on.
@@ -159,8 +170,8 @@ confirmed by reading the code.
 | # | What | Where | Status |
 | --- | --- | --- | --- |
 | V5 | `Clean` / `Reach target` are announced as radio buttons, but Space plays the song and the arrow keys move the playhead. Enter and click work. | `AutoGainStagingRow.tsx`, the global key handlers | Fixed, `24e5d8d` |
-| V6 | A panic in `DriveSearch::first_drive` when the clean cap falls below -24 dB (`clamp` with min above max). Needs a `Custom` preset with very high input gain, which the interface cannot create today; a hand-made or old project could. The audition estimate shares the code. | `gain_staging.rs` |  |
-| V7 | The search can run out of passes, or hit the +24 dB drive bound, short of the target with nothing on the line or the receipt saying so. Seen on 60 s clips and at -6 only. The separate "target not reached" check still fires. | `gain_staging.rs`, `auto-gain-staging.ts` |  |
+| V6 | A panic in `DriveSearch::first_drive` when the clean cap falls below -24 dB (`clamp` with min above max). Needs a `Custom` preset with very high input gain, which the interface cannot create today; a hand-made or old project could. The audition estimate shares the code. | `gain_staging.rs` | Fixed, `2cbded9` |
+| V7 | The search can run out of passes, or hit the +24 dB drive bound, short of the target with nothing on the line or the receipt saying so. Seen on 60 s clips and at -6 only. The separate "target not reached" check still fires. | `gain_staging.rs`, `auto-gain-staging.ts` | Fixed in part, `9e003f4`: the receipt shows the target. A reason sentence is an owner decision |
 | V8 | A reference pick still being measured when the user switches to Album is saved into the hidden Album settings instead of the song. | `useTrackMaster.ts`, the pick's apply step | Fixed, `8d9f232` |
 | V9 | For a moment after switching Smart Match back on, raising the amount from 0, or returning from Album, the line says "Already close… Nothing to change." | `smart-match.ts`, `smartMatchView` | Fixed, `8d207c6` |
 | V10 | A failed gain staging readout leaves the previous settings' line labelled settled. | `useTrackMaster.ts`, the readout effect | Fixed, `981d191` |
@@ -201,22 +212,24 @@ confirmed by reading the code.
 
 The hand test in the
 [Phase C note](2026-11-25-auto-gain-staging-phase-c.md#hand-test-for-the-owner)
-is wrong in three places until the fixes land.
+was wrong in three places as first written. With the fixes merged
+(`a2cad63`), two corrections still apply and two are closed. The hand test
+itself now says the same.
 
-- **Step 2 needs `Preview LUFS` on.** It is the checkbox in the track
-  header, beside the Original / Mastered switch and `Volume Match`, and it
-  is off each time the app starts.
+- **Step 2 needs `Preview LUFS` on. Still applies.** It is the checkbox in
+  the track header, beside the Original / Mastered switch and
+  `Volume Match`, and it is off each time the app starts.
   Without it, the switch-off version plays about 2 dB louder than the
   switch-on version on the reference song at High, so "off" will simply
   sound bigger. With it on, both play at the target.
-- **Step 2, first flip.** Until V2 is fixed, the first time the switch goes
-  on there is a dip of about 2 dB for about 16 s, then the level returns.
-  Flip once, wait for the line to lose ` · refining…`, then compare. Later
-  flips are instant and level.
-- **Step 3.** The receipt shows the `Auto gain staging:` line from
-  `d7aa3d3` on (V3). The loudness may read -9.1 against -9.0.
-- **Step 6.** A warning appears only when the result is louder than
-  -8 LUFS.
+- **Step 2, first flip. Closed by V2.** The dip of about 2 dB for about
+  16 s is gone: on the reference song the level does not move at all when
+  the switch goes on. The line still shows ` · refining…` until the exact
+  numbers arrive; there is no need to wait for it before comparing.
+- **Step 3. Closed by V3.** The receipt shows the `Auto gain staging:`
+  line. The loudness may read -9.1 against -9.0.
+- **Step 6. Still applies.** A warning appears only when the result is
+  louder than -8 LUFS (V13).
 
 ## Fixes
 
@@ -241,33 +254,56 @@ and neither `bindings.ts` nor `wire-samples.json` changed.
 | V10 | After a failed readout, show the existing "no usable measurement" line, never the old numbers. | Done. |
 | V11 | One line of the status at every console size, with the deck, rail and workspace unchanged. | Done, with a judgment call the planning session accepts: at 1700 px wide and up, from 820 to 959 px tall, Advanced's `LOUDNESS TARGET` label and the loudness number share one header row and the number is a size smaller. Outside that band nothing changes. Main cuts the Intensity caption and the Tone Shape values at 1760×820 too; that is recorded as pre-existing and left alone. |
 
-### Engine, on `claude/auto-gain-staging-bf8b35`: in progress
+### Engine, on `claude/auto-gain-staging-bf8b35`: done and graded
 
-To be merged into the layout branch after grading, with the owner's
-go-ahead, because the merge restarts his test build.
+Commits `2cbded9` to `18aaae5`, merged into the layout branch as `a2cad63`
+on the owner's go-ahead. The full report, with every table, is the
+[Verification fixes section of the Phase C note](2026-11-25-auto-gain-staging-phase-c.md#verification-fixes-2026-11-30).
 
-- **V1.** On a peak-check stop, deliver the loudest pass already rendered,
-  and among passes within 0.1 LU of it the one with the least drive. Reach
-  target must never end below what `Clean` reaches on the same settings,
-  beyond 0.1 LU. The peak-check line must be true whenever it shows. Only
-  Reach target's peak-check stop changes which pass is delivered; `Clean`
-  and exhausted stops are measured and reported, not changed. The frozen
-  search parameters stay. Evidence records every pass, not only the last.
-- **V2.** Option A of three the executor put forward: the estimate plays at
-  once with a landing predicted from its own reading, then the estimate
-  chain's real landing is measured and applied (about 1.5 s on a 4-minute
-  song). No step at settle when the exact result agrees. Accepted costs: on
-  a few bright songs the first 1.5 s can play up to 1.7 dB loud (no hotter
-  than `Preview LUFS` off already plays), and with `Preview LUFS` on the
-  exact result lands about 1.5 s later. Rejected: holding the estimate
-  until its level is measured (slower response on every change), and the
-  predicted landing alone (leaves a step at settle on bright songs).
-- **V6.** No panic for any settings, pinned by a test.
-- **V7.** Partial on purpose: the receipt carries the target whenever the
-  delivered loudness is short of it by more than the existing "target not
-  reached" threshold, so the card shows `Reached … LUFS of ….` for these
-  cases too. No sentence gives the reason, and the Advanced line is
-  unchanged.
+Graded by the planning session on 2026-11-30: it read every source change
+against the rulings and the evidence files against the report, and ran the
+Rust suite with the slow lane itself at `18aaae5` (50 suites, 879 passed,
+0 failed, 42 ignored; the reference-song and Funkorama tests ran). The
+export comparison, the development runs, the mobile bridges, fmt, clippy
+and the timings stand on the executor's report. The callback bench and the
+native audio probes were not run; the audio callback itself is unchanged.
+
+| Fix | Ruling | Result |
+| --- | --- | --- |
+| V1 | On a peak-check stop, deliver the loudest pass already rendered, and among passes within 0.1 LU of it the one with the least drive. Reach target never ends more than 0.1 LU below what `Clean` reaches on the same settings. Only that stop changes which pass is delivered. The frozen search parameters stay. Evidence records every pass. | Done, `80297ec`. The stop cannot fire below the song's clean cap. Of 1,036 development cases, 1,029 are identical to before; the 7 that changed are Funkorama's peak-check stops, now with 2.1 to 6.0 dB less limiting. Reach target's lowest margin over `Clean` is +0.035 LU. Such an export renders its chosen pass once more (about a fifth longer). |
+| V2 | Option A of three the executor put forward: the estimate plays at once at a level predicted from its own reading, then its chain's real level is measured and applied before the exact search. No step at settle when the exact result agrees. No extra work when no preview level is in use. Rejected: holding the estimate until its level is measured, the prediction alone, and measuring alongside the exact search (it slowed the search from 4.4 to 7.4 s). | Done, `2a1e9c6`. Reference song: predicted, measured and settled levels all at the target, step 0.000 dB, Volume Match identical throughout. 900 development `Clean` cases: the prediction is within 0.3 dB of the measured level on 883. See the costs below. |
+| V6 | No panic for any settings, pinned by a test. | Done, `2cbded9`. The three repro settings export, stop at -24 dB of drive, and still equal the chain built from the reported gains bit for bit. |
+| V7 | Partial on purpose: the receipt carries the target whenever the delivered loudness is short of it by more than the existing "target not reached" threshold. No sentence gives the reason, and the Advanced line is unchanged. | Done, `9e003f4`. One shared threshold, 0.25 LU, so the card shows `Reached … LUFS of ….` exactly when the export's own check fires. |
+
+**The costs of V2, as measured** (the planning session first quoted "about
+1.5 s" for the measured level; that came from a cached case and was wrong):
+
+- **Timing with `Preview LUFS` on,** reference song, release build: the
+  estimate plays at 1.1 to 1.2 s, its measured level is applied at 7.7 to
+  7.8 s, the exact numbers arrive at 13.1 to 13.3 s (6.5 to 8.6 s before
+  the fix) and the sound is settled at 13.9 to 14.6 s (13.5 to 15.2 s
+  before). On a 7-minute song the exact numbers arrive at 34 to 43 s
+  (19 to 24 s before).
+- **With no preview level in use,** timing is unchanged.
+- **Bright songs can start loud.** Until the measured level is applied the
+  prediction is up to 1.7 dB loud on Funkorama, and 0.3 to 0.4 dB on two
+  more of the 75 development songs. 66 songs are within 0.1 dB. It is never
+  louder than the same chain with `Preview LUFS` off.
+- **Eight of 900 cases still shift at settle,** by 0.31 to 1.00 dB, where
+  the exact result replaces the estimate's gains. That is the refine step
+  itself, without the dip in front of it.
+- A faster or bright-correct preview level is parked with the
+  limiter-versus-final-check item.
+
+**Judgment calls the planning session accepts:** the prediction is capped
+at 0 dB (uncapped it boosted by up to 0.066 dB where the real level does
+not); the try-it engine was rebuilt and committed because a doc comment in
+`types.rs` changed its stamp; the debug assertions that the re-rendered
+pass equals the recorded one stay (they held on the real-song tests).
+
+**A known limit:** with V6's hand-made settings the line can read "stopped
+at the clean limit" while showing more than 6 dB of limiting. The drive
+stopped at its -24 dB bound, already past the clean limit.
 
 ### Left for the owner, each a wording or taste decision
 
@@ -276,3 +312,5 @@ go-ahead, because the merge restarts his test build.
 - **V12.** Whether bass-only material needs its own rule.
 - **V13.** Whether heavy Reach target limiting should raise a warning. It
   needs new copy.
+- **V6's label.** Whether a drive stopped at its -24 dB bound needs its
+  own words. Hand-made settings only; the interface cannot create them.

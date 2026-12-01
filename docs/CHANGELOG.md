@@ -12,6 +12,26 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
+## 2026-11-30 — Fixes from the since-beta verification (branch)
+
+Internal entry, not a release. On `claude/advanced-layout-06d0cc`, which
+carries the engine fixes from `claude/auto-gain-staging-bf8b35` since merge
+`a2cad63`; not merged to `main`.
+
+- Reach target keeps its best pass when a song's peaks stop it, instead of
+  its last and most limited one, and never ends below what Clean reaches.
+- With `Preview LUFS` or `Volume Match` on, the fast estimate plays at the
+  right level from the start instead of 2 to 4 dB quiet for about 16 s. The
+  exact numbers arrive later in exchange (about 13 s on a 4-minute song).
+- The export receipt card shows the `Auto gain staging:` line, and
+  `Reached … LUFS of ….` whenever the export fell short of its target.
+- A hand-made preset with very high input gain no longer crashes the export.
+- Interface fixes: the Clean / Reach target radios take Space and the
+  arrows; a reference pick lands in its own song; two wrong status lines
+  and one hidden one are corrected.
+- With both features off, exports are unchanged. Details:
+  `docs/reviews/2026-11-30-since-beta-verification.md`.
+
 ## 2026-11-30 — Advanced layout: Smart Match and gain staging leave the rail (branch)
 
 Internal entry, not a release. On `claude/advanced-layout-06d0cc`, stacked on

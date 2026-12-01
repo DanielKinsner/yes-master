@@ -15,15 +15,17 @@
 > smaller defects and twelve notes are in the note.
 >
 > The owner approved starting the fixes the same day. The interface fixes
-> (V3, V5, V8 to V11) are done and graded on this branch. The engine fixes
-> (V1, V2, V6, V7) are in progress on `claude/auto-gain-staging-bf8b35`, with
-> the planning session's rulings recorded in the note.
+> (V3, V5, V8 to V11) and the engine fixes (V1, V2, V6, V7) are done and
+> graded by the planning session, and together on this branch from merge
+> `a2cad63` (the owner approved that merge; nothing merges to `main`). The
+> rulings, results and measured costs are in the note.
 >
-> Open: grading the engine fixes and merging them into this branch (on the
-> owner's go-ahead, since it restarts his test build); four wording
-> decisions left for the owner (V4, V7, V12, V13, listed in the note); the
-> owner's hand test, which needs `Preview LUFS` on for a level comparison
-> (see the note's corrections).
+> Open: the owner's hand test, run from this branch, which needs
+> `Preview LUFS` on for a level comparison (the hand test says so); five
+> wording decisions left for the owner (V4, V7's reason sentence, V12, V13
+> and V6's label, listed in the note); a faster or bright-correct preview
+> level, parked with the limiter-versus-final-check item; the callback
+> bench and native audio probes, not run for these fixes.
 
 > **2026-11-30 — Advanced layout relocation at Checkpoint L-B.** On branch
 > `claude/advanced-layout-06d0cc` (stacked on auto gain staging; not merged,

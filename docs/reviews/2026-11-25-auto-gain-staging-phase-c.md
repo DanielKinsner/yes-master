@@ -493,17 +493,49 @@ the 7-minute song):
 - **The 7-minute timings** are single runs on a busy machine.
 - **Bright songs beyond Funkorama** were not checked for V1 beyond the
   development set (Funkorama is its only peak-check song).
-- **The hand test's "What to expect"** is left to the planning session, as
-  asked.
+- **The hand test's "What to expect"** was left to the planning session, as
+  asked. It rewrote it after the merge; see the hand test below.
+
+### Graded by the planning session (2026-11-30): passed
+
+- **Read:** every source change in `2cbded9` to `1db6ff9` against the
+  rulings, and the four evidence files against this report. They agree.
+- **Ran itself,** at `18aaae5` on this PC: `cargo test` with the slow lane
+  (`AMS_REAL_FIXTURE_PATH` the reference song, `AMS_BRIGHT_FIXTURE_PATH`
+  Funkorama): 50 suites, 879 passed, 0 failed, 42 ignored. Both real-song
+  tests ran, with debug assertions on. The one test more than the 878
+  above is `1db6ff9`'s progress-share test.
+- **Not re-run by it:** fmt and clippy, the export comparison, the
+  development runs, the mobile bridges and the timings. Those stand on the
+  executor's report.
+- **Judgment calls accepted:** the prediction capped at 0 dB; the try-it
+  rebuild committed with the fixes; the debug assertions kept.
+- **A known limit, accepted:** with a clean cap below −24 dB (V6's
+  hand-made settings only) the line can read "stopped at the clean limit"
+  while showing more than 6 dB of limiting. The drive stopped at its
+  −24 dB bound, already past the clean limit. No existing sentence says
+  that, and new copy is an owner decision.
+- **Merged** into `claude/advanced-layout-06d0cc` as `a2cad63`, on the
+  owner's go-ahead. Nothing merges to `main`.
 
 ## Hand test for the owner
 
-To be run from this plan's worktree with `npm run tauri dev`.
+Run it from the layout branch's worktree (`claude/advanced-layout-06d0cc`,
+the top of the stack) with `npm run tauri dev`. That branch carries this
+work, the interface fixes and, from merge `a2cad63`, the engine fixes above.
 
 **Read first (2026-11-30):** the
 [independent verification](2026-11-30-since-beta-verification.md#corrections-to-the-owners-hand-test)
-corrects steps 2, 3 and 6. In short: turn `Preview LUFS` on before
-comparing in step 2, or the switch-off version is simply louder.
+corrected steps 2, 3 and 6. Its fixes for the dip (V2), the receipt line
+(V3) and Reach target's best pass (V1) are in. Two corrections still apply:
+
+- **Step 2:** turn `Preview LUFS` on before comparing (the checkbox in the
+  track header, beside the Original / Mastered switch and `Volume Match`;
+  it is off each time the app starts). Without it the switch-off version
+  plays about 2 dB louder on the reference song at High and simply sounds
+  bigger.
+- **Step 6:** the export warns only when the result is louder than
+  −8 LUFS (V13, an open owner decision).
 
 1. Load "It’s a coat-original-test.wav". In Advanced, choose Universal and the
    High loudness, and export a master with **Auto gain staging** off.
@@ -521,17 +553,48 @@ comparing in step 2, or the switch-off version is simply louder.
 
 The part only the owner can judge is whether the on version sounds better.
 
-What to expect while testing:
+What to expect while testing (rewritten by the planning session on
+2026-11-30, after the verification fixes; the times are the reference song,
+from the [V2 timing table](#v2-the-fast-estimates-level)):
 
 - After each change with the switch on and priority `Clean`, the line
-  reads "Measuring this song…" for about 1.5 s on the reference song, then
-  shows the estimate's numbers with ` · refining…` while you already hear a
-  close-to-final sound. The exact numbers replace them about 16 s after the
-  change.
+  reads "Measuring this song…" for about 1.5 s, then shows the estimate's
+  numbers with ` · refining…` while you already hear a close-to-final
+  sound.
+- **With `Preview LUFS` on** (needed for step 2), the estimate plays at the
+  target level from the start. Its measured level is applied a few seconds
+  later, and the exact numbers replace the estimate's after that:
+
+  | Build | Estimate playing | Measured level applied | Exact numbers |
+  | --- | --- | --- | --- |
+  | `tauri dev` (the worker test, one run) | 1.6 s | 9.5 s | 16.9 s |
+  | Release | 1.1–1.2 s | 7.7–7.8 s | 13.1–13.3 s |
+
+  On the reference song nothing audible changes at either point (a step of
+  0.000 dB). The first-flip dip of about 2 dB is gone.
+- **On a very bright song** the first seconds can play loud until the
+  measured level is applied: up to 1.7 dB on Funkorama, 0.3 to 0.4 dB on
+  two more of the 75 development songs, within 0.1 dB on 66. It is never
+  louder than the same chain plays with `Preview LUFS` off.
+- **A few cases still shift at settle,** by 0.3 to 1.0 dB: where the exact
+  result replaces the estimate's gains (8 of 900 development cases, all on
+  three bright songs). That is the refine step itself.
+- **Longer songs wait longer for exact numbers** with `Preview LUFS` on:
+  34 to 43 s on a 7-minute song in a release build, against 19 to 24 s
+  before the fix. The sound starts just as fast.
+- With `Preview LUFS` and `Volume Match` both off, timing is as before the
+  fixes: the exact numbers arrive about 7 s after a change in a release
+  build.
 - With `Reach target` there is no fast estimate: "Measuring this song…"
   stays until the exact result, about 7 s on the reference song after a
   switch from Clean. Flipping back to settings already measured is
   instant.
+- When a song's peaks stop `Reach target` short, the export now keeps its
+  best pass and renders it once more, so that export takes about a fifth
+  longer. The progress bar keeps moving through it.
+- Step 3's receipt shows the `Auto gain staging:` line, and
+  `Reached … LUFS of ….` under it when the export fell short of the
+  target. The loudness may read −9.1 against −9.0.
 - "High" in Standard is −9 LUFS. In Advanced, the loudness knob sets the
   same target.
 - Step 6's export warning comes from the existing export checks; this work

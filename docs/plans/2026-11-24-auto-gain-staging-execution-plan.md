@@ -458,6 +458,18 @@ Not in this plan.
 
 ## Execution status
 
+### Verification fixes: graded by the planning session (2026-11-30)
+
+Passed. The planning session read every source change against its rulings,
+checked the evidence files against the report, and ran the Rust suite with
+the slow lane itself at `18aaae5` (50 suites, 879 passed, 0 failed, 42
+ignored; both real-song tests ran). On the owner's go-ahead it merged the
+branch into `claude/advanced-layout-06d0cc` as `a2cad63` and rewrote the
+hand test's "What to expect" there. The record, with what it did not
+re-run and the judgment calls it accepted, is in the
+[Phase C note](../reviews/2026-11-25-auto-gain-staging-phase-c.md#graded-by-the-planning-session-2026-11-30-passed).
+The native audio probes and the callback bench stay not run.
+
 ### Verification fixes V1, V2, V6 and V7 (2026-11-30)
 
 **All four engine fixes the 2026-11-30 verification found are done, as ruled
