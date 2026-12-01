@@ -348,7 +348,15 @@ fn decode_full_inner(path: &Path) -> CommandResult<DecodedPcm> {
     // SAME signal, using the same tested downmix as album stereo delivery
     // (LFE excluded). Header probes (probe_audio_format) still report the
     // file's real channel count, so import UI and album records stay honest.
-    let (samples, channels) = fold_interleaved_above_stereo_to_stereo(samples, channels);
+    // Beta-fix S9: fold by the speaker positions the file declares, when it
+    // declares them (a WAVE_FORMAT_EXTENSIBLE channel mask); otherwise by
+    // count as before.
+    let layout = if channels > 2 {
+        declared_wav_channel_mask(path, channels)
+    } else {
+        None
+    };
+    let (samples, channels) = fold_interleaved_above_stereo_to_stereo(samples, channels, layout);
     Ok(DecodedPcm {
         samples,
         sample_rate,
@@ -457,20 +465,145 @@ pub(crate) fn downmix_frame_to_stereo(frame: &[f32]) -> [f32; 2] {
     [left / left_weight.max(1.0), right / right_weight.max(1.0)]
 }
 
+// WAVE_FORMAT_EXTENSIBLE speaker bits (dwChannelMask). Channels appear in
+// the data in ascending bit order.
+const SPEAKER_FRONT_LEFT: u32 = 0x1;
+const SPEAKER_FRONT_RIGHT: u32 = 0x2;
+const SPEAKER_FRONT_CENTER: u32 = 0x4;
+const SPEAKER_LOW_FREQUENCY: u32 = 0x8;
+const SPEAKER_BACK_LEFT: u32 = 0x10;
+const SPEAKER_BACK_RIGHT: u32 = 0x20;
+const SPEAKER_BACK_CENTER: u32 = 0x100;
+const SPEAKER_SIDE_LEFT: u32 = 0x200;
+const SPEAKER_SIDE_RIGHT: u32 = 0x400;
+const BACK_CENTER_DOWNMIX_GAIN: f32 = 0.5;
+
+/// Where one declared speaker goes in the stereo fold: (left weight, right
+/// weight). `None` for a position this table does not cover.
+fn speaker_fold_weights(bit: u32) -> Option<(f32, f32)> {
+    match bit {
+        SPEAKER_FRONT_LEFT => Some((1.0, 0.0)),
+        SPEAKER_FRONT_RIGHT => Some((0.0, 1.0)),
+        SPEAKER_FRONT_CENTER => Some((SURROUND_DOWNMIX_GAIN, SURROUND_DOWNMIX_GAIN)),
+        // LFE is intentionally not folded into stereo delivery.
+        SPEAKER_LOW_FREQUENCY => Some((0.0, 0.0)),
+        SPEAKER_BACK_LEFT | SPEAKER_SIDE_LEFT => Some((SURROUND_DOWNMIX_GAIN, 0.0)),
+        SPEAKER_BACK_RIGHT | SPEAKER_SIDE_RIGHT => Some((0.0, SURROUND_DOWNMIX_GAIN)),
+        SPEAKER_BACK_CENTER => Some((BACK_CENTER_DOWNMIX_GAIN, BACK_CENTER_DOWNMIX_GAIN)),
+        _ => None,
+    }
+}
+
+/// Per-channel (left, right) fold weights for a declared layout, in data
+/// order, or `None` when any declared position is not covered (the caller
+/// then keeps the count-based fold).
+fn layout_fold_weights(mask: u32) -> Option<Vec<(f32, f32)>> {
+    (0..32)
+        .map(|bit| 1u32 << bit)
+        .filter(|bit| mask & bit != 0)
+        .map(speaker_fold_weights)
+        .collect()
+}
+
+/// Fold one frame by declared speaker positions. Accumulates in data order
+/// with the same weight normalization as `downmix_frame_to_stereo`, so a
+/// standard-order 5.1 file folds to exactly the same samples as before.
+fn downmix_frame_by_layout(frame: &[f32], weights: &[(f32, f32)]) -> [f32; 2] {
+    let (mut left, mut right, mut left_weight, mut right_weight) = (0.0, 0.0, 0.0, 0.0);
+    for (&sample, &(to_left, to_right)) in frame.iter().zip(weights) {
+        if to_left > 0.0 {
+            add_downmix_sample(&mut left, &mut left_weight, sample, to_left);
+        }
+        if to_right > 0.0 {
+            add_downmix_sample(&mut right, &mut right_weight, sample, to_right);
+        }
+    }
+    [left / left_weight.max(1.0), right / right_weight.max(1.0)]
+}
+
 /// Fold an interleaved above-stereo buffer down to interleaved stereo; mono
 /// and stereo buffers pass through untouched. Returns the (possibly new)
 /// buffer and its channel count.
-fn fold_interleaved_above_stereo_to_stereo(samples: Vec<f32>, channels: u16) -> (Vec<f32>, u16) {
+///
+/// Beta-fix S9: with a declared speaker layout the fold follows the positions
+/// (a tagged 2.1 file's LFE is no longer treated as a centre, a tagged 3.1
+/// file's centre no longer lands in the left speaker only). Without one, or
+/// with a position the table does not cover, the count-based fold is kept.
+fn fold_interleaved_above_stereo_to_stereo(
+    samples: Vec<f32>,
+    channels: u16,
+    layout: Option<u32>,
+) -> (Vec<f32>, u16) {
     if channels <= 2 {
         return (samples, channels);
     }
     let ch = channels as usize;
+    let weights = layout.and_then(|mask| {
+        let weights = layout_fold_weights(mask);
+        if weights.is_none() {
+            crate::diagnostics::info(format!(
+                "speaker layout {mask:#x} has a position the stereo fold does not cover; \
+                 folding by channel count"
+            ));
+        }
+        weights.filter(|w| w.len() == ch)
+    });
     let frames = samples.len() / ch;
     let mut folded = Vec::with_capacity(frames * 2);
     for frame in samples.chunks_exact(ch) {
-        folded.extend_from_slice(&downmix_frame_to_stereo(frame));
+        folded.extend_from_slice(&match &weights {
+            Some(weights) => downmix_frame_by_layout(frame, weights),
+            None => downmix_frame_to_stereo(frame),
+        });
     }
     (folded, 2)
+}
+
+/// The speaker mask a WAV file declares in a WAVE_FORMAT_EXTENSIBLE `fmt `
+/// chunk, when it has one that matches its channel count. Symphonia reports a
+/// layout for every file but invents one from the count when the file has no
+/// mask, so its layout cannot tell a tagged 3.1 file from an untagged
+/// four-channel one; the header itself can. Anything else (another container,
+/// plain PCM, a missing, zero or mismatched mask) is "untagged".
+fn declared_wav_channel_mask(path: &Path, channels: u16) -> Option<u32> {
+    use std::io::Read;
+    let mut header = Vec::with_capacity(4096);
+    std::fs::File::open(path)
+        .ok()?
+        .take(64 * 1024)
+        .read_to_end(&mut header)
+        .ok()?;
+    wav_extensible_channel_mask(&header, channels)
+}
+
+fn wav_extensible_channel_mask(bytes: &[u8], channels: u16) -> Option<u32> {
+    const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
+    let u16_at = |at: usize| Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?));
+    let u32_at = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+    let riff = bytes.get(0..4)?;
+    if (riff != b"RIFF" && riff != b"RF64" && riff != b"BW64") || bytes.get(8..12)? != b"WAVE" {
+        return None;
+    }
+    let mut at = 12;
+    while at + 8 <= bytes.len() {
+        let id = bytes.get(at..at + 4)?;
+        let size = u32_at(at + 4)? as usize;
+        let body = at + 8;
+        if id == b"fmt " {
+            if u16_at(body)? != WAVE_FORMAT_EXTENSIBLE || u16_at(body + 2)? != channels {
+                return None;
+            }
+            // cbSize, then wValidBitsPerSample, then dwChannelMask.
+            if size < 40 || u16_at(body + 16)? < 22 {
+                return None;
+            }
+            let mask = u32_at(body + 20)?;
+            return (mask != 0 && mask.count_ones() == u32::from(channels)).then_some(mask);
+        }
+        // Chunks are word aligned.
+        at = body.checked_add(size)?.checked_add(size & 1)?;
+    }
+    None
 }
 
 pub fn decode_to_peaks(path: &Path, target_pixels: u32) -> CommandResult<DecodedPeaks> {
@@ -781,6 +914,209 @@ mod tests {
                 "{message}"
             );
         }
+    }
+
+    // ---- Beta-fix S9: fold by declared speaker position ----
+
+    /// A WAVE_FORMAT_EXTENSIBLE header (IEEE float) with an explicit mask.
+    fn extensible_wav(mask: u32, channels: u16, frames: &[Vec<f32>]) -> Vec<u8> {
+        let mut data = Vec::new();
+        for frame in frames {
+            assert_eq!(frame.len(), usize::from(channels));
+            for s in frame {
+                data.extend_from_slice(&s.to_le_bytes());
+            }
+        }
+        let block_align = channels * 4;
+        let mut fmt = Vec::new();
+        fmt.extend_from_slice(&0xFFFEu16.to_le_bytes());
+        fmt.extend_from_slice(&channels.to_le_bytes());
+        fmt.extend_from_slice(&48_000u32.to_le_bytes());
+        fmt.extend_from_slice(&(48_000 * u32::from(block_align)).to_le_bytes());
+        fmt.extend_from_slice(&block_align.to_le_bytes());
+        fmt.extend_from_slice(&32u16.to_le_bytes());
+        fmt.extend_from_slice(&22u16.to_le_bytes());
+        fmt.extend_from_slice(&32u16.to_le_bytes());
+        fmt.extend_from_slice(&mask.to_le_bytes());
+        // KSDATAFORMAT_SUBTYPE_IEEE_FLOAT
+        fmt.extend_from_slice(&[
+            0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38,
+            0x9B, 0x71,
+        ]);
+        let mut out = Vec::new();
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&((4 + 8 + fmt.len() + 8 + data.len()) as u32).to_le_bytes());
+        out.extend_from_slice(b"WAVE");
+        out.extend_from_slice(b"fmt ");
+        out.extend_from_slice(&(fmt.len() as u32).to_le_bytes());
+        out.extend_from_slice(&fmt);
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(&data);
+        out
+    }
+
+    /// Decode a file whose only signal is 0.5 on channel `lit`.
+    fn decode_one_speaker(mask: u32, lit: usize) -> [f32; 2] {
+        let channels = mask.count_ones() as u16;
+        let frames: Vec<Vec<f32>> = (0..64)
+            .map(|_| {
+                (0..usize::from(channels))
+                    .map(|c| if c == lit { 0.5 } else { 0.0 })
+                    .collect()
+            })
+            .collect();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("layout.wav");
+        std::fs::write(&path, extensible_wav(mask, channels, &frames)).unwrap();
+        let pcm = decode_full(&path).unwrap();
+        assert_eq!(pcm.channels, 2);
+        [pcm.samples[64], pcm.samples[65]]
+    }
+
+    fn expected(mask: u32, lit: usize) -> [f32; 2] {
+        let weights = layout_fold_weights(mask).unwrap();
+        let (wl, wr) = weights
+            .iter()
+            .fold((0.0_f32, 0.0_f32), |(l, r), w| (l + w.0, r + w.1));
+        let (to_l, to_r) = weights[lit];
+        [0.5 * to_l / wl.max(1.0), 0.5 * to_r / wr.max(1.0)]
+    }
+
+    fn assert_close(actual: [f32; 2], wanted: [f32; 2], what: &str) {
+        assert!(
+            (actual[0] - wanted[0]).abs() < 1e-6 && (actual[1] - wanted[1]).abs() < 1e-6,
+            "{what}: got {actual:?}, wanted {wanted:?}"
+        );
+    }
+
+    #[test]
+    fn each_declared_speaker_folds_to_its_side() {
+        let fl = SPEAKER_FRONT_LEFT;
+        let fr = SPEAKER_FRONT_RIGHT;
+        let fc = SPEAKER_FRONT_CENTER;
+        let lfe = SPEAKER_LOW_FREQUENCY;
+        let (bl, br, bc) = (SPEAKER_BACK_LEFT, SPEAKER_BACK_RIGHT, SPEAKER_BACK_CENTER);
+        let (sl, sr) = (SPEAKER_SIDE_LEFT, SPEAKER_SIDE_RIGHT);
+        for (name, mask) in [
+            ("2.1", fl | fr | lfe),
+            ("3.0", fl | fr | fc),
+            ("3.1", fl | fr | fc | lfe),
+            ("4.0 back centre", fl | fr | fc | bc),
+            ("quad", fl | fr | bl | br),
+            ("5.0", fl | fr | fc | sl | sr),
+            ("5.1", fl | fr | fc | lfe | bl | br),
+            ("7.1", fl | fr | fc | lfe | bl | br | sl | sr),
+        ] {
+            for lit in 0..mask.count_ones() as usize {
+                assert_close(
+                    decode_one_speaker(mask, lit),
+                    expected(mask, lit),
+                    &format!("{name}, channel {lit}"),
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_audit_cases_land_where_they_belong() {
+        // A tagged 2.1 file's LFE is excluded (it used to be treated as centre).
+        let lfe_only = decode_one_speaker(
+            SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT | SPEAKER_LOW_FREQUENCY,
+            2,
+        );
+        assert_eq!(lfe_only, [0.0, 0.0]);
+        // A tagged 3.1 file's centre reaches both sides equally (it used to
+        // land in the left speaker only).
+        let centre = decode_one_speaker(
+            SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT | SPEAKER_FRONT_CENTER | SPEAKER_LOW_FREQUENCY,
+            2,
+        );
+        assert!(
+            centre[0] > 0.0 && (centre[0] - centre[1]).abs() < 1e-7,
+            "{centre:?}"
+        );
+    }
+
+    #[test]
+    fn a_standard_order_5_1_file_folds_bit_identically_to_the_count_based_fold() {
+        let mask = SPEAKER_FRONT_LEFT
+            | SPEAKER_FRONT_RIGHT
+            | SPEAKER_FRONT_CENTER
+            | SPEAKER_LOW_FREQUENCY
+            | SPEAKER_BACK_LEFT
+            | SPEAKER_BACK_RIGHT;
+        let weights = layout_fold_weights(mask).unwrap();
+        let mut state = 0x1234_5678_u32;
+        for _ in 0..2_000 {
+            let frame: Vec<f32> = (0..6)
+                .map(|_| {
+                    state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (state >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0
+                })
+                .collect();
+            let by_layout = downmix_frame_by_layout(&frame, &weights);
+            let by_count = downmix_frame_to_stereo(&frame);
+            assert_eq!(by_layout[0].to_bits(), by_count[0].to_bits());
+            assert_eq!(by_layout[1].to_bits(), by_count[1].to_bits());
+        }
+    }
+
+    #[test]
+    fn an_undeclared_or_uncovered_layout_keeps_the_count_based_fold() {
+        let frame = [0.1_f32, 0.2, 0.3, 0.4];
+        let count_based = downmix_frame_to_stereo(&frame).to_vec();
+        // No mask: today's fold.
+        let (untagged, _) = fold_interleaved_above_stereo_to_stereo(frame.to_vec(), 4, None);
+        assert_eq!(untagged, count_based);
+        // A front-left-of-centre speaker (0x40) is not in the table.
+        let uncovered = SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT | 0x40 | SPEAKER_FRONT_CENTER;
+        let (fallback, _) =
+            fold_interleaved_above_stereo_to_stereo(frame.to_vec(), 4, Some(uncovered));
+        assert_eq!(fallback, count_based);
+    }
+
+    #[test]
+    fn only_a_real_extensible_mask_counts_as_declared() {
+        let quad =
+            SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT | SPEAKER_BACK_LEFT | SPEAKER_BACK_RIGHT;
+        let frames = vec![vec![0.0_f32; 4]; 4];
+        let tagged = extensible_wav(quad, 4, &frames);
+        assert_eq!(wav_extensible_channel_mask(&tagged, 4), Some(quad));
+        // Mask that disagrees with the channel count, or zero: untagged.
+        assert_eq!(
+            wav_extensible_channel_mask(&extensible_wav(0x7, 4, &frames), 4),
+            None
+        );
+        assert_eq!(
+            wav_extensible_channel_mask(&extensible_wav(0, 4, &frames), 4),
+            None
+        );
+        // Plain PCM: untagged.
+        let plain = plain_pcm_wav(4);
+        assert_eq!(wav_extensible_channel_mask(&plain, 4), None);
+        // Not a WAV at all.
+        assert_eq!(wav_extensible_channel_mask(b"OggS\0\0\0\0", 4), None);
+    }
+
+    fn plain_pcm_wav(channels: u16) -> Vec<u8> {
+        let mut out = Vec::new();
+        let block_align = channels * 2;
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&(36u32 + 8).to_le_bytes());
+        out.extend_from_slice(b"WAVE");
+        out.extend_from_slice(b"fmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&channels.to_le_bytes());
+        out.extend_from_slice(&48_000u32.to_le_bytes());
+        out.extend_from_slice(&(48_000 * u32::from(block_align)).to_le_bytes());
+        out.extend_from_slice(&block_align.to_le_bytes());
+        out.extend_from_slice(&16u16.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&8u32.to_le_bytes());
+        out.extend_from_slice(&[0u8; 8]);
+        out
     }
 
     #[test]
