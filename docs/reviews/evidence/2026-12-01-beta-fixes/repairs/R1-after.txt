@@ -1,0 +1,15 @@
+R1 AFTER the fix
+commit: d875799 + the R1 fix, test and fixture (committed as the R1 commit)
+command: bash -c cd src-tauri && cargo +stable test --target-dir target/codex-rc --test chained_ogg_external
+output:
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.50s
+     Running tests\chained_ogg_external.rs (target/codex-rc\debug\build\yes-master/c2d05234b82ab71c\out\chained_ogg_external-c2d05234b82ab71c.exe)
+
+running 3 tests
+test every_section_of_an_externally_muxed_chain_is_decoded ... ok
+test the_import_duration_is_the_audio_that_is_delivered ... ok
+test the_waveform_draws_every_section ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+exit 0

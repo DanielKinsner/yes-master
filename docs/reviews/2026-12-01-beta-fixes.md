@@ -901,6 +901,58 @@ stuck bar or Cancel) stays green; full frontend suite 1,031 passed.
 small one. **Expect:** the small one stays open when the large one finishes
 loading, and the message names the small one.
 
+### R1: a chained Ogg delivers every section (S8's contract, now true)
+
+**Reproduced** (`repairs/R1-before.txt`, `repairs/R1-probe-audit-files.txt`).
+On a committed ffmpeg-muxed fixture (three 0.2 s sections at 330, 363 and
+400 Hz) the decoder returned 9,792 frames, the last section only, while the
+import reported 0.612 s; all three new tests failed. The audit's own files
+gave its numbers exactly: `short-two` 9,792 frames (0.204 of 0.408 s),
+`short-long` 2.017 of 2.221 s, `twelve-short` 0.204 of 2.448 s; `long-short`,
+`packet-two` and a 2 s + 3 s chain decoded whole.
+
+**Cause** (read in Symphonia 0.5.5's Ogg reader). When a section starts, the
+reader probes that section's end to learn its length, which leaves its
+"current page" pointing at a page from elsewhere. The section's first audio
+is already queued, but packets are only handed out for the stream of the
+current page, so the queue waits for the section's next page. A long section
+has one and recovers; a short section that fits in ONE audio page (how ffmpeg
+packs 0.2 s of Vorbis) does not: the next page is the next section's start,
+the reader resets, and the queued audio is discarded. The last section always
+survived because its end probe stops on its own last page. S8's tests used the
+crate's own encoder, whose page packing hid this.
+
+**Changed** (`src-tauri/src/decode.rs`). A chained Ogg is split into its
+sections by reading page headers only (`ogg_sections`; a section starts at the
+first of a run of beginning-of-stream pages), and each section is decoded from
+its own byte range as a standalone Ogg (`FileRange`), so every section takes
+the ordinary single-stream path. Every section must match the first's format
+(S8's clear message otherwise) and must decode to its declared length,
+allowing 4,096 frames of codec padding; less fails with "Part of this file's
+audio could not be read…". The waveform of a chained file is drawn from the
+same section-by-section decode. Ordinary files never enter this path
+(`ogg_sections` returns nothing for non-Ogg and single-section Ogg), and a
+reset that still reaches the ordinary loop now fails clearly instead of
+continuing. As a side effect, the waveform of an ordinary Ogg no longer reads
+the file a second time to count frames (the header gives the same number).
+
+**Tests (ran):** `tests/chained_ogg_external.rs` on the committed fixture,
+running everywhere (no encoder): all three sections decoded, each section's
+own tone dominant in its own place and not quiet; the waveform covers all
+frames with signal in every third; the import duration equals the audio
+delivered. Before 0 of 3, after 3 of 3. S8's encoder-based chained tests (3),
+decode unit tests (23), contracts (54), hostile (8) and surface (2) pass. The
+audit's files after the fix: every one decodes whole and matches its import
+duration; the different-format chains still fail with S8's message.
+**Export baseline (D4) after R1: 987 fields, 0 differences, exit 0**
+(`export-r1.json`).
+
+**Hand test:** join two short `.ogg` files made by another tool (for example
+`copy /b first.ogg + second.ogg chained.ogg` in a Command Prompt, using two
+short clips exported from a DAW or converted with ffmpeg). Import it. **Expect:**
+the duration is both clips together, and playing to the end plays the first
+clip and then the second.
+
 ## Final verification (on `5ded177`, all sixteen slices)
 
 **Ran (this PC, this worktree):**

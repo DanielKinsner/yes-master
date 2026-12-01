@@ -723,3 +723,10 @@ included). Open requests are ordered (`projectRequest`); every flow captures
 `captureProject()` before its first await and checks it before dispatch and
 publish; a late play answer no longer stops the new project. Before 1/8,
 after 8/8; frontend 1,031 passed.
+
+**R1 (2026-12-01).** Reproduced (ffmpeg-muxed short sections: only the last
+section decoded while import reported the full length; audit numbers matched
+exactly). A chained Ogg is split by page headers and each section decoded as a
+standalone file; each section must deliver its declared length (padding
+allowed) or the import fails clearly. Before 0/3, after 3/3 on a committed
+12.5 KB synthetic fixture; S8 tests green; D4 baseline 0 differences.

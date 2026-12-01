@@ -161,24 +161,304 @@ fn check_chained_section(first: SectionShape, next: SectionShape) -> CommandResu
     Ok(())
 }
 
-/// Beta-fix S8: a chained stream (for example two Ogg streams back to back)
-/// signals `ResetRequired` at each boundary. Both packet loops used to treat
-/// that as a clean end of file, so only the first section was imported and
-/// the import reported success. Now the track list is re-read and the decoder
-/// rebuilt; the loop keeps appending when the next section has the same
-/// sample rate and channel count, and fails clearly when it does not.
-fn continue_after_reset(
-    format: &dyn FormatReader,
-    first: SectionShape,
-) -> CommandResult<(u32, Box<dyn Decoder>)> {
-    let track = first_decodable_track(format.tracks()).ok_or_else(|| {
-        CommandError::Decode("a chained section of this file has no decodable audio".to_string())
-    })?;
-    check_chained_section(first, SectionShape::of(track)?)?;
-    let decoder = symphonia::default::get_codecs()
-        .make(&track.codec_params, &DecoderOptions::default())
-        .map_err(|e| CommandError::Decode(e.to_string()))?;
-    Ok((track.id, decoder))
+/// A chained stream that was not split into its sections (see
+/// [`ogg_sections`]) signals `ResetRequired` at a section boundary. Repair R1:
+/// continuing past that reset in one reader silently lost short sections
+/// (Symphonia's end-of-stream probe leaves its current page elsewhere, so a
+/// section whose audio fits in one page was dropped at the next reset). Every
+/// well-formed chained Ogg is now split before decoding, so a reset here
+/// means a chain that cannot be read completely: fail clearly, never a
+/// silent partial.
+const UNSPLIT_CHAIN_MESSAGE: &str = "This file joins audio sections in a way that can't be \
+     read completely, so it can't be imported as one track. Convert it to a single file and \
+     import it again.";
+
+/// A section delivered noticeably less audio than it declares (repair R1).
+const PARTIAL_SECTION_MESSAGE: &str = "Part of this file's audio could not be read, so it \
+     can't be imported as one track. Convert it to a single file and import it again.";
+
+/// Codec padding allowed between a section's declared length and the frames
+/// it decodes to: one long Vorbis half-block and then some. A missing section
+/// or a lost audio page is far larger.
+const SECTION_PADDING_FRAMES: u64 = 4_096;
+
+/// Repair R1: the byte ranges of a chained Ogg file's physical streams
+/// (sections), read from page headers only; nothing is decoded. A section
+/// starts at the first of a run of beginning-of-stream pages. `Ok(None)` for
+/// anything that is not Ogg, that does not walk cleanly page by page, or that
+/// has a single section, so ordinary files take the ordinary path unchanged.
+fn ogg_sections(path: &Path) -> CommandResult<Option<Vec<std::ops::Range<u64>>>> {
+    use std::io::{BufReader, Read};
+    let file = std::fs::File::open(path).map_err(|e| CommandError::Io(e.to_string()))?;
+    let len = file
+        .metadata()
+        .map_err(|e| CommandError::Io(e.to_string()))?
+        .len();
+    let mut reader = BufReader::new(file);
+    let mut header = [0u8; 27];
+    let mut lacing = [0u8; 255];
+    let mut starts = Vec::new();
+    let mut previous_was_first_page = false;
+    let mut pos = 0u64;
+    while pos < len {
+        if reader.read_exact(&mut header).is_err() || &header[..4] != b"OggS" {
+            return Ok(None);
+        }
+        let segments = usize::from(header[26]);
+        if reader.read_exact(&mut lacing[..segments]).is_err() {
+            return Ok(None);
+        }
+        let body: u64 = lacing[..segments].iter().map(|&b| u64::from(b)).sum();
+        let first_page = header[5] & 0x02 != 0;
+        if first_page && !previous_was_first_page {
+            starts.push(pos);
+        }
+        previous_was_first_page = first_page;
+        pos += 27 + segments as u64 + body;
+        reader
+            .seek_relative(body as i64)
+            .map_err(|e| CommandError::Io(e.to_string()))?;
+    }
+    if starts.len() < 2 {
+        return Ok(None);
+    }
+    let ends = starts.iter().skip(1).copied().chain(std::iter::once(len));
+    Ok(Some(starts.iter().zip(ends).map(|(&s, e)| s..e).collect()))
+}
+
+/// A window onto one byte range of a file, so one section of a chained Ogg
+/// is read exactly as if it were a whole file (repair R1).
+struct FileRange {
+    file: std::fs::File,
+    start: u64,
+    len: u64,
+    pos: u64,
+}
+
+impl FileRange {
+    fn open(path: &Path, range: &std::ops::Range<u64>) -> std::io::Result<Self> {
+        use std::io::Seek;
+        let mut file = std::fs::File::open(path)?;
+        file.seek(std::io::SeekFrom::Start(range.start))?;
+        Ok(Self {
+            file,
+            start: range.start,
+            len: range.end.saturating_sub(range.start),
+            pos: 0,
+        })
+    }
+}
+
+impl std::io::Read for FileRange {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let left = self.len.saturating_sub(self.pos);
+        let want = buf.len().min(usize::try_from(left).unwrap_or(usize::MAX));
+        if want == 0 {
+            return Ok(0);
+        }
+        let n = self.file.read(&mut buf[..want])?;
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
+impl std::io::Seek for FileRange {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        let target = match to {
+            std::io::SeekFrom::Start(n) => i128::from(n),
+            std::io::SeekFrom::End(d) => i128::from(self.len) + i128::from(d),
+            std::io::SeekFrom::Current(d) => i128::from(self.pos) + i128::from(d),
+        };
+        let target = u64::try_from(target).map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "seek before the start of the section",
+            )
+        })?;
+        self.file
+            .seek(std::io::SeekFrom::Start(self.start + target))?;
+        self.pos = target;
+        Ok(target)
+    }
+}
+
+impl symphonia::core::io::MediaSource for FileRange {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+    fn byte_len(&self) -> Option<u64> {
+        Some(self.len)
+    }
+}
+
+/// Every packet of `track_id`, decoded and sanitized, appended to `samples`
+/// (interleaved). Shared by the whole-file decode and each chained section.
+fn decode_packets(
+    format: &mut dyn FormatReader,
+    track_id: u32,
+    decoder: &mut dyn Decoder,
+    samples: &mut Vec<f32>,
+    observed_channel_count: &mut Option<u16>,
+) -> CommandResult<()> {
+    let mut sample_buf: Option<SampleBuffer<f32>> = None;
+    loop {
+        let packet = match format.next_packet() {
+            Ok(p) => p,
+            Err(SymphoniaError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                break;
+            }
+            Err(SymphoniaError::ResetRequired) => {
+                return Err(CommandError::Decode(UNSPLIT_CHAIN_MESSAGE.to_string()));
+            }
+            Err(e) => return Err(CommandError::Decode(e.to_string())),
+        };
+        if packet.track_id() != track_id {
+            continue;
+        }
+        let decoded: AudioBufferRef = match decoder.decode(&packet) {
+            Ok(d) => d,
+            Err(SymphoniaError::IoError(_)) => continue,
+            Err(SymphoniaError::DecodeError(_)) => continue,
+            Err(e) => return Err(CommandError::Decode(e.to_string())),
+        };
+        let actual_channel_count = decoded_channel_count(&decoded)?;
+        reconcile_decoded_channel_count(observed_channel_count, actual_channel_count)?;
+        if sample_buf.is_none() {
+            let spec = *decoded.spec();
+            let duration = decoded.capacity() as u64;
+            sample_buf = Some(SampleBuffer::<f32>::new(duration, spec));
+        }
+        let sbuf = sample_buf.as_mut().unwrap();
+        sbuf.copy_interleaved_ref(decoded);
+        // Hostile-input boundary (D1, 2026-07-03): a float WAV can carry
+        // any bit pattern — NaN/±Inf here would poison analysis, the live
+        // chain, and the rendered file (NaN × gain stays NaN all the way
+        // to the WAV writer). Zero non-finite samples and clamp to ±64
+        // (+36 dBFS, far beyond any real program material) so a crafted
+        // file can't blow out the engine's f32 headroom either.
+        samples.extend(sbuf.samples().iter().map(|s| {
+            if s.is_finite() {
+                s.clamp(-64.0, 64.0)
+            } else {
+                0.0
+            }
+        }));
+    }
+    Ok(())
+}
+
+/// Repair R1: decode a chained Ogg section by section, each from its own byte
+/// range as a standalone file, so every section takes Symphonia's ordinary
+/// single-stream path. Every section must match the first's format (S8's
+/// clear failure otherwise) and deliver its declared length, allowing codec
+/// padding. Returns interleaved samples, the rate and the decoded channels.
+fn decode_ogg_sections(
+    path: &Path,
+    sections: &[std::ops::Range<u64>],
+) -> CommandResult<(Vec<f32>, u32, u16)> {
+    let mut samples = Vec::new();
+    let mut observed_channel_count: Option<u16> = None;
+    let mut first: Option<SectionShape> = None;
+    for range in sections {
+        let source = FileRange::open(path, range).map_err(|e| CommandError::Io(e.to_string()))?;
+        let mss = MediaSourceStream::new(Box::new(source), Default::default());
+        let mut hint = Hint::new();
+        hint.with_extension("ogg");
+        let mut format = symphonia::default::get_probe()
+            .format(
+                &hint,
+                mss,
+                &FormatOptions::default(),
+                &MetadataOptions::default(),
+            )
+            .map_err(|e| CommandError::Decode(e.to_string()))?
+            .format;
+        let track = first_decodable_track(format.tracks())
+            .ok_or_else(|| {
+                CommandError::Decode(
+                    "a chained section of this file has no decodable audio".to_string(),
+                )
+            })?
+            .clone();
+        let shape = SectionShape::of(&track)?;
+        match first {
+            None => first = Some(shape),
+            Some(first) => check_chained_section(first, shape)?,
+        }
+        let mut decoder = symphonia::default::get_codecs()
+            .make(&track.codec_params, &DecoderOptions::default())
+            .map_err(|e| CommandError::Decode(e.to_string()))?;
+        let before = samples.len();
+        decode_packets(
+            &mut *format,
+            track.id,
+            &mut *decoder,
+            &mut samples,
+            &mut observed_channel_count,
+        )?;
+        let channels = usize::from(
+            observed_channel_count
+                .or(shape.channels.and_then(|c| u16::try_from(c).ok()))
+                .unwrap_or(2)
+                .max(1),
+        );
+        let frames = ((samples.len() - before) / channels) as u64;
+        if let Some(declared) = track.codec_params.n_frames {
+            if frames.saturating_add(SECTION_PADDING_FRAMES) < declared {
+                return Err(CommandError::Decode(PARTIAL_SECTION_MESSAGE.to_string()));
+            }
+        }
+    }
+    let first = first.ok_or_else(|| CommandError::Decode("no decodable track".to_string()))?;
+    let channels = observed_channel_count
+        .or(first.channels.and_then(|c| u16::try_from(c).ok()))
+        .unwrap_or(2)
+        .max(1);
+    Ok((samples, first.sample_rate, channels))
+}
+
+/// The waveform envelope of already-decoded interleaved samples, binned the
+/// same way as [`decode_to_peaks`] bins while it streams.
+fn peaks_from_interleaved(
+    samples: &[f32],
+    channels: usize,
+    sample_rate: u32,
+    target_pixels: u32,
+) -> DecodedPeaks {
+    let channels = channels.max(1);
+    let total_frames = (samples.len() / channels) as u64;
+    let samples_per_pixel = if total_frames > 0 {
+        ((total_frames as f64 / target_pixels as f64).ceil() as u32).max(1)
+    } else {
+        (sample_rate / 50).max(1)
+    };
+    let mut channel_peaks = vec![Vec::with_capacity(target_pixels as usize); channels];
+    let mut running_max = vec![0.0_f32; channels];
+    let mut window_frames: u64 = 0;
+    for frame in samples.chunks_exact(channels) {
+        for (ch, &v) in frame.iter().enumerate() {
+            running_max[ch] = running_max[ch].max(v.abs());
+        }
+        window_frames += 1;
+        if window_frames >= u64::from(samples_per_pixel) {
+            for ch in 0..channels {
+                channel_peaks[ch].push(running_max[ch]);
+                running_max[ch] = 0.0;
+            }
+            window_frames = 0;
+        }
+    }
+    if window_frames > 0 {
+        for ch in 0..channels {
+            channel_peaks[ch].push(running_max[ch]);
+        }
+    }
+    DecodedPeaks {
+        channels: channel_peaks,
+        samples_per_pixel,
+        total_samples: total_frames,
+        sample_rate,
+    }
 }
 
 /// Beta-fix S8: an Ogg file's length across all of its chained sections,
@@ -247,6 +527,17 @@ pub fn decode_full(path: &Path) -> CommandResult<DecodedPcm> {
 }
 
 fn decode_full_inner(path: &Path) -> CommandResult<DecodedPcm> {
+    // Repair R1: a chained Ogg is decoded section by section.
+    if let Some(sections) = ogg_sections(path)? {
+        let (samples, sample_rate, channels) = decode_ogg_sections(path, &sections)?;
+        // Ogg declares no speaker mask the fold could use; fold by count.
+        let (samples, channels) = fold_interleaved_above_stereo_to_stereo(samples, channels, None);
+        return Ok(DecodedPcm {
+            samples,
+            sample_rate,
+            channels,
+        });
+    }
     let file_size_bytes = std::fs::metadata(path)
         .map_err(|e| CommandError::Io(e.to_string()))?
         .len();
@@ -271,9 +562,8 @@ fn decode_full_inner(path: &Path) -> CommandResult<DecodedPcm> {
         .iter()
         .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
         .ok_or_else(|| CommandError::Decode("no decodable track".to_string()))?;
-    let mut stream_track_id = track.id;
-    let first_section = SectionShape::of(track)?;
-    let sample_rate = first_section.sample_rate;
+    let stream_track_id = track.id;
+    let sample_rate = SectionShape::of(track)?.sample_rate;
     let channel_count = track
         .codec_params
         .channels
@@ -287,56 +577,15 @@ fn decode_full_inner(path: &Path) -> CommandResult<DecodedPcm> {
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|e| CommandError::Decode(e.to_string()))?;
 
-    let mut sample_buf: Option<SampleBuffer<f32>> = None;
     let mut observed_channel_count: Option<u16> = None;
     let mut samples: Vec<f32> = Vec::with_capacity(estimated_capacity);
-
-    loop {
-        let packet = match format.next_packet() {
-            Ok(p) => p,
-            Err(SymphoniaError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
-                break;
-            }
-            Err(SymphoniaError::ResetRequired) => {
-                (stream_track_id, decoder) = continue_after_reset(&*format, first_section)?;
-                // The new section's decoder may produce larger packets.
-                sample_buf = None;
-                continue;
-            }
-            Err(e) => return Err(CommandError::Decode(e.to_string())),
-        };
-        if packet.track_id() != stream_track_id {
-            continue;
-        }
-        let decoded: AudioBufferRef = match decoder.decode(&packet) {
-            Ok(d) => d,
-            Err(SymphoniaError::IoError(_)) => continue,
-            Err(SymphoniaError::DecodeError(_)) => continue,
-            Err(e) => return Err(CommandError::Decode(e.to_string())),
-        };
-        let actual_channel_count = decoded_channel_count(&decoded)?;
-        reconcile_decoded_channel_count(&mut observed_channel_count, actual_channel_count)?;
-        if sample_buf.is_none() {
-            let spec = *decoded.spec();
-            let duration = decoded.capacity() as u64;
-            sample_buf = Some(SampleBuffer::<f32>::new(duration, spec));
-        }
-        let sbuf = sample_buf.as_mut().unwrap();
-        sbuf.copy_interleaved_ref(decoded);
-        // Hostile-input boundary (D1, 2026-07-03): a float WAV can carry
-        // any bit pattern — NaN/±Inf here would poison analysis, the live
-        // chain, and the rendered file (NaN × gain stays NaN all the way
-        // to the WAV writer). Zero non-finite samples and clamp to ±64
-        // (+36 dBFS, far beyond any real program material) so a crafted
-        // file can't blow out the engine's f32 headroom either.
-        samples.extend(sbuf.samples().iter().map(|s| {
-            if s.is_finite() {
-                s.clamp(-64.0, 64.0)
-            } else {
-                0.0
-            }
-        }));
-    }
+    decode_packets(
+        &mut *format,
+        stream_track_id,
+        &mut *decoder,
+        &mut samples,
+        &mut observed_channel_count,
+    )?;
 
     let channels = observed_channel_count.unwrap_or(channel_count);
     // Above-stereo sources fold to stereo AT DECODE (owner decision,
@@ -612,6 +861,17 @@ pub fn decode_to_peaks(path: &Path, target_pixels: u32) -> CommandResult<Decoded
 
 fn decode_to_peaks_inner(path: &Path, target_pixels: u32) -> CommandResult<DecodedPeaks> {
     let target_pixels = clamp_waveform_target_pixels(target_pixels);
+    // Repair R1: a chained Ogg draws every section; its length is the audio
+    // actually decoded, not the first section's header.
+    if let Some(sections) = ogg_sections(path)? {
+        let (samples, sample_rate, channels) = decode_ogg_sections(path, &sections)?;
+        return Ok(peaks_from_interleaved(
+            &samples,
+            usize::from(channels),
+            sample_rate,
+            target_pixels,
+        ));
+    }
     let file = std::fs::File::open(path).map_err(|e| CommandError::Io(e.to_string()))?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
@@ -633,20 +893,15 @@ fn decode_to_peaks_inner(path: &Path, target_pixels: u32) -> CommandResult<Decod
         .iter()
         .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
         .ok_or_else(|| CommandError::Decode("no decodable track".to_string()))?;
-    let mut stream_track_id = track.id;
-    let first_section = SectionShape::of(track)?;
-    let sample_rate = first_section.sample_rate;
+    let stream_track_id = track.id;
+    let sample_rate = SectionShape::of(track)?.sample_rate;
     let channel_count = track
         .codec_params
         .channels
         .map(|c| c.count())
         .unwrap_or(2)
         .max(1);
-    // Beta-fix S8: a chained Ogg's header covers only its first section.
-    let total_frames = match ogg_chained_frames(path)? {
-        Some(frames) => frames,
-        None => track.codec_params.n_frames.unwrap_or(0),
-    };
+    let total_frames = track.codec_params.n_frames.unwrap_or(0);
 
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
@@ -672,10 +927,7 @@ fn decode_to_peaks_inner(path: &Path, target_pixels: u32) -> CommandResult<Decod
                 break;
             }
             Err(SymphoniaError::ResetRequired) => {
-                (stream_track_id, decoder) = continue_after_reset(&*format, first_section)?;
-                // The new section's decoder may produce larger packets.
-                sample_buf = None;
-                continue;
+                return Err(CommandError::Decode(UNSPLIT_CHAIN_MESSAGE.to_string()));
             }
             Err(e) => return Err(CommandError::Decode(e.to_string())),
         };
