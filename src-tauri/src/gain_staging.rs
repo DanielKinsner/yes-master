@@ -17,9 +17,10 @@
 //! runs a fresh limiter, built as the chain builds it, over that signal times
 //! the drive, followed by the chain's post-limiter stages, the export's
 //! sample-rate conversion and its qualified finalizer. The drive is chosen on
-//! the **delivered** loudness (rule 3). The last pass is the delivered audio;
-//! a test pins that it equals a chain built from the resolved gains, bit for
-//! bit.
+//! the **delivered** loudness (rule 3). The last pass is the delivered audio,
+//! except on Reach target's peak-check stop, which delivers its best pass,
+//! rendered once more (V1, 2026-11-30); a test pins that the delivered audio
+//! equals a chain built from the resolved gains, bit for bit.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -382,6 +383,15 @@ const PROGRESS_CHUNK_FRAMES: usize = 4096;
 /// The share of an export's progress the stage capture takes.
 const CAPTURE_PROGRESS: f32 = 0.4;
 
+/// The share of an export's progress each search pass takes after the stage
+/// capture: an equal share per possible pass, and for Reach target one more,
+/// because its peak-check stop renders the delivered pass once more (V1).
+/// That render then still moves the bar even after the last allowed pass.
+fn pass_progress_span(priority: LoudnessPriority, max_passes: usize) -> f32 {
+    let renders = max_passes + usize::from(priority == LoudnessPriority::ReachTarget);
+    0.6 / renders as f32
+}
+
 fn capture_stages(
     chain: &mut MasteringChain,
     samples: &[f32],
@@ -634,9 +644,9 @@ fn search_drive(
             return Err(cancel_error());
         }
         // Progress keeps moving through every pass: 0.4 for the stages, then
-        // an equal share per possible pass.
+        // an equal share per possible render.
         let passes = history.len();
-        let span = 0.6 / max_passes as f32;
+        let span = pass_progress_span(priority, max_passes);
         let pass_start = CAPTURE_PROGRESS + span * passes as f32;
         let (delivered, measured, load) =
             render_pass(drive, &|f: f32| progress(pass_start + span * 0.8 * f))?;
@@ -673,10 +683,9 @@ fn search_drive(
             if cancelled(cancel) {
                 return Err(cancel_error());
             }
-            let from = (CAPTURE_PROGRESS + span * history.len() as f32).min(1.0);
-            let (again, again_measured, again_load) = render_pass(chosen.drive_db, &|f: f32| {
-                progress(from + (1.0 - from) * 0.8 * f)
-            })?;
+            let from = CAPTURE_PROGRESS + span * history.len() as f32;
+            let (again, again_measured, again_load) =
+                render_pass(chosen.drive_db, &|f: f32| progress(from + span * 0.8 * f))?;
             // Every pass is a pure function of its drive, so this equals the
             // recorded pass; report what is delivered either way (rule 9).
             debug_assert_eq!(again_load.to_bits(), chosen.load_db.to_bits());
@@ -1496,6 +1505,19 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// V1: Reach target's progress keeps a share for the render of its
+    /// delivered pass, so even a peak-check stop on the last allowed pass
+    /// does not show 100% while it renders. Clean's shares are unchanged.
+    #[test]
+    fn a_re_render_keeps_a_share_of_the_progress_bar() {
+        let clean = pass_progress_span(LoudnessPriority::Clean, MAX_PASSES);
+        assert_eq!(clean, 0.6 / MAX_PASSES as f32);
+        let reach = pass_progress_span(LoudnessPriority::ReachTarget, MAX_PASSES_REACH_TARGET);
+        let after_last = CAPTURE_PROGRESS + reach * MAX_PASSES_REACH_TARGET as f32;
+        assert!(after_last + reach * 0.8 < 1.0, "{after_last}");
+        assert!((after_last + reach - 1.0).abs() < 1e-6, "{after_last}");
     }
 
     #[test]

@@ -2417,12 +2417,13 @@ fn try_spawn_lufs_preview_worker(
                                 )),
                             });
                             // ... then its chain's real landing, measured
-                            // before the exact search so it lands about
-                            // 1.5 s later on a 4-minute song and always
-                            // reaches the audio thread before the exact
-                            // result. When the exact result keeps these
-                            // gains, settle then reuses this measurement:
-                            // no step.
+                            // before the exact search so it always reaches
+                            // the audio thread before the exact result (it
+                            // renders the whole song again: about 6.5 s
+                            // after the estimate on the 4-minute reference
+                            // song, release build). When the exact result
+                            // keeps these gains, settle then reuses this
+                            // measurement: no step.
                             if landing_enabled && !cancelled.load(Ordering::Relaxed) {
                                 let measured = preparation_cache::measure_for_device(
                                     &pcm,

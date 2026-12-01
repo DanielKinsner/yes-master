@@ -1033,6 +1033,7 @@ fn a_peak_check_stop_delivers_its_best_pass() {
     export.volume_match = false;
     let rate = encoding.delivery_rate(export.effective_sample_rate(pcm.sample_rate));
     let bits = encoding.delivery_bits(export.effective_bit_depth());
+    let trace = std::cell::RefCell::new(Vec::new());
     let outcome = render_export(
         &pcm.samples,
         pcm.sample_rate,
@@ -1041,11 +1042,21 @@ fn a_peak_check_stop_delivers_its_best_pass() {
         rate,
         bits,
         None,
-        &|_| {},
+        &|f| trace.borrow_mut().push(f),
     )
     .unwrap()
     .expect("active");
     assert_eq!(outcome.stop, DriveStop::PeakCheck);
+    // The progress bar keeps moving through the render of the delivered
+    // pass, below 100% until it ends.
+    let trace = trace.into_inner();
+    assert!(trace.windows(2).all(|w| w[1] >= w[0]), "monotonic");
+    assert_eq!(trace.last(), Some(&1.0));
+    let searched = 0.4 + 0.6 / 9.0 * outcome.passes as f32;
+    assert!(
+        trace.iter().any(|&f| f > searched + 1e-4 && f < 1.0),
+        "the extra render moves the bar"
+    );
     let passes = &outcome.history;
     let k = outcome.delivered_pass;
     assert_eq!(passes.len(), outcome.passes);
