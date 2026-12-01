@@ -110,6 +110,35 @@ const SCENARIOS = [
       }
     },
   },
+  {
+    name: "clean", label: "back-to-standard-dialog", scenarioId: "S-F1",
+    purpose: "Beta-fix S6: the Back to Standard confirmation contains focus; Escape stays in Advanced and restores its opener.",
+    viewports: [MIN_DESKTOP, LAPTOP], settle: "ready",
+    assert: async (page, report) => {
+      const toAdvanced = page.locator("button.top-advanced", { hasText: /^Advanced$/ });
+      if (await toAdvanced.count()) await toAdvanced.click();
+      // An Advanced-only style makes the return need confirmation.
+      await page.locator(".tile-row button.tile", { hasText: "Spatial" }).click();
+      const back = page.getByRole("button", { name: "‹ Back to Standard", exact: true });
+      await back.focus();
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("dialog", { name: "Back to Standard", exact: true });
+      await dialog.waitFor({ state: "visible" });
+      if (!await dialog.evaluate(el => el.contains(document.activeElement))) {
+        report("S6: focus did not move into the Back to Standard dialog");
+      }
+      for (const key of ["Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Shift+Tab", "Shift+Tab", "Shift+Tab"]) {
+        await page.keyboard.press(key);
+        if (!await dialog.evaluate(el => el.contains(document.activeElement))) {
+          report(`S6: ${key} escaped the Back to Standard dialog`);
+        }
+      }
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "‹ Back to Standard");
+      if (await back.count() !== 1) report("S6: Escape left Advanced");
+    },
+  },
   { name:"album-warning", label:"album-new-formats", scenarioId:"S-F2", purpose:"New-format Album controls, delivered identity and per-track paths.", viewports:[MIN_DESKTOP], settle:"album-ready", drive:async page => {
     for (const [format,label] of [['flac','FLAC'],['m4a','AAC / M4A'],['aac','AAC (ADTS)'],['ogg','Ogg Vorbis'],['aiff','AIFF']]) {
       const close = page.getByRole('button',{name:'Close Album receipt',exact:true});

@@ -9,6 +9,7 @@ import { useTrackMaster } from "./hooks/useTrackMaster";
 import { useTrackReorder } from "./hooks/useTrackReorder";
 import { useNavigationMachine } from "./hooks/useNavigationMachine";
 import { useFirstRunGuide } from "./hooks/useFirstRunGuide";
+import { useModalDialogFocus } from "./hooks/useModalDialogFocus";
 import { StandardView } from "./components/StandardView";
 import { TrackIdentity } from "./components/TrackIdentity";
 import { FirstRunOverlay } from "./components/FirstRunOverlay";
@@ -1156,6 +1157,20 @@ function BackToStandardConfirm({
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const disabled = saving || busy;
+  // Beta-fix S6: the same focus behaviour as the app's other dialogs. Focus
+  // moves in, Tab stays inside, Escape takes the safe choice (stay in
+  // Advanced) and focus returns to the control that opened it. Before S6 focus
+  // stayed behind the dialog and Tab reached the controls under it.
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
+  const restoreFocus = useModalDialogFocus(dialogRef, () => {
+    if (!disabledRef.current) cancel();
+  });
+  const cancel = () => {
+    onCancel();
+    restoreFocus();
+  };
   const handleSave = async () => {
     const trimmed = name.trim();
     if (!trimmed || disabled) return;
@@ -1169,7 +1184,14 @@ function BackToStandardConfirm({
     }
   };
   return (
-    <div className="modal-scrim" role="dialog" aria-modal="true" aria-label="Back to Standard">
+    <div
+      ref={dialogRef}
+      tabIndex={-1}
+      className="modal-scrim"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Back to Standard"
+    >
       <div className="modal-card">
         <h2 className="modal-title">Back to Standard</h2>
         <p className="modal-body">
@@ -1198,7 +1220,7 @@ function BackToStandardConfirm({
           </button>
         </div>
         <div className="modal-actions">
-          <button type="button" className="ghost-btn" disabled={disabled} onClick={onCancel}>Cancel</button>
+          <button type="button" className="ghost-btn" disabled={disabled} onClick={cancel}>Cancel</button>
           <button type="button" className="danger-btn" disabled={disabled} onClick={onReset}>Reset & continue</button>
         </div>
       </div>

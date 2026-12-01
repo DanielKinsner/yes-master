@@ -581,6 +581,62 @@ describe("App Standard<->Advanced view transitions", () => {
     });
   });
 
+  it("7c) the confirm modal behaves like a dialog: focus in, Tab trapped, Escape stays in Advanced and returns focus (beta-fix S6)", async () => {
+    seedViewMode("standard");
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession(makeSession(DIRTY_SETTINGS)));
+    const { root, container } = await mountApp();
+    await waitFor(() => {
+      expect(hasSidebar(container)).toBe(true);
+    });
+    const opener = affordance(container)!;
+    const pressKey = async (key: string, shiftKey = false) => {
+      await act(async () => {
+        (document.activeElement ?? document.body).dispatchEvent(
+          new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true }),
+        );
+      });
+    };
+
+    for (const close of ["Escape", "Cancel"] as const) {
+      await act(async () => {
+        opener.focus();
+      });
+      await click(opener);
+      await waitFor(() => {
+        expect(confirmDialog(container)).not.toBeNull();
+      });
+      const dialog = confirmDialog(container)!;
+      // Focus moved into the dialog.
+      expect(dialog.contains(document.activeElement)).toBe(true);
+      // Tab and Shift+Tab never reach the controls behind it.
+      for (const [key, shift] of [
+        ["Tab", false], ["Tab", false], ["Tab", false], ["Tab", false],
+        ["Tab", false], ["Tab", true], ["Tab", true], ["Tab", true],
+      ] as const) {
+        await pressKey(key, shift);
+        expect(dialog.contains(document.activeElement)).toBe(true);
+      }
+      if (close === "Escape") {
+        await pressKey("Escape");
+      } else {
+        await click(findButtonByText(container, "Cancel"));
+      }
+      await waitFor(() => {
+        expect(confirmDialog(container)).toBeNull();
+      });
+      // The safe choice: still in Advanced with the edits, opener focused.
+      expect(hasSidebar(container)).toBe(true);
+      expect(affordanceText(container)).toBe("‹ Back to Standard");
+      await waitFor(() => {
+        expect(document.activeElement).toBe(opener);
+      });
+    }
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
   it("7b) an Advanced-only style (Spatial) with no other edits is gated too; Reset lands on Universal with a selected tile (owner 2026-08-19)", async () => {
     seedViewMode("standard");
     mocks.api.loadRecentSession.mockResolvedValue(
