@@ -342,6 +342,163 @@ to grade before starting Tier 2.
 
 **FINAL CHECKPOINT: STOP** and report.
 
+## Addendum: repair slices R1 to R7 (2026-12-01, owner-approved)
+
+Sent by the planning session after a second independent audit
+(`test-output/audit-feature-branches-20261201/YES-Master-Feature-Branch-Audit.md`,
+git-ignored) re-run by the planning session against this branch. The audit is
+evidence, not instructions; this section is the spec. Each slice is a case
+where an earlier slice's own contract does not hold. They block the merge of
+this branch into the feature stack. The FINAL STOP includes them.
+
+### Owner decisions (Dan, 2026-12-01, relayed by the planning session)
+
+- All seven repairs go ahead.
+- R4: one active export job across Track and Album. An album export counts as
+  ONE job (one progress, one Cancel for the whole album render). Switching
+  views mid-export still shows that job's progress and its Cancel.
+- The merge and the release stay parked: nothing merges anywhere, nothing to
+  `main`, no tag, no deploy. The planning session merges into the feature
+  stack only when the owner says so.
+
+### Rules (a floor; the plan's rules still apply)
+
+- Small commits, one slice each; the plan's do-not-touch list and
+  environment rules.
+- Each slice: reproduce first and keep the failing run as evidence; fix the
+  cause; a regression test asserting the CORRECT behaviour; record it in the
+  review note and this ledger; log every deviation or judgment call.
+- **Evidence the owner asked for:** each repair's regression test FAILING on
+  the broken version and PASSING with the fix, both runs kept in the evidence
+  folder with the commit each ran on, the command and the output. The failing
+  run is the same test against the pre-fix code, not a different probe.
+- Verify against the actual diff: `npm test`; the affected Rust tests with the
+  slow lane; `npm run verify:headless` and the landing gate for any rendered UI
+  change; the D4 export baseline for anything touching decode or render. Run
+  the affected suites at the final commit, not only per slice.
+- The smallest change that makes the contract true is the right size.
+
+### R1. Chained Ogg: a short first section is silently lost (S8's contract)
+
+- Reproduce with the ffmpeg-muxed files in
+  `test-output/audit-beta-codec-20261201-1031/`: `short-two.ogg` (ffmpeg
+  decodes 19,072 frames, ~330 Hz then ~363 Hz; the decoder returned 9,792
+  frames of the second tone only while import reported 0.408 s),
+  `short-long.ogg` (2.221 s reported, 2.017 s decoded), `twelve-short.ogg`
+  (2.448 s reported, 0.204 s decoded). `long-short.ogg`, `packet-two.ogg` and
+  a 2 s + 3 s chain decode whole and must keep passing. The packet trace
+  (reset before any first-section packet is returned) is a lead, not a
+  diagnosis.
+- Outcome: every section's audio is delivered, in decode and in the waveform.
+  If it cannot be delivered, the import fails with the clear message; a
+  success with less audio than the import reports is never acceptable
+  (decoded frames can be checked against the summed declared length, allowing
+  codec padding). If only the clear failure ships, the review note says so
+  plainly.
+- Tests: a small committed externally muxed fixture (a few KB, synthetic sine
+  tones only, how it was made recorded); runs everywhere, not behind the
+  staged-encoder opt-in; asserts content from EACH section (tone energy).
+
+### R2. Autosave pruning can delete the copy it just made (S1's contract)
+
+- Reproduce: three existing `session.unreadable-*.json` copies stamped later
+  than `now`, then recover an unreadable session: the returned name no longer
+  exists, the original is gone, autosave is allowed.
+- Outcome: the copy made by this call is never pruned; the retention limit
+  applies to the other copies. Before `kept_as` is returned and the gate
+  opens, confirm the promised file exists; otherwise take the existing
+  could-not-keep path (gate closed, no-copy notice).
+- Test: a unit test with later-dated copies; existing S1 tests stay green.
+
+### R3. Project replacement: the user's latest action wins (S2's contract)
+
+- Reproduce: the six probes in `test-output/reaudit-probes-86cef198/probes.txt`
+  (they assert the faulty behaviour and pass today).
+- Outcome: (a) a project opened later is never replaced by one requested
+  earlier; a slow startup restore never replaces a project the user opened; a
+  dismissed Open dialog does not invalidate work in the current project.
+  (b) Track export, Album export, re-analysis, waveform and play capture the
+  project identity at the start of the action, before the first await, and
+  check it before dispatching native work as well as before publishing a
+  result; a render not yet dispatched when the project was replaced is not
+  started; one already dispatched still writes its file and shows no report
+  (Checkpoint 1 ruling). (c) A late play acknowledgement from the old project
+  does not stop or alter the new project's transport.
+- Tests: the six probes as correct-behaviour regressions, plus the owner's
+  case: open A, open B, force A's load to finish last; B stays active with its
+  own settings (selected song, B's setting values, feedback naming B) and
+  nothing of A is present. Keep the Checkpoint 1 point D test. Make the
+  identity easy to reuse from another callback (the feature stack's Smart
+  Match picker will need it at merge).
+
+### R4. One export owner from click to settle (S7's contract)
+
+- Reproduce: the two hook probes in
+  `test-output/planning-recheck-20261201/export-ownership-probes.txt` and the
+  browser probe `test-output/interface-reeval/probe.mjs` (this worktree).
+  Two quick Create Master clicks: the second click's dismissed save dialog
+  clears the first export's busy state. Track export running, switch to
+  Album: Cancel and progress vanish and Export Album starts a second native
+  render (also in released 0.9.2).
+- Outcome (one export at a time, owner decision above): from the first click
+  until that export's render command settles, no second export starts, Track
+  or Album, in either mode; the export button is disabled in both modes with
+  the existing "already running" reason; the running job's progress and
+  Cancel stay visible and working in both modes; only the call that owns the
+  export clears busy state; a double click opens one save dialog; Cancel is
+  offered only while it can still affect the file (once the file is written
+  and only report checks remain, show the finishing state without Cancel).
+  Reuse existing strings; any new sentence goes on the owner-wording list.
+- Tests: both hook probes as correct-behaviour assertions, and a rendered
+  check that Cancel is visible and Export Album disabled in Album mode during
+  a Track export.
+
+### R5. The export comparator must fail when exports differ
+
+- Reproduce: change one `decoded_pcm_sha256` in a copy of `export-s9.json`;
+  `compare_baseline.py` prints "1 differences" and exits 0.
+- Outcome: non-zero exit on any difference or missing entry. Keep BOTH
+  controls: a known match that exits 0 and a known one-checksum mismatch that
+  exits non-zero. Correct the evidence README where it overstates the Album
+  part (check the wording against the files).
+
+### R6. Number field: Escape restores the value after the field was cleared (S5)
+
+- Reproduce: Width 1.35, clear the field, type 0.4, Escape: shows
+  "Auto · 1.11" (an empty `onChange` publishes `null` at once).
+- Outcome: an empty draft stays local until commit; Escape restores the value
+  from before the edit; committing an empty field still means Auto.
+
+### R7. Export With Review contains keyboard focus (S6's sibling)
+
+- Reproduce: open it on a warning track, Tab past Adjust Settings and Export
+  Anyway: focus reaches Track Master and Album Master behind it; Escape leaves
+  it there.
+- Outcome: S6's modal behaviour: focus stays inside both ways, Escape means
+  Adjust Settings, focus returns to the opener. Reuse the S6 handling.
+
+### Merge notes the planning session asked to carry (information, not work)
+
+- A simulated merge of this branch into `claude/advanced-layout-06d0cc` at
+  `11ceeb9` conflicted in 10 files (`engine.rs`, `wire_shape.rs`, `App.tsx`,
+  three landing PNGs, `manifest.json`, `ExportReceiptCard.tsx`,
+  `VisualEqPanel.tsx`, `vercel.json`). `engine.rs` conflicts in two places
+  where the feature stack's gain-staging render meets this branch's cancel
+  path; both must survive.
+- On the feature stack, `chooseSmartMatchReference` checks only a per-song
+  request number and that the song ID still exists, so a pick started in one
+  project can land in another that shares the song ID. At the merge it must
+  use R3's project identity, and adopting a project must invalidate
+  outstanding picks.
+
+### Final report additions
+
+- One line per repair: passed or not, and what proves it.
+- The exact commit the final suites ran on, with the counts.
+- Whether a local Windows installer can be built from this branch on this PC
+  without signing keys or secrets, and the exact documented command. Do not
+  build it; if it would need keys or secrets, say so and stop there.
+
 ## 5. Do not touch
 
 - Presets, voicing, any DSP constant, the Adaptive Compressor's
@@ -404,6 +561,13 @@ the deviation log.
 - **Release documentation wording** (README and go/no-go prepublication
   language; naming both `6b3c7bb` and `ebee875` in comparisons) and the mobile
   companion notes.
+
+### Parking lot additions (2026-12-01 addendum; not fixed here)
+
+- Analysis is stored per track ID with no check that the file changed on
+  disk, so a mix bounced over the same path keeps its old analysis until
+  re-analysed (also in 0.9.2). It gets its own plan.
+- Cancel is only checked after the source decode returns.
 
 ## 8. Progress ledger
 
