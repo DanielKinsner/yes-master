@@ -1,5 +1,16 @@
-"""Compare two export-baseline JSONs. Ogg file hashes are expected to differ."""
-import json, sys
+"""Compare two export-baseline JSONs. Ogg file hashes are expected to differ.
+
+Exit status: 0 only when every field matches; 1 on any difference, any
+output or source present in one run only, or nothing compared; 2 on wrong
+usage. `check_comparator.py` holds the match and mismatch controls.
+"""
+import json
+import sys
+
+if len(sys.argv) != 3:
+    print("usage: python compare_baseline.py <baseline.json> <run.json>", file=sys.stderr)
+    sys.exit(2)
+
 a = json.load(open(sys.argv[1]))["outputs"]
 b = json.load(open(sys.argv[2]))["outputs"]
 diffs = []
@@ -22,3 +33,7 @@ for src in sorted(set(a) | set(b)):
 print(f"compared {compared} fields; {len(diffs)} differences")
 for d in diffs[:40]:
     print(d)
+if compared == 0:
+    print("FAIL: nothing was compared")
+    sys.exit(1)
+sys.exit(1 if diffs else 0)

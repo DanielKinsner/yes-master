@@ -760,6 +760,31 @@ npm run preview -- --port 4173 --strictPort
 
 Open `http://localhost:4173/` and click **Try it on your mix**.
 
+## Addendum: repair slices R1 to R7
+
+Added after the second independent audit (owner-approved; spec in the
+plan's "Addendum: repair slices"). Each repair keeps its regression test's
+failing run on the pre-fix code and its passing run with the fix in
+`evidence/2026-12-01-beta-fixes/repairs/` (commit, command, output).
+
+### R5: the export comparator fails when exports differ
+
+**Reproduced** (`repairs/R5-before.txt`): with one decoded PCM checksum
+changed in a copy of `export-s9.json`, `compare_baseline.py` printed
+"1 differences" and exited 0; with one output removed, also exit 0.
+
+**Changed.** `compare_baseline.py` exits 1 on any difference, an output in one
+run only, or nothing compared (2 on wrong usage). New `check_comparator.py`
+keeps both controls: a known match (baseline against `export-s9.json`) must
+exit 0; one changed checksum and one missing output must exit non-zero. The
+evidence README now says what the Album evidence is: 12 outputs with file and
+PCM hashes, rate, channel and frame counts, null report measurements, rendered
+once per run (track exports, 72, are rendered twice with full measurements).
+
+**Test (ran):** `python check_comparator.py`: before, 1 of 3 controls passed
+(exit 1); after, 3 of 3 (exit 0). All four recorded runs (`0829c4c`, S7, S8,
+S9) still compare clean against the baseline with exit 0.
+
 ## Final verification (on `5ded177`, all sixteen slices)
 
 **Ran (this PC, this worktree):**

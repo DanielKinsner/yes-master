@@ -699,3 +699,7 @@ Android tests (26) and the API-29 check. Export baseline unchanged since S9
 Review note complete with merge notes, owner wording, known limits, hand
 tests and deviation log 1 to 41. **STOP: report to the planning session.**
 
+**R5 (2026-12-01).** Reproduced (one changed checksum and one missing output
+both exited 0). The comparator exits non-zero on any difference;
+`check_comparator.py` keeps the match and mismatch controls (before 1 of 3,
+after 3 of 3). Evidence README's Album wording corrected.
