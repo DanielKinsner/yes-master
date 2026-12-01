@@ -27,8 +27,11 @@ import { WaveformView } from "./Waveform";
 import { PlayPauseGlyph, ReturnToStartButton } from "./TransportGlyph";
 import { useTrackReorder } from "../hooks/useTrackReorder";
 import { PresetIcon, PRESET_ACCENT } from "./PresetIcon";
-import { effectiveLoudnessTarget } from "../lib/effective-settings";
-import { standardDeliverySpecLabel, standardExportNotes } from "../lib/standard-export";
+import {
+  standardDeliverySpecLabel,
+  standardExportNotes,
+  standardLoudnessTarget,
+} from "../lib/standard-export";
 import { api } from "../lib/api";
 import { MasterOutPanel } from "./RightRail";
 import { DisabledReason, PanelResetButton } from "./fields";
@@ -597,6 +600,9 @@ export function StandardView({
   onEnterAdvanced: () => void;
 }) {
   const s = tm.selectedSettings;
+  // Beta-fix S3: the target Standard auditions and exports (stored settings
+  // snapped to Low/Medium/High), not the raw stored target.
+  const standardTarget = standardLoudnessTarget(s);
   const canUseMaster = tm.selectedAnalysis != null;
   const sourceLufs = tm.selectedAnalysis?.lufs_integrated ?? null;
   // Knob arc follows the active style's tone (Knob's red/gold/cyan are the
@@ -630,7 +636,7 @@ export function StandardView({
           <TrackIdentity name={tm.selectedTrack?.display_name ?? "No track"} standard />
           <p className="std-source">
             {sourceLufs != null
-              ? sourceLufsCopy(sourceLufs, effectiveLoudnessTarget(s))
+              ? sourceLufsCopy(sourceLufs, standardTarget)
               : tm.isAnalyzing
                 ? "Analyzing source…"
                 : "Source not analyzed yet"}
@@ -747,13 +753,13 @@ export function StandardView({
               3 · Loudness
               <PanelResetButton
                 label="Reset loudness to Low"
-                disabled={targetToLoudness(effectiveLoudnessTarget(s)) === "low"}
+                disabled={targetToLoudness(standardTarget) === "low"}
                 onClick={() => tm.setLoudnessTarget(-14)}
               />
             </span>
             <span className="std-step-hint">Choose your target loudness.</span>
             <LoudnessSegmented
-              targetLufs={effectiveLoudnessTarget(s)}
+              targetLufs={standardTarget}
               onSelect={tm.setLoudnessTarget}
             />
           </div>

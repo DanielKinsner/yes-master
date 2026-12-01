@@ -3,7 +3,13 @@ import { describe, expect, it } from "vitest";
 
 import type { MasteringSettings, QualityCheck } from "../bindings";
 import parity from "../standard-mapping-parity.json";
-import { standardExportSettings, standardExportNotes } from "./standard-export";
+import { effectiveBitDepth } from "./effective-settings";
+import {
+  standardAuditionSettings,
+  standardExportNotes,
+  standardExportSettings,
+  standardLoudnessTarget,
+} from "./standard-export";
 
 interface StandardDeliveryFixture {
   sample_rate: number;
@@ -96,6 +102,58 @@ describe("standardExportSettings", () => {
     const input = settings();
     standardExportSettings(input);
     expect(input.delivery_profile).toBe("streaming-universal");
+  });
+});
+
+describe("standardAuditionSettings (beta-fix S3)", () => {
+  // A profile chosen in Advanced, then viewed in Standard.
+  for (const [profile, storedRate] of [
+    ["broadcast-us", 48_000],
+    ["apple-music", 48_000],
+    ["cd", 44_100],
+  ] as const) {
+    it(`auditions ${profile} with exactly the export's target, profile and ceiling`, () => {
+      const stored = { ...settings(), delivery_profile: profile } as MasteringSettings;
+      const audition = standardAuditionSettings(stored);
+      const exported = standardExportSettings(stored);
+      expect(audition.delivery_profile).toBe(exported.delivery_profile);
+      expect(audition.delivery_profile).toBe("custom");
+      expect(audition.advanced.lufs_offset_db).toBe(exported.advanced.lufs_offset_db);
+      expect(audition.advanced.lufs_offset_db).toBe(standardLoudnessTarget(stored));
+      expect(audition.advanced.ceiling_dbtp).toBe(exported.advanced.ceiling_dbtp);
+      expect(audition.advanced.ceiling_dbtp).toBe(parityDelivery().ceiling_dbtp);
+      // The delivery FORMAT stays what the stored settings resolve to, so the
+      // native audition keeps rendering at the same file rate and precision.
+      expect(audition.advanced.target_sample_rate).toBe(storedRate);
+      expect(audition.advanced.bit_depth).toBe(effectiveBitDepth(stored));
+      // Stored settings are never rewritten.
+      expect(stored.delivery_profile).toBe(profile);
+      expect(stored.advanced.lufs_offset_db).toBeNull();
+    });
+  }
+
+  it("lands Broadcast US (-24 LUFS, -2 dBTP) on Low (-14 LUFS, -1 dBTP), as export does", () => {
+    const stored = { ...settings(), delivery_profile: "broadcast-us" } as MasteringSettings;
+    expect(standardLoudnessTarget(stored)).toBe(-14);
+    expect(standardAuditionSettings(stored).advanced.ceiling_dbtp).toBe(-1);
+  });
+
+  it("keeps a Custom track's own format fields for audition", () => {
+    const stored = {
+      ...settings({ lufs_offset_db: -11, bit_depth: 16, target_sample_rate: 96_000 }),
+      delivery_profile: "custom",
+    } as MasteringSettings;
+    const audition = standardAuditionSettings(stored);
+    expect(audition.advanced.lufs_offset_db).toBe(-11);
+    expect(audition.advanced.target_sample_rate).toBe(96_000);
+    expect(audition.advanced.bit_depth).toBe(16);
+  });
+
+  it("leaves an unset format unset, so the engine keeps the source rate", () => {
+    const stored = { ...settings(), delivery_profile: "custom" } as MasteringSettings;
+    const audition = standardAuditionSettings(stored);
+    expect(audition.advanced.target_sample_rate).toBeNull();
+    expect(audition.advanced.bit_depth).toBeNull();
   });
 });
 

@@ -37,7 +37,7 @@ import {
   resetForStandardReturn as resetForStandardReturnSettings,
   resetToStandardManaged as resetToStandardManagedSettings,
 } from "../lib/standard-managed";
-import { standardExportSettings } from "../lib/standard-export";
+import { standardAuditionSettings, standardExportSettings } from "../lib/standard-export";
 import { recentSessionNotice } from "../lib/recent-session";
 import {
   SEEK_STEP_LARGE_SEC,
@@ -618,10 +618,31 @@ export function useTrackMaster() {
   // React-state glue around `applyChainDispatchOverrides` (Vitest-
   // tested). Pulls volumeMatchRef + analysisMap from the hook's
   // closure; the override rules themselves live in the pure helper.
+  // Beta-fix S3: in Standard (the forced-WYSIWYG flag; Standard is Track-only)
+  // audition carries the Standard recipe's loudness target, delivery profile
+  // and ceiling: exactly what `exportStandardMaster` renders with. Before S3
+  // audition sent the raw stored settings, so a profile picked in Advanced
+  // (say Broadcast US, -24 LUFS / -2 dBTP) was auditioned in Standard while
+  // Standard exported -14 LUFS / -1 dBTP. Stored settings are never rewritten;
+  // Advanced and Album audition them as before. Read from the ref so a push
+  // made inside setForceWysiwyg already sees the new view.
+  const auditionSettingsFor = useCallback(
+    (settings: MasteringSettings): MasteringSettings =>
+      forceWysiwygRef.current && mode !== "album"
+        ? standardAuditionSettings(settings)
+        : settings,
+    [mode],
+  );
+
   const withSourceLufs = useCallback(
     (id: TrackId | null, settings: MasteringSettings): MasteringSettings =>
-      applyChainDispatchOverrides(settings, id, analysisMap, volumeMatchRef.current),
-    [analysisMap],
+      applyChainDispatchOverrides(
+        auditionSettingsFor(settings),
+        id,
+        analysisMap,
+        volumeMatchRef.current,
+      ),
+    [analysisMap, auditionSettingsFor],
   );
 
   // Live-edit updateChain dispatcher: rAF-gated, single-in-flight, latest-
@@ -2340,7 +2361,7 @@ export function useTrackMaster() {
       const job = await api.renderTrackPreview(
         selectedTrackId,
         selectedTrack.path,
-        selectedSettings,
+        auditionSettingsFor(selectedSettings),
       );
       // Beta-fix S2: a preview of a replaced project marks nothing fresh.
       if (projectGeneration.current !== generation) return;
@@ -2364,6 +2385,7 @@ export function useTrackMaster() {
     selectedTrack,
     selectedAnalysis,
     selectedSettings,
+    auditionSettingsFor,
     markFresh,
     clearIncompleteRenderProgress,
   ]);
@@ -2988,8 +3010,11 @@ export function useTrackMaster() {
     let active=true;
     const requestId=`preview-${Date.now()}-${Math.random()}`;
     setPreviewPreparing(true);
+    // Beta-fix S3: prepare the level of what is actually auditioned (in
+    // Standard, the Standard recipe), not the raw stored settings.
+    const prepared = forceWysiwyg && mode !== "album" ? standardAuditionSettings(selectedSettings) : selectedSettings;
     const timer=setTimeout(() => {
-      void api.preparePreviewLevel(requestId,selectedTrack.id,selectedTrack.path,selectedSettings,mode === "album",...previewEncodingArgs(previewEncoding))
+      void api.preparePreviewLevel(requestId,selectedTrack.id,selectedTrack.path,prepared,mode === "album",...previewEncodingArgs(previewEncoding))
         .catch(err => { if(active) console.warn("Preview level preparation failed",err); })
         .finally(() => { if(active) setPreviewPreparing(false); });
     },180);

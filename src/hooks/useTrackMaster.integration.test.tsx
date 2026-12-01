@@ -4933,6 +4933,126 @@ describe("render progress timer", () => {
   });
 });
 
+describe("Standard auditions the recipe it exports (beta-fix S3)", () => {
+  type Sent = MasteringSettings;
+  const recipe = (s: Sent) => ({
+    profile: s.delivery_profile,
+    target: s.advanced.lufs_offset_db,
+    ceiling: s.advanced.ceiling_dbtp,
+  });
+
+  for (const profile of ["broadcast-us", "apple-music"] as const) {
+    it(`${profile} chosen in Advanced: preparation, playback, live edits and export agree in Standard`, async () => {
+      let playbackHandler: ((tick: Record<string, unknown>) => void) | undefined;
+      mocks.onPlaybackTick.mockImplementation((handler) => {
+        playbackHandler = handler;
+        return Promise.resolve(() => {});
+      });
+      const track = makeTrack(`std-${profile}`, `C:/audio/${profile}.wav`);
+      mocks.api.importTracks.mockResolvedValueOnce([track]);
+      mocks.save.mockResolvedValue(`C:/exports/${profile}.wav`);
+      mocks.api.renderTrackMaster.mockResolvedValue({
+        id: "job",
+        job_id: "job",
+        kind: "master",
+        target_tracks: [track.id],
+        status: { status: "done" },
+        progress: 1,
+        started_at_iso: "2026-12-01T00:00:00Z",
+        output_paths: [`C:/exports/${profile}.wav`],
+        measurements: null,
+      } satisfies RenderJob);
+      mocks.api.runExportChecks.mockResolvedValue([]);
+      const harness = await renderHookHarness();
+      try {
+        await act(async () => {
+          await harness.current().importFiles([track.path]);
+        });
+        // Advanced: pick the profile.
+        await act(async () => {
+          harness.current().setDeliveryProfile(profile);
+        });
+        expect(harness.current().selectedSettings.delivery_profile).toBe(profile);
+
+        // Standard view.
+        await act(async () => {
+          harness.current().setForceWysiwyg(true);
+        });
+        await waitFor(() => {
+          expect(mocks.api.preparePreviewLevel).toHaveBeenCalled();
+        });
+        const prepared = (mocks.api.preparePreviewLevel as Mock).mock.calls.at(-1)![3] as Sent;
+        const expected = { profile: "custom", target: -14, ceiling: -1 };
+        expect(recipe(prepared)).toEqual(expected);
+        // The format stays what the stored profile resolves to (48 kHz / 24-bit).
+        expect(prepared.advanced.target_sample_rate).toBe(48_000);
+        expect(prepared.advanced.bit_depth).toBe(24);
+
+        // Playback.
+        await act(async () => {
+          await harness.current().setPlaybackKind("master");
+        });
+        await act(async () => {
+          await harness.current().togglePlay();
+        });
+        const played = (mocks.api.playMaster as Mock).mock.calls.at(-1)![2] as Sent;
+        expect(recipe(played)).toEqual(expected);
+        expect(played.advanced.target_sample_rate).toBe(48_000);
+
+        // A live edit while the master plays.
+        await act(async () => {
+          playbackHandler?.({
+            track_id: track.id,
+            position_sec: 1,
+            is_playing: true,
+            is_loaded: true,
+            peak_dbfs: -6,
+            gr_low_db: -120,
+            gr_mid_db: -120,
+            gr_high_db: -120,
+            lufs_momentary: -14,
+            lufs_integrated: -14,
+          });
+        });
+        (mocks.api.updateChain as Mock).mockClear();
+        await act(async () => {
+          harness.current().setIntensity(0.7);
+        });
+        await waitFor(() => {
+          expect(mocks.api.updateChain).toHaveBeenCalled();
+        });
+        const updated = (mocks.api.updateChain as Mock).mock.calls.at(-1)![0] as Sent;
+        expect(recipe(updated)).toEqual(expected);
+        expect(updated.intensity).toBe(0.7);
+
+        // Export (Standard's Create Master).
+        await act(async () => {
+          await harness.current().exportStandardMaster();
+        });
+        const rendered = (mocks.api.renderTrackMaster as Mock).mock.calls.at(-1)![2] as Sent;
+        expect(recipe(rendered)).toEqual(expected);
+
+        // Stored settings untouched; back in Advanced the profile is audible again.
+        expect(harness.current().selectedSettings.delivery_profile).toBe(profile);
+        (mocks.api.updateChain as Mock).mockClear();
+        await act(async () => {
+          harness.current().setForceWysiwyg(false);
+        });
+        await waitFor(() => {
+          expect(mocks.api.updateChain).toHaveBeenCalled();
+        });
+        const advanced = (mocks.api.updateChain as Mock).mock.calls.at(-1)![0] as Sent;
+        expect(advanced.delivery_profile).toBe(profile);
+        expect(harness.current().selectedSettings.delivery_profile).toBe(profile);
+      } finally {
+        await act(async () => {
+          harness.root.unmount();
+        });
+      }
+    });
+  }
+});
+
 describe("useTrackMaster project replacement (beta-fix S2)", () => {
   function deferredValue<T>() {
     let resolve!: (value: T) => void;
