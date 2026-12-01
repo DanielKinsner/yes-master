@@ -446,7 +446,9 @@ Not in this plan.
 - **The limiter and the final check disagree on bright material**
   (`docs/IDEAS_BACKLOG.md`), together with the two items that share its root
   cause: **a fast estimate for Reach target** and **a faster finite-sinc half
-  of the qualified peak meter**. One later, separate plan.
+  of the qualified peak meter**, and, from the 2026-11-30 verification fixes,
+  **a faster real landing for audition's estimate** and **a predicted
+  landing that reads bright material correctly**. One later, separate plan.
 - Retuning any preset, or changing the saturation curve (September's item E).
 - A deliberate hard-clipping option past the ceiling.
 - Auto gain staging in Album mode, on mobile, or in the browser try-it.
@@ -455,6 +457,36 @@ Not in this plan.
 - Landing page, marketing, pricing or release work.
 
 ## Execution status
+
+### Verification fixes V1, V2, V6 and V7 (2026-11-30)
+
+**All four engine fixes the 2026-11-30 verification found are done, as ruled
+by the planning session; stopped at the checkpoint.** Nothing pushed. The
+report is the
+[Phase C note's verification-fixes section](../reviews/2026-11-25-auto-gain-staging-phase-c.md#verification-fixes-2026-11-30).
+
+- `2cbded9` V6: no panic when the clean cap falls below −24 dB.
+- `9e003f4` V7: the receipt's target whenever the export says the target was
+  not reached.
+- `80297ec` V1: Reach target delivers its best pass on a peak-check stop, and
+  its peak check never fires below the clean cap.
+- `2a1e9c6` V2: the fast estimate plays at the settled level (option A).
+- `1db6ff9` the planning session's early review: Reach target's progress
+  keeps a share for the re-render, and two comments made truthful.
+- `e356341` the try-it engine rebuilt (its stamp tracks `types.rs`, where
+  V7 changed a doc comment).
+- **Lanes:** fmt and clippy with and without the research feature; the Rust
+  suite with the slow lane, 878 passed, 0 failed, 42 ignored; 353 of 360 F4
+  exports byte-identical to `5d80431`, the 7 others exactly Funkorama's Reach
+  target peak-check stops; both mobile bridges; try-it (32); `npm test`
+  (1006) and the build. All passed.
+- The documents commit: this plan, the Phase C note, APP_BEHAVIOR, PRODUCT,
+  ARCHITECTURE, TESTING, IDEAS_BACKLOG, the module comment in
+  `gain_staging.rs`, and
+  `docs/reviews/evidence/2026-11-30-auto-gain-staging-verification-fixes/`.
+- **Open:** the native audio probes and the callback bench (they open an
+  audio device and the owner's app was running); the hand test's "What to
+  expect" paragraph (the planning session updates it after the merge).
 
 ### Checkpoint D: graded by the planning session (2026-11-27)
 
@@ -1355,3 +1387,90 @@ the owner's hand test. Approved on the planning session's recommendation:
     while the line shows the exact resolution. It applies to audition only,
     to less than 0.3 dB of limiter drive. Exports and receipts always use
     and report the exact gains. Recorded at the planning session's grading.
+
+### Deviation log (verification fixes, 2026-11-30)
+
+54. **V6: the cap is held in the drive's range.** `DriveSearch::new` clamps
+    the cap to ±24 dB, and `first_drive` uses `max`/`min`. A cap that is not
+    a number means no cap; the pure test found that case (a first drive of
+    +51 dB) beyond the tester's repro. Such a song stops at −24 dB of drive,
+    labelled reached or "stopped at the clean limit" though its limiting
+    there exceeds 6 dB: going louder does need more than the clean limit,
+    and the receipt shows the limiting as it is. Judgment call, existing
+    copy.
+55. **V7: one threshold.** The inline 0.25 LU of the export's
+    `target_not_reached` check is now `exports::TARGET_NOT_REACHED_LU`, used
+    by both, and the engine passes the receipt's own sanitized loudness, so
+    the two compare the same value. The hand-written comment on the field in
+    `src/bindings.ts` is now out of date (interface branch).
+56. **V1: "within 0.1 LU" is read as "less than 0.1 LU quieter"**, the
+    no-progress rule's own measure of "no louder".
+57. **V1: render again rather than keep buffers.** A peak-check stop never
+    delivers its last pass, so the export renders the delivered pass once
+    more (bit-identical; no extra memory, one more pass, about a fifth of
+    such an export's time). Audition needs only the gains and the loudness
+    and skips that render. Debug builds assert the render equals the
+    recorded pass bit for bit; the slow-lane Funkorama pin exercised that
+    on three real renders, and the release-build development run's 7
+    renders equalled their recorded passes.
+58. **V1, ruling 2: the mechanism is the planning session's hypothesis**, a
+    peak-check floor at the material's clean cap. It is not a guarantee by
+    construction. It holds on curves with dips (a pure test), on all 136
+    development Reach target cases (lowest +0.035 LU against Clean) and on
+    the real Funkorama clip. `ExportOutcome` gains `history` and
+    `delivered_pass`; the runner gains `--pass-history 1`.
+59. **The Slice 8 bright-signal test is restated** (deviation 51 expected
+    it). With the floor, the synthetic signal at −9 now reaches the target,
+    where its peak check used to fire at a dip below the clean cap; its
+    cheap research readings now land more than 1.5 dB below the exact drive.
+    At −6 it still stops by the peak check, past the clean limit, with the
+    lowpass reading more than 1.5 dB above.
+60. **V2, as ruled by the planning session (option A):** play the estimate
+    at once with its predicted landing, then its chain's real landing as
+    soon as it is measured; within 0.3 dB of the settled level from that
+    moment with `Preview LUFS` on, from the first moment with `Volume Match`
+    on, and zero step at settle when audition keeps the estimate's gains.
+61. **V2 timing, as ruled by the planning session after the correction.** My
+    first estimate of about 1.5 s for the real landing was wrong: it renders
+    the whole song again and reads both peak meters. Measured in the release
+    build on the reference song: real level applied at 7.7–7.8 s, exact
+    numbers at 13.1–13.3 s (before V2: 6.5–8.6 s), settled at 13.9–14.6 s
+    (before: 13.5–15.2 s); in the dev profile about 8 s of predicted level.
+    Accepted: the predicted-level window (up to 1.7 dB loud on bright
+    material for that whole window), and the later exact numbers.
+62. **V2 condition 2: sequential.** Alongside the exact search the landing
+    slowed it from 4.4 to 7.4 s (release build, reference song), so the
+    landing runs before the search, as ruled.
+63. **V2: the prediction never boosts.** The development run found the
+    uncapped rule boosting (at most +0.066 dB) on 117 cases where the real
+    landing did not, against condition 1. The prediction is now capped at
+    0 dB: the real landing's boosts were at most +0.065 dB, so the error
+    distribution is unchanged (867, 883 and 892 of 900 within 0.1, 0.3 and
+    0.5 dB), and the predicted level is never louder than with
+    `Preview LUFS` off.
+64. **V2: where the exact result replaces the estimate, the level can still
+    move at settle.** On 8 of 900 development cases, all where the drives
+    differ by 0.3 dB or more (F3's refine), the settled level differs from
+    the estimate's real level by 0.31–1.00 dB, because the chain itself
+    changes. The amended acceptance holds on the other 892.
+65. **V2: the prediction is held apart from the measurements**, in a
+    one-slot store keyed by the settings it was made for, cleared with the
+    landing caches; the line stays "Measuring preview level…" while it
+    plays. Its split between the chain's landing and the device stage
+    mirrors `measure_for_device`, with no device-rate correction yet.
+66. **V2: the test that pinned the estimate as "never measured" now pins the
+    new contract**, as the ruling asked.
+67. **The runner gains `--landing-check 1`.** It reuses F1's exact gains for
+    Clean, which these fixes leave unchanged (the V1 run matched all 900).
+68. **Reach target's progress keeps a share for the re-render** (planning
+    session review, item 2). Its passes each take 0.6/9 of the bar instead of
+    0.6/8, so a peak-check stop on the last allowed pass (reachable: Oomph at
+    −9 on Funkorama used 6 passes) no longer reads 100% during the render.
+    Clean's progress is unchanged.
+69. **Which V2 figure to quote** (review, item 3): 883 of 900 within 0.3 dB,
+    the shipped prediction against the real preview landing of the
+    estimate's own chain. The earlier "891 of 900 and 228 of 228" was a
+    proxy from the F1 runs (predicted against exact delivered loudness).
+    By song: 66 of 75 within 0.1 dB in every case; only Funkorama is more
+    than 0.5 dB loud before the real level lands (up to 1.71 dB); Komiku
+    (0.43 dB) and Titus 12 (0.34 dB) are the other two above 0.3 dB.

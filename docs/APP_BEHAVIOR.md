@@ -318,14 +318,34 @@ plan's locked copy
   - **Clean:** the preview worker then plays a fast estimate of the gains for
     these settings (Slice 8: the export's search on parallel chunks, with
     its final check emulated from the lowpass half of the qualified peak
-    meter), which may raise the drive, and then the exact resolution. The
-    exact result replaces the estimate only when their drives differ by
-    0.3 dB or more; otherwise nothing audible changes and the line shows
-    the exact numbers. In that case audition keeps playing the estimate's
-    drive, less than 0.3 dB from the exact one, while the line shows the
-    exact resolution: a narrow, audition-only exception to the line
-    reporting the gains the chain used. Exports and receipts always use and
-    report the exact gains.
+    meter), which may raise the drive, and then the exact resolution.
+  - **The estimate's level** (2026-11-30). With `Preview LUFS` on, the
+    estimate plays at once at the preview level it predicts for itself: the
+    export's landing rule on its own lowpass peak reading, for these
+    settings, and never a boost, so it is never louder than with
+    `Preview LUFS` off. The worker then measures its chain's real preview
+    level and applies it before the exact search starts: in the release
+    build on the office PC about 4.5 s after the change on a 2-minute song,
+    7.7–7.8 s on the 4-minute reference song and 16–18 s on a 7-minute song.
+    On most songs the prediction was within 0.1 dB of the real level (867 of
+    900 development cases). On bright material, where the export's final
+    peak check reads a higher peak, the estimate can play up to about
+    1.7 dB too loud until the real level is applied. With `Volume Match`
+    on, the estimate is matched for its own chain from its first moment.
+    With no preview level in use, none of this extra measurement runs.
+  - The exact result replaces the estimate only when their drives differ by
+    0.3 dB or more; otherwise nothing audible changes, the level included,
+    and the line shows the exact numbers. In that case audition keeps
+    playing the estimate's drive, less than 0.3 dB from the exact one, while
+    the line shows the exact resolution: a narrow, audition-only exception
+    to the line reporting the gains the chain used. Exports and receipts
+    always use and report the exact gains. When the drives do differ, the
+    level can move at settle along with the gains (on 8 of 900 development
+    cases by 0.3 dB or more, at most 1.0 dB).
+  - With `Preview LUFS` on, the exact numbers arrive later than without it,
+    because the estimate's real level is measured first (about 9 s, 13 s
+    and 34–43 s on the three songs above); the settled sound arrives about
+    as before.
   - **Reach target has no fast estimate.** The drive holds or falls, and the
     line reads "Measuring this song…" until the exact result lands. On
     bright material the export's final peak check can stop a Reach target

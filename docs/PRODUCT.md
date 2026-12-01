@@ -265,7 +265,9 @@ note (Checkpoint C) is `docs/reviews/2026-11-25-auto-gain-staging-phase-c.md`.
   it stops there and says what loudness it reached. **Reach target** goes
   past the clean limit; the existing export checks still apply. Some songs cannot
   reach a loud target at all under the ceiling, because the export's final
-  true-peak check holds them down; Reach target then stops and says so.
+  true-peak check holds them down; Reach target then stops and says so. It
+  keeps the loudest result it found, with the least limiting that reaches
+  it, and never stops short of where Clean would go.
 - **Truthful.** The Advanced line and the export receipt show the gains and
   the limiting the chain used. Audition resolves the gains with the export's
   own resolution, so the line, what you hear and the export agree.
@@ -278,7 +280,13 @@ note (Checkpoint C) is `docs/reviews/2026-11-25-auto-gain-staging-phase-c.md`.
   Reach target has no fast estimate: it waits for the exact result (about
   4 s, 7 s and 13 s after a switch from Clean). Returning to settings already
   resolved takes under 0.2 s. Playback keeps going meanwhile, with level in
-  applied and the drive held.
+  applied and the drive held. With `Preview LUFS` on, the estimate first
+  plays at the level it predicts for itself, never louder than with
+  `Preview LUFS` off, until its real preview level is measured (about
+  4.5–18 s on those songs in the release build); on bright songs it can play
+  up to about 1.7 dB too loud until then, and the exact numbers arrive later
+  than without it. With `Volume Match` on, the estimate is matched from the
+  start.
 - **Works with Smart Match** and does not change its decisions.
 - **Track Master only.** Album mode shows it disabled, with an explanation.
   It is not on mobile or in the browser try-it.

@@ -149,11 +149,20 @@ Generated 2026-06-22 from the docs-hygiene recon.
       for Clean only. On bright material the final check holds Reach
       target's loudness down, so the export's search stops early at its
       no-progress peak check; a cheap peak reading misses it (Funkorama,
-      Clarity, −9 LUFS: 2.44 dB above the exact drive; a synthetic bright
-      signal: about 10 dB).
+      Clarity, −9 LUFS: 2.44 dB above the exact drive, measured before the
+      2026-11-30 V1 fix; on a synthetic bright signal after V1, more than
+      1.5 dB off at both −6 and −9).
     - **A faster finite-sinc half of the qualified peak meter.** One read
       costs about 1.5 s on a 4-minute song even on 16 threads, which is what
       kept an estimate that reads it out of the 2-second budget.
+    - **A faster real landing for audition's estimate** (2026-11-30, V2).
+      With `Preview LUFS` on, measuring the estimate chain's real preview
+      level takes about 5.4 s on a 4-minute song in the release build, so
+      the predicted level plays that long and the exact numbers wait behind
+      it.
+    - **A predicted landing that reads bright material correctly** (V2). The
+      prediction reads the lowpass half only; on Funkorama it plays up to
+      1.7 dB too loud until the real level is applied.
 - **Auto gain staging: faster settling in audition** (found 2026-11-25,
   Slice 5; `docs/reviews/2026-11-25-auto-gain-staging-phase-c.md`). Slice 8
   (2026-11-27) added a fast estimate for Clean, heard within about 1.5 s on

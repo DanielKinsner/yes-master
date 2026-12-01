@@ -1,0 +1,78 @@
+{
+ "measure": "the SHA-256 of every Track export of the Slice 8 F4 pack (10 songs x 4 Standard Styles x -14/-11/-9 LUFS x switch off, Clean, Reach target), at 1db6ff9 against Checkpoint D's frozen 5d80431",
+ "exports": 360,
+ "identical": 353,
+ "by_mode": {
+  "off": {
+   "exports": 120,
+   "identical": 120
+  },
+  "clean": {
+   "exports": 120,
+   "identical": 120
+  },
+  "reach": {
+   "exports": 120,
+   "identical": 113
+  }
+ },
+ "different_are_all_reach_target_peak_check_stops": true,
+ "different": [
+  {
+   "song": "Funkorama",
+   "style": "Universal",
+   "target": -11.0,
+   "mode": "reach",
+   "before": "Auto gain staging: level in −1.9 dB · limiter drive +14.7 dB · limiting 16.5 dB · stopped by the peak check",
+   "now": "Auto gain staging: level in −1.9 dB · limiter drive +10.2 dB · limiting 12.0 dB · stopped by the peak check"
+  },
+  {
+   "song": "Funkorama",
+   "style": "Universal",
+   "target": -9.0,
+   "mode": "reach",
+   "before": "Auto gain staging: level in −1.9 dB · limiter drive +18.5 dB · limiting 20.3 dB · stopped by the peak check",
+   "now": "Auto gain staging: level in −1.9 dB · limiter drive +12.5 dB · limiting 14.3 dB · stopped by the peak check"
+  },
+  {
+   "song": "Funkorama",
+   "style": "Clarity",
+   "target": -11.0,
+   "mode": "reach",
+   "before": "Auto gain staging: level in −1.9 dB · limiter drive +13.9 dB · limiting 15.5 dB · stopped by the peak check",
+   "now": "Auto gain staging: level in −1.9 dB · limiter drive +8.6 dB · limiting 10.3 dB · stopped by the peak check"
+  },
+  {
+   "song": "Funkorama",
+   "style": "Clarity",
+   "target": -9.0,
+   "mode": "reach",
+   "before": "Auto gain staging: level in −1.9 dB · limiter drive +13.4 dB · limiting 15.0 dB · stopped by the peak check",
+   "now": "Auto gain staging: level in −1.9 dB · limiter drive +7.4 dB · limiting 9.0 dB · stopped by the peak check"
+  },
+  {
+   "song": "Funkorama",
+   "style": "Tape",
+   "target": -11.0,
+   "mode": "reach",
+   "before": "Auto gain staging: level in −1.9 dB · limiter drive +8.2 dB · limiting 9.9 dB · stopped by the peak check",
+   "now": "Auto gain staging: level in −1.9 dB · limiter drive +6.2 dB · limiting 7.9 dB · stopped by the peak check"
+  },
+  {
+   "song": "Funkorama",
+   "style": "Tape",
+   "target": -9.0,
+   "mode": "reach",
+   "before": "Auto gain staging: level in −1.9 dB · limiter drive +17.1 dB · limiting 18.8 dB · stopped by the peak check",
+   "now": "Auto gain staging: level in −1.9 dB · limiter drive +11.1 dB · limiting 12.8 dB · stopped by the peak check"
+  },
+  {
+   "song": "Funkorama",
+   "style": "Oomph",
+   "target": -9.0,
+   "mode": "reach",
+   "before": "Auto gain staging: level in −1.9 dB · limiter drive +24.0 dB · limiting 26.1 dB · stopped by the peak check",
+   "now": "Auto gain staging: level in −1.9 dB · limiter drive +21.9 dB · limiting 24.0 dB · stopped by the peak check"
+  }
+ ]
+}

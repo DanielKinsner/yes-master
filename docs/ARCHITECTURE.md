@@ -70,8 +70,12 @@ Important frontend helpers:
   on the delivered loudness. `render_export` runs the Style stages once,
   then limiter passes over that signal (each through the post-limiter stages,
   the export's sample-rate conversion and its qualified finalizer) and keeps
-  the last pass as the delivered audio; a test pins it bit-identical to a
-  chain built from the resolved gains. The gains live in
+  the last pass as the delivered audio. Reach target's peak-check stop is the
+  exception: it delivers its best pass (the loudest, or the lightest within
+  0.1 LU of it), rendered once more, and its peak check never fires below the
+  material's clean cap (`DriveSearch::delivered_pass`,
+  `DriveSearch::with_peak_check_floor`). A test pins the delivered audio
+  bit-identical to a chain built from the resolved gains. The gains live in
   `AdvancedSettings::gain_staging_resolved`, backend-only (`serde(skip)`),
   and the chain applies them only through
   `MasteringSettings::active_gain_staging`, so off or inert is bit-identical.
@@ -147,7 +151,13 @@ a fast estimate (Slice 8, `gain_staging::estimate_preview`: the same search
 on parallel chunks on the shared peak-measurement thread budget, its final
 check emulated from the lowpass half of the qualified peak meter), then the
 exact result, which replaces it only when the drives differ by 0.3 dB or
-more (`gain_staging_live::audition_gains`). Reach target has no estimate.
+more (`gain_staging_live::audition_gains`). With a preview level in use, the
+estimate carries the landing it predicts for itself (`gain_staging::Estimate`,
+never a boost), which the audio thread applies to exactly those settings
+from a one-slot store, never the measurement caches, while their real landing
+is pending; the worker measures the estimate chain's real landing before the
+exact search, so an exact result that keeps the estimate's gains reuses it,
+and the estimate's Volume Match gain is measured at once. Reach target has no estimate.
 Exports never use it. The research readings behind the
 `gain-staging-research` feature are never in a release build. The
 `auto_gain_staging_readout` command
