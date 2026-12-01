@@ -462,3 +462,30 @@ bridges, the export baseline and the fail-before runs (they stand on the
 report). All six judgment calls accepted. Added asks: merge notes on the
 branch, owner-wording and known-limits lists in the review note, and an S7 test
 that a project opened mid-export leaves no stuck progress bar or Cancel.
+
+**S5 (2026-12-01).** `57d21ae`. Reproduced (4 of 6 tests failed: Escape
+committed, Enter twice). Enter/Escape settle the edit and mark their own blur.
+
+**S6 (2026-12-01).** `dafba9a`. Reproduced on this branch (focus never entered
+the dialog). Shared `useModalDialogFocus` for ChromeDialog and the
+confirmation; Escape = stay in Advanced; focus back to the opener. Headless
+scenario added; lane passed (42 checks).
+
+**S7 (2026-12-01).** `b24c7bc`. Reproduced (4 hook tests; job published after
+decode; 100% before tail/SRC/verify/write). Bar and Cancel tied to the command,
+"Finishing…" at 100%; job published before decode; cancel at every post-DSP
+stage; album assembly pinned. Includes the planning session's point D test.
+Export baseline after S7: 0 differences.
+
+**S8 (2026-12-01).** `d0ed883`. Reproduced (3 chained-file tests). Continue past
+ResetRequired when the format matches, fail clearly when not; import duration
+and waveform resolution fixed for chained Ogg. Export baseline: 0 differences.
+
+**S9 (2026-12-01).** `a0bfdc9`. Reproduced with the audit's probe files. Fold by
+the WAV header's declared speaker mask; untagged keeps the count fold; 5.1
+bit-identical. Full Rust suite 742 passed. Export baseline: 0 differences.
+
+**Checkpoint 2 (2026-12-01), on `a0bfdc9`.** Ledger and deviation log written
+(review note entries 18 to 29); lanes in the review note's "Checkpoint 2
+verification". Continuing to Tier 3.
+

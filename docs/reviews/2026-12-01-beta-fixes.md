@@ -140,6 +140,11 @@ shared helper and recaptured file:
   file is not overwritten."
 - S4, reports of Standard exports show the Mastering target as
   "Custom · -14.0 LUFS" (Standard renders as Custom at its snapped target).
+- S7, the progress line at 100% while the export is still writing:
+  "Master render · Finishing…" (header: "Rendering master · Finishing…").
+- S8, a chained Ogg whose sections differ: "This file joins audio sections in
+  different formats (44100 Hz stereo then 48000 Hz stereo), so it can't be
+  imported as one track. Convert it to a single format and import it again."
 
 ## Known limits
 
@@ -511,6 +516,9 @@ final checkpoint).
   the owner's app runs).
 - Screenshots of the Tier 1 changes were not taken beyond the landing
   captures.
+- S8 and S9 in the running app with a real chained Ogg or tagged surround
+  file (tests use synthesized files; S9 also used the audit's probe files).
+- The independent-FFmpeg M4A frame test (not set up on this PC).
 
 ## Deviation log
 
@@ -575,3 +583,52 @@ final checkpoint).
     pixel-identical to the release line's.
 17. **Line endings.** Some edits wrote LF into the CRLF working copy; git
     normalizes on commit, so diffs are unaffected.
+
+18. **S5 scope.** Only `NumberField` had the `blur()` pattern; the Knob's typed
+    field abandons on Escape by unmounting, so it was left alone.
+19. **S6: shared hook instead of a copy.** ChromeDialog's focus code moved into
+    `useModalDialogFocus` and both dialogs use it, so they cannot drift. Escape
+    in the confirmation is ignored while a preset save is in flight (same rule
+    as its Cancel button). No backdrop-click close was added (the plan did not
+    ask for one).
+20. **S7 wording** (not given by the plan beyond "Finishing…"): the bar reads
+    "Master render · Finishing…" and the header "Rendering master ·
+    Finishing…".
+21. **S7 test hook.** To cancel at an exact stage in tests, the track and album
+    renderers gained internal `#[doc(hidden)]` staged variants with a stage
+    observer; production passes a no-op. Public signatures are unchanged.
+22. **S7 honest scope.** The old engine already ended with the right folder
+    state for most stages, so those stage tests pin the outcome; the defects a
+    test shows failing are the interface timer and the job published after the
+    decode.
+23. **S8 beyond the decode.** The plan asked to check the import duration; it
+    was wrong (first section only), and the waveform resolution was wrong for
+    the same reason. Both now sum each section's declared length for Ogg files
+    only, by reading page headers (no decode). This reads an Ogg file once more
+    at import and at waveform time.
+24. **S8 test needs the encoder.** The plan's in-test chained file needs the
+    crate's own (sidecar) Vorbis encoder, which CI does not stage, so those
+    three tests are opt-in like the existing encoder matrices; unit tests of
+    the section rule run everywhere.
+25. **S8 wording** (not given by the plan): "This file joins audio sections in
+    different formats (A then B), so it can't be imported as one track. Convert
+    it to a single format and import it again."
+26. **S9: where the layout comes from.** The plan pointed at
+    `codec_params.channels`. Reality: Symphonia synthesizes a mask from the
+    channel count when a WAV declares none, so it cannot tell "untagged" from
+    "tagged". The fold reads the WAV header's extensible channel mask instead
+    (the file's real tag) and treats every other case as untagged. Files from
+    other containers (FLAC, Vorbis) keep the count fold; for 3 to 6 and 8
+    channels their spec order already matches it.
+27. **S9 ripple.** The `hound` crate (used in some tests) writes a contiguous
+    mask (4 channels = FL FR FC LFE, i.e. 3.1); S9 honours it. The full Rust
+    suite still passes; no test asserted the old quad reading of such a file.
+28. **D4 reruns.** The export baseline was re-run after S7, S8 and S9 (each
+    about 11 minutes); every run matched the Slice 0 baseline on all 987
+    compared fields. The JSONs are in the evidence folder (their build stamps
+    show the parent commit plus the slice's uncommitted change).
+29. **A docs commit ran ahead of its edits.** `aa03160` was committed and
+    pushed after an editing script failed, so it carried the Tier 2 sections
+    and merge notes but not these deviation entries, the owner-wording items
+    or the ledger entries its message lists; the next docs commit adds them.
+
