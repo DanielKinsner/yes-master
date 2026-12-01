@@ -14,9 +14,9 @@
 use std::path::Path;
 
 use symphonia::core::audio::{AudioBufferRef, SampleBuffer};
-use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
+use symphonia::core::codecs::{Decoder, DecoderOptions, CODEC_TYPE_NULL};
 use symphonia::core::errors::Error as SymphoniaError;
-use symphonia::core::formats::{FormatOptions, Track};
+use symphonia::core::formats::{FormatOptions, FormatReader, Track};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
@@ -121,6 +121,125 @@ fn guard_untrusted_audio_parse<T>(
     })
 }
 
+/// The shape every section of a chained stream must share with the first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SectionShape {
+    sample_rate: u32,
+    channels: Option<usize>,
+}
+
+impl SectionShape {
+    fn of(track: &Track) -> CommandResult<Self> {
+        Ok(Self {
+            sample_rate: validated_sample_rate(track.codec_params.sample_rate)?,
+            channels: track.codec_params.channels.map(|c| c.count()),
+        })
+    }
+
+    fn describe(self) -> String {
+        match self.channels {
+            Some(1) => format!("{} Hz mono", self.sample_rate),
+            Some(2) => format!("{} Hz stereo", self.sample_rate),
+            Some(n) => format!("{} Hz {n}-channel", self.sample_rate),
+            None => format!("{} Hz", self.sample_rate),
+        }
+    }
+}
+
+/// The next section's track must match the first section's shape; anything
+/// else is refused with a message that says why, never imported in part.
+fn check_chained_section(first: SectionShape, next: SectionShape) -> CommandResult<()> {
+    let channels_differ = matches!((first.channels, next.channels), (Some(a), Some(b)) if a != b);
+    if first.sample_rate != next.sample_rate || channels_differ {
+        return Err(CommandError::Decode(format!(
+            "This file joins audio sections in different formats ({} then {}), so it \
+             can't be imported as one track. Convert it to a single format and import it again.",
+            first.describe(),
+            next.describe()
+        )));
+    }
+    Ok(())
+}
+
+/// Beta-fix S8: a chained stream (for example two Ogg streams back to back)
+/// signals `ResetRequired` at each boundary. Both packet loops used to treat
+/// that as a clean end of file, so only the first section was imported and
+/// the import reported success. Now the track list is re-read and the decoder
+/// rebuilt; the loop keeps appending when the next section has the same
+/// sample rate and channel count, and fails clearly when it does not.
+fn continue_after_reset(
+    format: &dyn FormatReader,
+    first: SectionShape,
+) -> CommandResult<(u32, Box<dyn Decoder>)> {
+    let track = first_decodable_track(format.tracks()).ok_or_else(|| {
+        CommandError::Decode("a chained section of this file has no decodable audio".to_string())
+    })?;
+    check_chained_section(first, SectionShape::of(track)?)?;
+    let decoder = symphonia::default::get_codecs()
+        .make(&track.codec_params, &DecoderOptions::default())
+        .map_err(|e| CommandError::Decode(e.to_string()))?;
+    Ok((track.id, decoder))
+}
+
+/// Beta-fix S8: an Ogg file's length across all of its chained sections,
+/// summed from each section's declared frame count while reading page headers
+/// only (nothing is decoded). The container header describes only the first
+/// section, so a chained file imported with the first section's duration and
+/// drew its waveform at the wrong resolution. `Ok(None)` for anything that is
+/// not Ogg, or when a section does not declare its length; an unchained Ogg
+/// returns exactly its header's count. A section in another format fails with
+/// the same clear message as the decode.
+fn ogg_chained_frames(path: &Path) -> CommandResult<Option<u64>> {
+    use std::io::{Read, Seek};
+    let mut magic = [0u8; 4];
+    let mut file = std::fs::File::open(path).map_err(|e| CommandError::Io(e.to_string()))?;
+    if file.read_exact(&mut magic).is_err() || &magic != b"OggS" {
+        return Ok(None);
+    }
+    file.seek(std::io::SeekFrom::Start(0))
+        .map_err(|e| CommandError::Io(e.to_string()))?;
+    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    hint.with_extension("ogg");
+    let mut format = symphonia::default::get_probe()
+        .format(
+            &hint,
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
+        .map_err(|e| CommandError::Decode(e.to_string()))?
+        .format;
+    let track = first_decodable_track(format.tracks())
+        .ok_or_else(|| CommandError::Decode("no decodable track".to_string()))?;
+    let first = SectionShape::of(track)?;
+    let Some(mut total) = track.codec_params.n_frames else {
+        return Ok(None);
+    };
+    loop {
+        match format.next_packet() {
+            Ok(_) => {}
+            Err(SymphoniaError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                break;
+            }
+            Err(SymphoniaError::ResetRequired) => {
+                let track = first_decodable_track(format.tracks()).ok_or_else(|| {
+                    CommandError::Decode(
+                        "a chained section of this file has no decodable audio".to_string(),
+                    )
+                })?;
+                check_chained_section(first, SectionShape::of(track)?)?;
+                let Some(frames) = track.codec_params.n_frames else {
+                    return Ok(None);
+                };
+                total = total.saturating_add(frames);
+            }
+            Err(e) => return Err(CommandError::Decode(e.to_string())),
+        }
+    }
+    Ok(Some(total))
+}
+
 pub fn decode_full(path: &Path) -> CommandResult<DecodedPcm> {
     guard_untrusted_audio_parse(path, || decode_full_inner(path)).inspect_err(|e| {
         crate::diagnostics::warn(format!("decode failed for {}: {e}", path.display()))
@@ -152,8 +271,9 @@ fn decode_full_inner(path: &Path) -> CommandResult<DecodedPcm> {
         .iter()
         .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
         .ok_or_else(|| CommandError::Decode("no decodable track".to_string()))?;
-    let stream_track_id = track.id;
-    let sample_rate = validated_sample_rate(track.codec_params.sample_rate)?;
+    let mut stream_track_id = track.id;
+    let first_section = SectionShape::of(track)?;
+    let sample_rate = first_section.sample_rate;
     let channel_count = track
         .codec_params
         .channels
@@ -177,7 +297,12 @@ fn decode_full_inner(path: &Path) -> CommandResult<DecodedPcm> {
             Err(SymphoniaError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
                 break;
             }
-            Err(SymphoniaError::ResetRequired) => break,
+            Err(SymphoniaError::ResetRequired) => {
+                (stream_track_id, decoder) = continue_after_reset(&*format, first_section)?;
+                // The new section's decoder may produce larger packets.
+                sample_buf = None;
+                continue;
+            }
             Err(e) => return Err(CommandError::Decode(e.to_string())),
         };
         if packet.track_id() != stream_track_id {
@@ -375,15 +500,20 @@ fn decode_to_peaks_inner(path: &Path, target_pixels: u32) -> CommandResult<Decod
         .iter()
         .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
         .ok_or_else(|| CommandError::Decode("no decodable track".to_string()))?;
-    let stream_track_id = track.id;
-    let sample_rate = validated_sample_rate(track.codec_params.sample_rate)?;
+    let mut stream_track_id = track.id;
+    let first_section = SectionShape::of(track)?;
+    let sample_rate = first_section.sample_rate;
     let channel_count = track
         .codec_params
         .channels
         .map(|c| c.count())
         .unwrap_or(2)
         .max(1);
-    let total_frames = track.codec_params.n_frames.unwrap_or(0);
+    // Beta-fix S8: a chained Ogg's header covers only its first section.
+    let total_frames = match ogg_chained_frames(path)? {
+        Some(frames) => frames,
+        None => track.codec_params.n_frames.unwrap_or(0),
+    };
 
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
@@ -408,7 +538,12 @@ fn decode_to_peaks_inner(path: &Path, target_pixels: u32) -> CommandResult<Decod
             Err(SymphoniaError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
                 break;
             }
-            Err(SymphoniaError::ResetRequired) => break,
+            Err(SymphoniaError::ResetRequired) => {
+                (stream_track_id, decoder) = continue_after_reset(&*format, first_section)?;
+                // The new section's decoder may produce larger packets.
+                sample_buf = None;
+                continue;
+            }
             Err(e) => return Err(CommandError::Decode(e.to_string())),
         };
         if packet.track_id() != stream_track_id {
@@ -538,7 +673,12 @@ fn probe_audio_metadata_inner(path: &Path) -> CommandResult<ProbedAudioMetadata>
         })?),
         None => None,
     };
-    let duration_seconds = match (params.n_frames, params.sample_rate) {
+    // Beta-fix S8: a chained Ogg's header covers only its first section.
+    let n_frames = match ogg_chained_frames(path)? {
+        Some(frames) => Some(frames),
+        None => params.n_frames,
+    };
+    let duration_seconds = match (n_frames, params.sample_rate) {
         (Some(frames), Some(sr)) if sr > 0 => {
             let seconds = frames as f64 / f64::from(sr);
             seconds.is_finite().then_some(seconds)
@@ -587,6 +727,60 @@ mod tests {
             .with_channels(channels)
             .with_n_frames(u64::from(sample_rate));
         Track::new(id, params)
+    }
+
+    // Beta-fix S8: what a chained section must share with the first.
+    #[test]
+    fn a_chained_section_with_the_same_shape_continues() {
+        let stereo = SectionShape {
+            sample_rate: 44_100,
+            channels: Some(2),
+        };
+        assert!(check_chained_section(stereo, stereo).is_ok());
+        // A section that does not declare channels is checked when decoded.
+        let undeclared = SectionShape {
+            sample_rate: 44_100,
+            channels: None,
+        };
+        assert!(check_chained_section(stereo, undeclared).is_ok());
+    }
+
+    #[test]
+    fn a_chained_section_in_another_format_is_refused_with_a_clear_message() {
+        let first = SectionShape {
+            sample_rate: 44_100,
+            channels: Some(2),
+        };
+        for (next, says) in [
+            (
+                SectionShape {
+                    sample_rate: 48_000,
+                    channels: Some(2),
+                },
+                "44100 Hz stereo then 48000 Hz stereo",
+            ),
+            (
+                SectionShape {
+                    sample_rate: 44_100,
+                    channels: Some(1),
+                },
+                "44100 Hz stereo then 44100 Hz mono",
+            ),
+            (
+                SectionShape {
+                    sample_rate: 44_100,
+                    channels: Some(6),
+                },
+                "44100 Hz stereo then 44100 Hz 6-channel",
+            ),
+        ] {
+            let message = check_chained_section(first, next).unwrap_err().to_string();
+            assert!(message.contains(says), "{message}");
+            assert!(
+                message.contains("can't be imported as one track"),
+                "{message}"
+            );
+        }
     }
 
     #[test]
