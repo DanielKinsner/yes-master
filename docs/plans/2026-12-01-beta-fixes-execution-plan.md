@@ -657,6 +657,13 @@ the deviation log.
   re-analysed (also in 0.9.2). It gets its own plan.
 - Cancel is only checked after the source decode returns.
 
+### Parking lot additions (round 3 grade; below the blocking bar, does not block)
+
+- The headless check "Album Master: keyboard reorder" (`transport-and-order`
+  at 1440x900) failed once in three runs on a loaded machine; the probe reads
+  the row order with no wait after the key press. This branch does not touch
+  the reorder code.
+
 ## 8. Progress ledger
 
 The executor fills this in: one entry per slice with the commits, what ran,
@@ -902,3 +909,21 @@ that exact commit, the owner hand-tests and decides on a 0.9.3; the
 independent re-review no longer gates the build. New blocking bar: loses a
 user's work, produces a wrong master, or hit by a normal user in ordinary
 use; anything else is parked with one line. Round 3 had nothing to park.
+
+**Round 3 grade (planning session, 2026-12-01): passed at `de8e325` (code final at `8584f35`; the later commits are docs only).**
+- Read the R8 to R11 changes and the sweep's guards.
+- The review's five tests are present unchanged (checked line by line against the patch) and pass.
+- Re-ran in a clean copy of `5e5bfb7`: the sibling case (Open A slow, Open B fails) now loads A; the audit's six round-2 ordering probes and my two export-ownership probes still do not reproduce; `check_comparator.py` 4 of 4.
+- Own runs in this worktree on `de8e325`: `npm test` 97 files, 1,063 passed. `npm run verify:headless` three times: two passed (44 checks each); the first failed one check, `transport-and-order` at 1440x900, "Album Master: keyboard reorder failed". This branch does not touch the reorder code, and the check reads the row order immediately after the key press, so it is recorded as a timing-sensitive check on a busy machine, not as a defect of this branch.
+- No Rust or web-engine file changed since `c24746c`, so the engine run there stands (48 suites, 749 passed, 0 failed, 40 ignored, slow lane included).
+- No workflow run, deployment or tag for the branch.
+- Not re-run by the planning session: build, landing gate, fmt, clippy, the mobile bridges, the export baseline harness, and the hand tests. Nobody has run this branch as an app.
+
+**Local installer (rebuilt, 2026-12-01).** From exactly `de8e325` with
+`npm run build:windows`; unsigned, local only, not installed or launched.
+NSIS `YES Master_0.9.2_x64-setup.exe` 14,565,206 bytes, SHA-256
+`282186ae5bee477063452b93d9f9328f2b7c172dc7647b59936bbc18c88f0384`; MSI
+`YES Master_0.9.2_x64_en-US.msi` 17,006,592 bytes, SHA-256
+`eecae2896cb1fef5b4dc4209e7659624f2d11b302551982ff51388e13bc7aafc`; build
+stamp `de8e325 · 2026-12-01 13:49`. Replaces the `c24746c` build. Next: the
+owner's hand test and his 0.9.3 decision.
