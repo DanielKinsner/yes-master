@@ -6,8 +6,9 @@ line `ebee875` plus one docs commit). Plan:
 Evidence: [evidence/2026-12-01-beta-fixes/](evidence/2026-12-01-beta-fixes/).
 Nothing merged to `main`, no tag, no release, no version change, no deploy.
 
-**Status: Checkpoint 1 (Tier 1, S1 to S4) passed the planning session's
-grade. Tier 2, Tier 3 and the website demo slices are in progress.**
+**Status: Checkpoint 1 passed the planning session's grade. Tier 2 (S5 to S9)
+is done (Checkpoint 2 below). Tier 3 and the website demo slices are in
+progress.**
 
 ## Bottom line
 
@@ -41,6 +42,12 @@ and stereo exports are unchanged.
 | `74a1acb` | S2: opening a project is one clean, non-undoable replacement |
 | `693a0d4` | S3: Standard auditions the recipe it exports |
 | `3bff63e` | S4: the receipt describes the file that was rendered |
+| `445e880`, `5b77afe` | Checkpoint 1 note and ledger; the grade recorded |
+| `57d21ae` | S5: Escape discards a typed number; Enter commits once |
+| `dafba9a` | S6: the Back to Standard confirmation behaves like a dialog |
+| `b24c7bc` | S7: Cancel works until the export has truly finished |
+| `d0ed883` | S8: a chained Ogg imports whole or fails clearly |
+| `a0bfdc9` | S9: multichannel files fold to stereo by tagged speaker |
 
 Each fix commit body has the plain-English root cause.
 
@@ -101,6 +108,30 @@ shared helper and recaptured file:
   than either side's.
 - **New opt-in test** `src-tauri/tests/export_baseline.rs` and evidence under
   `docs/reviews/evidence/2026-12-01-beta-fixes/`.
+- **S5:** `NumberField` (`fields.tsx`) settles Enter/Escape itself
+  (`blurSettledByKey`); a feature-stack field copying the old
+  `setDraft(null); blur()` pattern would bring the bug back.
+- **S6:** new hook `src/hooks/useModalDialogFocus.ts`; `ChromeDialog` and
+  `BackToStandardConfirm` use it. New headless scenario
+  `back-to-standard-dialog` in `scripts/verify-app-headless.mjs` (it clicks
+  the Advanced "Spatial" tile and the "‹ Back to Standard" button by text).
+- **S7:** hook gains `pendingRenderCommands` / `beginRenderCommand` /
+  `settleRenderCommand`; every render command must begin and settle (the
+  album, preview and track export paths do). New `src/lib/render-progress.ts`
+  ("Finishing…"), used by RightRail, StandardView and the header status.
+  Engine: new `#[doc(hidden)]` `engine::RenderStage`,
+  `mastering_render_format_staged`, `album_render::render_album_plan_staged`
+  (stage observer for tests; production passes a no-op). The track WAV write
+  now uses `write_wav_with_cancel`. New test `tests/export_cancellation.rs`.
+- **S8:** `decode.rs` gains `SectionShape`, `check_chained_section`,
+  `continue_after_reset`, `ogg_chained_frames`; `probe_audio_metadata` and
+  `decode_to_peaks` use the chained length for Ogg. New test
+  `tests/chained_ogg.rs` (opt-in, staged encoder).
+- **S9:** `fold_interleaved_above_stereo_to_stereo` takes a declared layout;
+  new `declared_wav_channel_mask`, `layout_fold_weights`,
+  `downmix_frame_by_layout`. `downmix_frame_to_stereo` (direct PCM) is
+  unchanged.
+- **Landing captures** re-taken again at S5, S6 and S7.
 
 ## Owner wording (kept on the planning session's ruling, open to the owner)
 
@@ -300,6 +331,175 @@ test for a Custom target.
 - S1 touches the session command only; nothing in decode, export or audition
   changed, so the slow fixture lane is run as the ordinary Rust suite, not as
   new audio evidence.
+
+## S5: Escape cancels a typed number
+
+**Reproduced.** Four of six new tests fail on the old field: Escape committed
+the typed value (to a stored value and to an Auto field), and Enter committed
+twice. Cause: the key handler cleared the draft and called `blur()`, whose
+handler runs synchronously while the input still shows the typed text.
+
+**Changed.** `NumberField` (`src/components/fields.tsx`): Enter and Escape
+settle the edit themselves and mark the blur they cause as handled; Tab and a
+pointer blur commit once through the blur handler. The Knob's typed field
+does not share the pattern (its Escape unmounts the input; no `blur()`).
+
+**Tests (ran):** new `fields.test.tsx`: Escape discards (stored and Auto),
+Enter once, Tab once, pointer blur once and clamped, an edit after Escape
+still commits.
+
+**Hand test:** Advanced, any number box beside a slider (for example Width).
+Type a different number, press **Escape**. **Expect:** the box shows the old
+value and the slider has not moved. Type a number and press **Enter**:
+**expect** it applies once (one Undo step undoes it).
+
+## S6: the Back to Standard confirmation behaves like a dialog
+
+**Reproduced** on this branch (the audit saw it on the feature stack): the App
+test failed because focus never entered the dialog; Tab reached the controls
+behind it and Escape did nothing.
+
+**Changed.** ChromeDialog's focus behaviour moved into one shared hook,
+`useModalDialogFocus` (`src/hooks/`), used by ChromeDialog (unchanged
+behaviour, its tests pass) and by the confirmation in `App.tsx`. Focus moves
+in, Tab and Shift+Tab stay inside, Escape takes the safe choice (Cancel: stay in
+Advanced with the edits; ignored while a preset save is in flight, like the
+Cancel button), and focus returns to the button that opened it.
+
+**Tests (ran):** App test for Escape and for Cancel (focus in, eight Tab and
+Shift+Tab presses stay inside, still Advanced, opener focused). New headless
+scenario `back-to-standard-dialog` at 1360x740 and 1440x900: the headless lane
+on `dafba9a` passed with 42 checks (40 before + these 2).
+
+**Hand test:** Advanced, pick **Spatial** (a style Standard does not have).
+Click **‹ Back to Standard**. **Expect:** the dialog appears and keyboard focus
+is inside it; pressing **Tab** repeatedly cycles only its buttons and the name
+box; **Escape** closes it, you are still in Advanced with Spatial, and the
+**‹ Back to Standard** button has focus again.
+
+## S7: Cancel works until the export is truly finished
+
+**Reproduced.** Interface: four hook tests fail on the old hook (the job id was
+cleared 600 ms after 100%, so Cancel had nothing to send while the export was
+still converting, verifying and writing; the bar also outlived the command).
+Engine: the stage trace of a real render shows `progress 1` reported before
+`Tail, SampleRate, Verify, Write`, and the first progress event (which carries
+the job id) came only after the source decode; the publish-before-decode test
+failed with the old order.
+
+**Changed.** Interface (`useTrackMaster.ts`): each render command is counted
+while pending; the 100% timer never clears a pending command's bar; the
+command's settle clears bar, job and Cancel exactly then. At 100% while pending
+the bar reads "Master render · Finishing…" (header: "Rendering master ·
+Finishing…"), via `src/lib/render-progress.ts`, in the rail and Standard.
+Engine (`engine.rs`, `album_render.rs`): the job is published before the decode
+and checked after it; cancel is checked after the tail and the SRC; SRC uses the
+existing cancellable entry (identical output); the track WAV write uses the
+existing `write_wav_with_cancel`; album per-track SRC is cancellable. Album
+final assembly already checked cancel throughout; it is now pinned by a test.
+
+**Tests (ran):** `tests/export_cancellation.rs`: cancel at decode, DSP, tail,
+SRC, verification and write for WAV and MP3, with and without a file already at
+the chosen name, comparing the whole folder and the source afterwards; the same
+for FLAC, M4A and Ogg with the staged encoder (opt-in; passed here); Album
+cancelled at assembly leaves the folder as it was; the job is published before
+the decode. Hook: Cancel survives 100% past 600 ms until settle; the bar clears
+the moment an export settles; **a project opened while an export runs leaves no
+stuck bar or Cancel once it settles** (the planning session's point D, S2
+interaction); the Album bar through assembly. Rail test for "Finishing…".
+Honest scope: the old engine already reached the right folder state for most
+stages (its verification step and an after-write delete caught a late cancel),
+so those stage tests mainly pin the outcome; the engine change makes the stop
+happen at the stage instead of at the next check.
+
+**Hand test:** export a long track (a few minutes). Watch the bar reach 100%:
+**expect** it to read "Master render · Finishing…" with **Cancel** still
+clickable. Click **Cancel** there. **Expect:** "Export cancelled. No file was
+written." and no new file in the folder you chose.
+
+## S8: a chained Ogg imports whole or fails clearly
+
+**Reproduced.** All three chained-file tests fail on the old decoder: only the
+first section decoded (and drew), and files whose second section changes rate
+or channel count imported silently. Measured: import showed 0.62 s for a
+1.24 s file, and the waveform came out at about twice the requested resolution.
+
+**Changed** (`decode.rs`). On `ResetRequired` both packet loops re-read the
+track list, rebuild the decoder (and its sample buffer) and continue when the
+next section has the same rate and channel count; otherwise the import fails
+with: "This file joins audio sections in different formats (44100 Hz stereo
+then 48000 Hz stereo), so it can't be imported as one track. Convert it to a
+single format and import it again." No loop treats the reset as a clean end any
+more (the only other loop, the MP3 read-back, already failed on every error).
+For Ogg files only, the import duration and waveform resolution add up each
+section's declared length from page headers (no decoding); an unchained Ogg
+gets exactly its header's count, as before. Symphonia 0.5.5 does continue past
+the reset, so the fallback "fail if it cannot" was not needed.
+
+**Tests (ran):** `tests/chained_ogg.rs` builds the chained file in the test from
+two different Vorbis tones made with the crate's own encoder: full length,
+second tone at the end, waveform covers every frame at the requested
+resolution, import shows the whole duration; rate and channel changes fail
+clearly in decode and waveform. Opt-in (needs the staged encoder, like the
+other encoder matrices): 3 passed here. Unit tests for the section rule run
+everywhere.
+
+**Hand test:** needs a chained Ogg file (for example two `.ogg` files joined
+with `copy /b first.ogg + second.ogg chained.ogg` in a Command Prompt). Import
+it. **Expect:** the duration shown is the two files together, and playing to
+the end reaches the second file's audio.
+
+## S9: multichannel files fold to stereo by speaker
+
+**Reproduced** with the audit's own synthetic probe files (git-ignored, not
+committed), mean level left / right after decode:
+
+| File | Before | After |
+| --- | --- | --- |
+| 2.1, LFE only | 0.207 / 0.207 (LFE treated as centre) | 0 / 0 |
+| 4.0 (FL FR FC BC), centre only | 0.207 / 0 (left only) | 0.160 / 0.160 |
+| 4.0, back centre only | 0 / 0.207 (right only) | 0.113 / 0.113 |
+
+**Changed** (`decode.rs`). Fold by the file's declared speaker positions using
+the plan's table and the existing weight normalization, accumulating in data
+order. The declared mask is read from the WAV header's
+WAVE_FORMAT_EXTENSIBLE `dwChannelMask` (when it matches the channel count), not
+from Symphonia's `codec_params.channels`, because Symphonia invents a layout
+from the count for untagged files. Untagged files, other containers, and layouts
+with an uncovered position keep the count-based fold (uncovered logs a note).
+
+**Tests (ran):** every named speaker alone in 2.1, 3.0, 3.1, 4.0 with back
+centre, quad, 5.0, 5.1 and 7.1 from WAVs synthesized in the test; the audit
+cases; 5.1 bit-identical to the count fold over 2,000 random frames; mono and
+stereo untouched (and the export baseline); undeclared and uncovered layouts
+keep the count fold.
+
+**Hand test:** needs a tagged multichannel WAV (a 5.1 or 3.1 export from a DAW).
+Import it and play Original. **Expect:** dialogue or a centre-panned
+instrument sits in the middle, not the left.
+
+## Checkpoint 2 verification (Tier 2, on `a0bfdc9`)
+
+**Ran:**
+
+- `npm test` at every commit; last full run 91 files / 955 tests passed (at
+  S7); `npm run build` passed; landing gate passed after each recapture (S5,
+  S6, S7: noise-only differences; Album flake re-taken until pixel-identical).
+- `npm run verify:headless` on `dafba9a` (S6): PASSED, 42 checks.
+- Rust 1.100.0 fmt and strict clippy passed at S7, S8 and S9. Full `cargo test`
+  with the slow fixture lane at S9: 46 binaries, 742 passed, 0 failed, 40
+  ignored; the four real-fixture tests ran.
+- Opt-in with the staged encoder: S7's encoded-format cancel test, S8's three
+  chained-file tests, `album_export_formats` (2 passed) and four of five
+  `export_formats` tests passed.
+- **D4 after each engine change:** export baseline re-run after S7, S8 and S9;
+  each run against the Slice 0 baseline: 987 fields, **0 differences**.
+
+**Not run:** `export_formats::m4a_preserves_every_frame_in_an_independent_gapless_decoder`
+needs an independent FFmpeg 9+ (`YES_MASTER_INDEPENDENT_FFMPEG`), not set up
+here; it checks M4A encoder frame counts, which no slice touched.
+`verify:headless` was not re-run after S7's progress text (it runs again at the
+final checkpoint).
 
 ## Not verified
 
