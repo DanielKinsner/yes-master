@@ -489,3 +489,49 @@ bit-identical. Full Rust suite 742 passed. Export baseline: 0 differences.
 (review note entries 18 to 29); lanes in the review note's "Checkpoint 2
 verification". Continuing to Tier 3.
 
+**S10 (2026-12-01).** `5afbb7d`. Reproduced (silent left / full right drew empty
+bars). Louder channel per point in the main view and the overview; cached per
+peaks object. Landing captures re-taken.
+
+**S11 (2026-12-01).** `fae4c5d`. Reproduced (nine evenly spaced labels, "-24" on
+the centre line). One amplitude-to-height transform for bars and scale; 0, -6,
+-12, -18 mirrored; colliding labels dropped at the current height (234 px at
+1360x740 shows all four; 205 px at 1440x900 drops -18). Captures re-taken.
+
+**S12 (2026-12-01).** `7087ef5`. Reproduced (~0.44 dB drawn at 1 kHz for +6 dB
+at 1.5 kHz; the engine gives 4.11). The curve mirrors the engine's RBJ cascade
+at the track's rate; pinned by an engine-generated parity file (27 cases,
+within 0.1 dB, worst 0.041). Before/after screenshots `7341fb9`.
+
+**Checkpoint 3 (2026-12-01), on `7341fb9`.** Ledger entry; review note
+sections S10 to S12 and deviation entries 30 to 34. No engine code changed in
+Tier 3, so the export baseline stands. Continuing to the website demo.
+
+**S13 (2026-12-01).** `884575e`. Reproduced (whole file name sent as format;
+raw error text sent). Format is a supported extension or "unknown";
+`load_error` sends a fixed `reason`. Code only.
+
+**S14 (2026-12-01).** `d72876e`. Reproduced (48 kHz M4A with metadata after
+4 MiB read as 44.1 kHz). MP4 box walk; never an MP3 guess for an MP4.
+
+**S15 (2026-12-01).** `9c99196`. Reproduced with a swept signal (mono -62/-74
+dBFS: -14.00 reported, -16.49 measured); the plan's exact signal lands
+correctly on this branch (deviation 37). Re-measure after the landing gain;
+WASM rebuilt (stamp `36b5dca9871a`).
+
+**S16 (2026-12-01).** `2149acc`. Reproduced (the audit's two-level tone with
+Oomph: 5.65 LU apart). Shared level = the lower of the two sides' reaches;
+ordinary cases keep their old gains. Old rule fails 6 of 10 new tests; the fix
+passes 10 of 10. Volume Match (i) text reworded (owner wording).
+
+**FINAL CHECKPOINT (2026-12-01), on `5ded177`.** All sixteen slices done,
+each reproduced first (S15 with a swept signal; the plan's exact signal does
+not reproduce on this branch, deviation 37). Lanes: `npm test` 96 files / 1,016
+passed; build passed; `verify:headless` PASSED (42 app checks); Rust fmt,
+strict clippy and the full suite with the slow fixture lane (744 passed,
+0 failed, the four real-fixture tests ran); iPhone check and tests (46);
+Android tests (26) and the API-29 check. Export baseline unchanged since S9
+(0 differences). Pushed; no runs, checks or deployments for the branch.
+Review note complete with merge notes, owner wording, known limits, hand
+tests and deviation log 1 to 41. **STOP: report to the planning session.**
+

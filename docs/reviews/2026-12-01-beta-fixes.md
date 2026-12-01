@@ -6,9 +6,9 @@ line `ebee875` plus one docs commit). Plan:
 Evidence: [evidence/2026-12-01-beta-fixes/](evidence/2026-12-01-beta-fixes/).
 Nothing merged to `main`, no tag, no release, no version change, no deploy.
 
-**Status: Checkpoint 1 passed the planning session's grade. Tier 2 (S5 to S9)
-is done (Checkpoint 2 below). Tier 3 and the website demo slices are in
-progress.**
+**Status: FINAL STOP. All sixteen slices are committed and pushed; the final
+lanes are under "Final verification". Checkpoint 1 passed the planning
+session's grade; Checkpoints 2 and 3 are ledger entries.**
 
 ## Bottom line
 
@@ -30,6 +30,23 @@ The four Tier 1 defects were real on this branch and are fixed:
 No engine code changed in Tier 1, and the export baseline proves ordinary mono
 and stereo exports are unchanged.
 
+Tiers 2 and 3 and the website demo, all reproduced first and fixed:
+
+- **S5 to S9 (Tier 2).** Escape discards a typed number; the Back to Standard
+  confirmation is a real dialog; Cancel stays live until an export has truly
+  finished ("Finishing…" at 100%); a chained Ogg imports whole or fails with a
+  clear message; tagged multichannel files fold to stereo by speaker. Export
+  baseline re-run after each engine change: 0 differences.
+- **S10 to S12 (Tier 3, display only).** The waveform shows the louder channel
+  (hard-right audio no longer draws as silence); the dB scale's labels sit
+  where those levels really are; the EQ curve is the engine's real filter
+  response, pinned to the engine by a parity file.
+- **S13 to S16 (website demo, code only, nothing deployed).** Analytics never
+  carries a file name or error text; an M4A with its metadata at the end is
+  decoded at its real rate; the engine reports the loudness of the audio it
+  returns; Volume Match plays both sides at one level both can reach (was up
+  to 5.65 LU apart).
+
 ## Commits
 
 | Commit | What |
@@ -48,6 +65,16 @@ and stereo exports are unchanged.
 | `b24c7bc` | S7: Cancel works until the export has truly finished |
 | `d0ed883` | S8: a chained Ogg imports whole or fails clearly |
 | `a0bfdc9` | S9: multichannel files fold to stereo by tagged speaker |
+| `aa03160`, `60d8293` | Checkpoint 2 note, deviation entries and ledger |
+| `5afbb7d` | S10: the waveform draws the louder channel |
+| `fae4c5d` | S11: the dB scale's labels at their true positions |
+| `7087ef5` | S12: the EQ curve is the engine's real filter response |
+| `7341fb9` | Before/after screenshots for S11 and S12 |
+| `884575e` | S13: the demo never sends a file name or free text to analytics |
+| `d72876e` | S14: the demo reads an M4A's rate from its boxes |
+| `9c99196` | S15: the demo reports the loudness of what it returns (WASM rebuilt) |
+| `2149acc` | S16: the demo's Volume Match uses a level both sides can reach |
+| `5ded177` | S15 test names the style the demo's worker sends |
 
 Each fix commit body has the plain-English root cause.
 
@@ -132,6 +159,41 @@ shared helper and recaptured file:
   `downmix_frame_by_layout`. `downmix_frame_to_stereo` (direct PCM) is
   unchanged.
 - **Landing captures** re-taken again at S5, S6 and S7.
+- **S10:** new `src/lib/waveform-envelope.ts` (`loudestChannelEnvelope`,
+  cached per peaks object); `Waveform.tsx` draws it in the main view and the
+  overview. A feature-stack view that reads `peaks.channels[0]` directly would
+  bring the bug back.
+- **S11:** new `src/lib/waveform-geometry.ts` (`MAIN_WAVEFORM_FILL`,
+  `OVERVIEW_WAVEFORM_FILL`, `barTopFraction`, `DB_SCALE_LEVELS`,
+  `dbScaleTicks`); the bars and the scale share it. `WaveformDbScale` takes a
+  `fill` prop and measures its own height (ResizeObserver); in `App.css`
+  `.wf-db-scale` is `position: relative` and `.wf-db-tick` is absolutely
+  placed (new class `wf-db-tick-full`). Any feature-stack restyle of the scale
+  must keep the ticks absolutely positioned.
+- **S12:** new `src/lib/eq-response.ts` (`engineEqCascade`) replaces the
+  panel's Gaussian/logistic `bandResponseDb`. `VisualEqPanel` gains an
+  optional `sampleRate` prop; `Macros` in `App.tsx` passes
+  `tm.selectedTrack?.sample_rate`. New `src-tauri/tests/eq_response_parity.rs`
+  writes `src/eq-response-parity.json` (like the wire samples); a change to
+  the engine's EQ filters must regenerate it, and `eq-response.ts` must follow.
+- **Landing captures** re-taken at S10, S11 and S12.
+- **S13 (website analytics):** the `load_error` event's property is now
+  `reason` (`decode`, `channels`, `too_short`, `analysis`, `timeout`) instead
+  of `message`; `format` is a supported extension or `unknown`. Any dashboard
+  keyed on the old `message` property sees the new key. New
+  `src/tryit/analytics-props.ts`; the timeout error has
+  `name = "ProcessingTimeout"`.
+- **S14:** `src/tryit/decode.ts` gains an MP4 box walker (`mp4Boxes`,
+  `mp4Child`, `mp4`); an MP4 never falls through to the MP3 probe.
+- **S15:** `web/tryit/wasm/src/lib.rs` re-measures after the landing gain; the
+  committed engine in `src/tryit/engine/` was rebuilt (stamp `36b5dca9871a`).
+  If the feature stack changed any tracked desktop source the engine is built
+  from (`types.rs`, `dsp.rs`, …) or the crate itself, rebuild once after the
+  merge with `npm run build:tryit-wasm` rather than picking either side's
+  binary; `engine-stamp.test.ts` will say so.
+- **S16:** the modal's exported `level` is gone; the gain math is
+  `volumeMatchGains` in new `src/tryit/volume-match.ts`. The Volume Match (i)
+  text changed (owner wording below).
 
 ## Owner wording (kept on the planning session's ruling, open to the owner)
 
@@ -145,6 +207,13 @@ shared helper and recaptured file:
 - S8, a chained Ogg whose sections differ: "This file joins audio sections in
   different formats (44100 Hz stereo then 48000 Hz stereo), so it can't be
   imported as one track. Convert it to a single format and import it again."
+- S16, the website demo's Volume Match (i) text. Was: "Both play at one fixed
+  level, so changing the loudness target changes the sound, not the volume."
+  Now: "Both play at one shared level, the loudest both can reach without
+  clipping, so you hear the difference in sound, not volume." (When the
+  master's headroom sets the level, the shared level can follow the loudness
+  target, so "fixed" was no longer true.) The first sentence is unchanged.
+- S13 has no visible wording; S10 to S12 change drawings, not words.
 
 ## Known limits
 
@@ -152,6 +221,14 @@ shared helper and recaptured file:
   (for default settings 48 kHz / 24-bit), while Standard's export renders
   44.1 kHz / 24-bit. This gap existed before S3; S3 aligned target, profile and
   ceiling only.
+- S12 draws the user's EQ layer, as the panel always did. A preset's own
+  built-in tone shaping is not part of the drawn curve.
+- S16: when the master is the side with less headroom (a loud,
+  already-mastered source at a Low target, for example), the shared level
+  follows the master, so switching Low/Medium/High can move both sides'
+  playback level together. The two sides still match each other.
+- The website demo fixes (S13 to S16) are not live until an owner-approved
+  site deploy (D15).
 
 ## Slice 0: baseline
 
@@ -503,8 +580,220 @@ instrument sits in the middle, not the left.
 **Not run:** `export_formats::m4a_preserves_every_frame_in_an_independent_gapless_decoder`
 needs an independent FFmpeg 9+ (`YES_MASTER_INDEPENDENT_FFMPEG`), not set up
 here; it checks M4A encoder frame counts, which no slice touched.
-`verify:headless` was not re-run after S7's progress text (it runs again at the
-final checkpoint).
+`verify:headless` was not re-run after S7's progress text at Checkpoint 2; it
+ran and passed at the final checkpoint.
+
+## S10: the waveform shows both channels
+
+**Reproduced.** The new view test with a silent left channel and a full-scale
+right channel drew empty bars on the old `Waveform.tsx` (it read
+`peaks.channels[0]` only, in the main view and the overview).
+
+**Changed.** One envelope, the larger of the channels at each point (D13), in
+`src/lib/waveform-envelope.ts`, used by both views. Mono peaks pass through
+unchanged; the envelope is cached per peaks object, so the bar drawing keeps
+its memoization (the 2026-09-22 render fix).
+
+**Tests (ran):** silent left / full right and the reverse draw full bars in
+both views; point-by-point maximum; mono unchanged; the same array for the
+same peaks. Landing captures re-taken (the preview's two channels differ, so
+about 3,000 pixels per capture changed).
+
+**Hand test:** import a file whose audio is only in the right channel (for
+example a stereo export with the track panned hard right). **Expect:** the
+waveform shows full bars. Before, it was a flat line.
+
+## S11: the waveform's dB scale tells the truth
+
+**Reproduced.** The rendered-labels test on the old scale found nine evenly
+spaced labels (0 to -24 spread down the column, then -6 to -24 again), with
+"-24" on the silent centre line.
+
+**Changed.** The bars and the scale share one amplitude-to-height transform
+(`src/lib/waveform-geometry.ts`, including the bars' fill factor). Labels 0,
+-6, -12 and -18 sit where a peak at that level reaches, mirrored below the
+centre line; none at the centre. A label closer than its own height plus 2 px
+to its neighbour or its mirror is left out at the current height (D14). The
+scale measures its own height. Measured main-waveform heights: 234 px at
+1360x740 (all four labels show), 205 px at 1440x900 (-18 is left out), CSS
+floor 180 px.
+
+**Tests (ran):** label positions equal the bar edges at ±1, ±0.5 and ±0.25
+amplitude; the four levels mirrored and never the centre; -6 dB at half of
+full scale; the collision rule from 120 to 400 px; the rendered labels. Before
+and after screenshots at 1360x740 and 1440x900 are in
+`evidence/2026-12-01-beta-fixes/screens/s11-*.png`.
+
+**Hand test:** open a track and look at the dB labels on the waveform's left
+edge. **Expect:** "0" at the top and bottom edges of the bars, "-6" about
+halfway between the centre line and the top (and mirrored below), no label on
+the centre line. In a shorter window "-18" may be missing; that is
+intentional.
+
+## S12: the EQ curve is the real filter
+
+**Reproduced.** The panel test (+6 dB at 1.5 kHz) read about +0.44 dB at 1 kHz
+from the old drawn path; the engine's filters give +4.11 dB there and +2.43 dB
+at 3 kHz (asserted in the new Rust test against `ChainCoeffs`).
+
+**Changed.** `src/lib/eq-response.ts` mirrors the engine's
+`ChainCoeffs::from_settings` for the seven user bands: the same RBJ peaking
+(Q 0.8 / 0.9) and shelf (slope 0.7) formulas, gain sanitizing, range clamps
+and Nyquist guard, cascaded the way the engine applies them (dB responses
+add), at the selected track's sample rate (48 kHz when unknown). Nodes,
+dragging and hit-testing are unchanged; no sound changes (`dsp.rs` only read).
+
+**Tests (ran):** `tests/eq_response_parity.rs` writes
+`src/eq-response-parity.json` from the engine's own coefficients (27 cases over
+44.1, 48 and 96 kHz, 24 anchor frequencies); `src/lib/eq-response.test.ts`
+holds the drawn curve to it within 0.1 dB (worst measured 0.041 dB). Panel
+test: ~4.1 dB at 1 kHz and ~2.4 dB at 3 kHz; an untouched EQ is flat.
+Screenshots in `evidence/2026-12-01-beta-fixes/screens/s12-*.png` (Mid node
+dragged to about +6 dB).
+
+**Hand test:** Advanced, EQ panel. Drag the **Mid** node up to about +6 dB.
+**Expect:** a broad hill reaching well past 1 kHz and 3 kHz (about +4 and
++2.4 dB there). Before, it was a narrow spike that looked flat at 1 kHz.
+
+## Checkpoint 3 (Tier 3, on `7341fb9`)
+
+Ledger entry, not a stop. `npm test` after each slice, `npm run build`, the
+landing gate after each recapture, Rust fmt and strict clippy and the new
+parity test. No engine code changed in Tier 3, so the export baseline stands
+(its last run was after S9). The headless lane ran at the final checkpoint.
+
+## S13: the demo never sends a file name or free text to analytics
+
+**Reproduced.** Two new modal tests failed on the old modal: a file named
+without an extension sent its whole lowercased name as `format`, and a decode
+failure sent the first 80 characters of the error text.
+
+**Changed** (`src/tryit/analytics-props.ts`, `TryItModal.tsx`). `format` is one
+of the picker's extensions or `unknown`; `load_error` carries `reason`, which
+loading step failed (`decode`, `channels`, `too_short`, `analysis`, `timeout`),
+decided by where the failure happened, not by reading the message. Every other
+analytics call was checked: fixed values or numbers only.
+
+**Tests (ran):** helper tests (supported extensions, `unknown` otherwise, the
+picker's accept string unchanged); the two modal tests above now pass.
+
+**Hand test:** none visible. The change is in what analytics receives; the
+tests are the evidence.
+
+## S14: the demo decodes an M4A at its real rate
+
+**Reproduced.** A synthetic 48 kHz M4A with its metadata after a 5 MiB media
+block of MP3-like bytes: the old probe answered 44.1 kHz (3 of the new tests
+failed on it).
+
+**Changed** (`src/tryit/decode.ts`). Walk the MP4 boxes (32- and 64-bit sizes)
+to the sound track, read its sample-entry rate, fall back to the media
+header's timescale; an MP4 answers for itself (its rate or unknown, which
+decodes at 48 kHz as before), never an MP3 guess.
+
+**Tests (ran):** metadata first at 44.1 and 48 kHz; metadata last beyond 4 MiB;
+a video track skipped; timescale fallback (v0 and v1 headers); a 64-bit size;
+no sound track is unknown.
+
+**Hand test** (in the local site, see "Running the demo locally" below): load a
+48 kHz M4A exported without "fast start" (many DAW and phone exports put the
+metadata at the end). Hover the (i) beside "Analyzed". **Expect:** 48 kHz.
+
+## S15: the demo reports the loudness of what it returns
+
+**Reproduced** on the compiled engine: a mono 1 kHz tone at -62 then -74 dBFS
+(44.1 kHz, Universal 50%, Low) reported -14.00 LUFS and measured -16.49. The
+plan's exact signal (-60 then -74 dBFS) lands correctly on this branch's
+engine, with or without the analysis profile, so it does not reproduce here
+(deviation 37).
+
+**Changed** (`web/tryit/wasm/src/lib.rs`). When the landing stage applies
+gain, the returned samples are measured again and that is reported. Engine
+rebuilt with `npm run build:tryit-wasm` (stamp `36b5dca9871a`); the generated
+`.js` and `.d.ts` changed only by a doc comment.
+
+**Tests (ran):** `src/tryit/engine-wasm.test.ts` runs the committed WASM:
+the reproducing tone (failed before by 2.49 LU), the plan's signal, and
+ordinary material, each within 0.1 LU (true peak too).
+
+**Hand test:** none on its own: the demo shows no loudness numbers. The value
+feeds Volume Match, so S16's hand test covers it.
+
+## S16: the demo's Volume Match uses a level both sides can reach
+
+**Reproduced** on the compiled engine with the old rule: the audit's
+two-level 1 kHz tone (-6 then -20 dBFS, stereo) with Oomph played the
+original and the master 5.65 LU apart at every target; Universal 4.15 LU;
+other two-level tones 1.3 to 4.1 LU.
+
+**Changed** (`src/tryit/volume-match.ts`, used by `TryItModal.tsx`). Each side's
+"reach" is its loudness plus how far it can be lifted before its true peak hits
+-1 dBTP. The shared level is the lower reach: the side with less headroom sets
+it, the other is turned down to meet it, nothing is lifted past -1 dBTP.
+Whenever the master could already reach the original's lift, the gains are
+exactly the old ones. Audition only.
+
+**Tests (ran):** `src/tryit/volume-match.test.ts`: rule checks (off and
+unmeasurable, the unchanged ordinary case, the master setting the level, a
+grid proving one level and no lift past -1 dBTP), and through the compiled
+engine: the audit's tone with Oomph at Low, Medium and High, and synthetic
+music-like material at three style/target pairs, all within 0.1 LU. With the
+old rule swapped in, 6 of 10 failed; with the fix, 10 of 10 pass.
+
+**Hand test** (local site): drop a loud, already-mastered song into the demo.
+Pick **Oomph** and **Low**, tick **Volume match**, press Play and flip
+**Original** / **Mastered** (or press A). **Expect:** the two play at about the
+same loudness. Before, the original was clearly louder.
+
+### Running the demo locally (for the S14 and S16 hand tests)
+
+Do not use `npm run dev` while the app is running (it needs port 1420). In this
+branch's folder:
+
+```powershell
+npm run build
+```
+
+```powershell
+npm run preview -- --port 4173 --strictPort
+```
+
+Open `http://localhost:4173/` and click **Try it on your mix**.
+
+## Final verification (on `5ded177`, all sixteen slices)
+
+**Ran (this PC, this worktree):**
+
+- `npm test`: 96 files, 1,016 tests passed (includes the landing capture gate,
+  the wire-shape drift check, the Try-it engine stamp and the S15/S16 tests on
+  the compiled WASM).
+- `npm run build` (both type checks and the production build): passed.
+- `npm run verify:headless`: PASSED. Landing responsive suite passed; app suite
+  42 scenario/viewport checks, 0 failures (covers S6's dialog scenario, S7's
+  progress text, and the S10 to S12 waveform, scale and EQ drawing in the
+  browser build). Its preview server used a random free port, not 1420.
+  Evidence in the git-ignored `test-output/headless/2026-12-01T19-39-55-211Z/`.
+- Rust (`src-tauri`, Rust 1.100.0 via `stable`, build `0ef1bc386`):
+  `cargo fmt --check` passed; `cargo clippy --target-dir target\codex-rc
+  --all-targets -- -D warnings` passed; full `cargo test --target-dir
+  target\codex-rc` with the slow fixture lane (`AMS_RUN_REAL_FIXTURE=1`, both
+  private fixtures read in place): 47 binaries, 744 passed, 0 failed,
+  40 ignored. The four real-fixture tests ran and passed.
+- iPhone bridge (`apps/iphone-native/rust`): `cargo check --all-targets`
+  passed; `cargo test` 46 passed, 1 ignored.
+- Android bridge (`apps/android-native/rust`): `cargo test` 26 passed;
+  `cargo ndk -t arm64-v8a --platform 29 check` passed.
+- Export baseline: last engine change was S9; its rerun matched the Slice 0
+  baseline (0 differences of 987 fields). Tier 3 and the demo slices changed
+  no desktop engine code (S15 changed only the website engine crate).
+- After the last push: no workflow run, check run or commit status on the
+  branch head, and no deployment for the branch; the newest deployment
+  anywhere is the 2026-11-24 production one.
+
+**Reasoned, not run:** that ordinary music in the demo keeps its old Volume
+Match gains (proved for the rule in a unit test, not on real music); that the
+S12 curve matches the engine at sample rates other than 44.1, 48 and 96 kHz
+(same formulas).
 
 ## Not verified
 
@@ -519,6 +808,15 @@ final checkpoint).
 - S8 and S9 in the running app with a real chained Ogg or tagged surround
   file (tests use synthesized files; S9 also used the audit's probe files).
 - The independent-FFmpeg M4A frame test (not set up on this PC).
+- S10 to S12 in the native app (proved in component tests and the browser
+  preview build; the screenshots are from the browser preview).
+- The website demo (S13 to S16) in a real browser with real files: the
+  compiled engine and the modal ran under Node and jsdom, not in Chrome or
+  Safari, and no real M4A or music was used (no private audio). The audit's 12
+  music clips were not re-run; the unit test proves ordinary cases keep their
+  old gains.
+- Whether any analytics dashboard reads the old `message` property of
+  `load_error` (S13).
 
 ## Deviation log
 
@@ -632,3 +930,56 @@ final checkpoint).
     and merge notes but not these deviation entries, the owner-wording items
     or the ledger entries its message lists; the next docs commit adds them.
 
+30. **S10: one envelope for both views.** The overview uses the same
+    louder-channel envelope as the main view (the plan named both views).
+31. **S11: labels dropped by the current height, not one fixed size.** The
+    plan said to drop labels that collide "at the supported minimum window
+    size". The waveform is actually shorter at 1440x900 (205 px) than at the
+    1360x740 minimum (234 px), so a fixed choice would be wrong somewhere; the
+    scale applies the collision rule at whatever height it has. My first test
+    assumed all four labels fit at 205 px; that was wrong and was corrected.
+32. **S11: "-24" is gone.** The plan's label list was 0, -6, -12, -18; the old
+    "-24" sat on the centre line.
+33. **S12: the parity file is generated by the engine.** A new Rust test writes
+    `src/eq-response-parity.json` from `ChainCoeffs` with a neutral Custom
+    preset, so the bands are exactly the user's; the TS test reads it (the same
+    pattern as the wire samples). The preset's baseline EQ is not drawn, as
+    before (known limits).
+34. **S12: sample rate plumbing.** The selected track's rate reaches the panel
+    through `Macros` in `App.tsx` (new optional prop); 48 kHz when unknown.
+35. **S13: reasons by location.** The `load_error` reason is chosen by which
+    step failed, not by parsing the message; the worker timeout is recognised
+    by a new error name, `ProcessingTimeout`. The property is renamed from
+    `message` to `reason`.
+36. **S14: a synthetic test replaced.** The old decode test put `mp4a` at the
+    top level of a file; no real file has that layout, and the new walker
+    (correctly) does not find it there. It was replaced by real box layouts.
+37. **S15: the plan's signal does not reproduce on this branch.** The stereo
+    -60 / -74 dBFS tone lands at exactly -14.00 on this branch's engine, with
+    or without the worker's analysis profile (the audit's -22.06 came from an
+    older engine, `4fef970`). A sweep of first/second levels in mono and stereo
+    found the reproducing case (mono -62 / -74 dBFS: -14.00 reported, -16.49
+    measured); the plan's signal is kept as a second test case.
+38. **S15: formatting and toolchain.** The website engine crate has never been
+    rustfmt-formatted and CI does not check it, so the change follows the
+    file's own style instead of reformatting unrelated code. Asking for
+    `cargo +1.100.0 fmt` made rustup re-sync its existing 1.100.0 toolchain
+    (it downloaded cargo, rustc and rust-std again; no new version, no project
+    change). That toolchain has no rustfmt or clippy component here, so the
+    Rust format and lint checks ran with `stable`, which on this PC is the
+    identical 1.100.0 build (`0ef1bc386`).
+39. **S16: the shared level can move.** Following the plan ("the side with
+    less headroom sets the level"), the level follows the master when the
+    master has less room, so the (i) text's "one fixed level" was no longer
+    true and was reworded (owner wording). The gain math moved to its own
+    module so it is testable without React; the modal's `level` export, used
+    nowhere else, was removed; a non-finite measurement now plays both sides
+    as they are.
+40. **S16 test material is synthetic.** "Ordinary material" is a generated
+    kick-chord-noise signal (no private audio). With Oomph at Medium it showed
+    the old rule's gap too (0.39 LU), so the engine tests assert the match,
+    not "the original keeps its full lift"; the unit test pins the unchanged
+    ordinary case exactly.
+41. **S15 feeds S16.** Volume Match uses the engine's reported output
+    loudness, so S16's match on quiet material depends on S15's corrected
+    number.
