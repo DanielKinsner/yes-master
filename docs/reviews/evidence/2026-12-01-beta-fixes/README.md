@@ -40,3 +40,12 @@ $env:AMS_BRIGHT_FIXTURE_PATH = "<path to funk.wav>"
 $env:YES_MASTER_EXPORT_BASELINE_OUT = "..\test-output\beta-fixes\export-<commit>.json"
 cargo test --target-dir target\codex-rc --test export_baseline -- --ignored --nocapture
 ```
+
+Then compare: `python compare_baseline.py export-baseline.json <new run>.json`
+(it skips only Ogg's file hash and size).
+
+## `export-0829c4c.json`
+
+The same harness rerun on the S1 commit `0829c4c`. `compare_baseline.py`
+against `export-baseline.json`: 987 fields compared, 0 differences. This shows
+the baseline is reproducible run to run and that S1 changed no export.

@@ -1,0 +1,24 @@
+"""Compare two export-baseline JSONs. Ogg file hashes are expected to differ."""
+import json, sys
+a = json.load(open(sys.argv[1]))["outputs"]
+b = json.load(open(sys.argv[2]))["outputs"]
+diffs = []
+compared = 0
+for src in sorted(set(a) | set(b)):
+    ra, rb = a.get(src, {}), b.get(src, {})
+    for key in sorted(set(ra) | set(rb)):
+        va, vb = ra.get(key), rb.get(key)
+        if va is None or vb is None:
+            diffs.append((src, key, "missing in one run"))
+            continue
+        for field in sorted(set(va) | set(vb)):
+            if field == "file_sha256" and ("ogg" in key):
+                continue
+            if field == "file_bytes" and ("ogg" in key):
+                continue
+            compared += 1
+            if va.get(field) != vb.get(field):
+                diffs.append((src, key, field, va.get(field), vb.get(field)))
+print(f"compared {compared} fields; {len(diffs)} differences")
+for d in diffs[:40]:
+    print(d)

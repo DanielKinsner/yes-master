@@ -409,3 +409,44 @@ the deviation log.
 
 The executor fills this in: one entry per slice with the commits, what ran,
 and what it established. Baseline numbers from Slice 0 go first.
+
+### Ledger entries
+
+Details, hand tests and the deviation log are in
+[`docs/reviews/2026-12-01-beta-fixes.md`](../reviews/2026-12-01-beta-fixes.md).
+
+**Slice 0 (2026-12-01).** `dbdcd1a` Vercel entry, `1d15875` this plan,
+`2cbb9a1` export-baseline harness, `f348e8b` baseline evidence.
+Baseline, ran: `npm test` 90 files / 917 passed; `npm run build` passed;
+Rust 1.100.0 fmt and strict clippy passed; full `cargo test` with the slow
+fixture lane 722 passed / 0 failed / 36 ignored (44 binaries, the four
+real-fixture tests ran). D4: 72 track exports + 12 album files hashed and
+measured; a second run on `0829c4c` matched on all 987 compared fields (Ogg by
+decoded PCM: its container serial is random). Push: no workflow run, check
+run, status or deployment.
+
+**S1 (2026-12-01).** `0829c4c`. Reproduced (code; 4 hook tests failed before).
+Unreadable or unsupported-schema autosave renamed to
+`session.unreadable-<UTC>.json`, newest three kept, native autosave gate, one
+notice. 9 native + 5 hook tests. Format and schema unchanged.
+
+**S2 (2026-12-01).** `74a1acb`. Reproduced (6 of 7 hook tests failed before).
+One `adoptProject` routine for Open Project and the startup restore; project
+generation guard on late writers; source profiles evicted through the existing
+command. Bounded to project replacement.
+
+**S3 (2026-12-01).** `693a0d4`. Reproduced (2 hook + 4 view tests failed
+before). One resolver; audition keeps the stored delivery format because the
+native audition renders at it. Stored settings and iPhone parity unchanged.
+
+**S4 (2026-12-01).** `3bff63e`. Reproduced (App test failed before: the
+report said Oomph for a Universal render). Receipt stores the submitted
+settings, track and analysis; the card reads only the receipt.
+
+**Checkpoint 1 (2026-12-01), on `3bff63e`.** Ran: `npm test` 90 files / 943
+passed; `npm run build` passed; `verify:landing-assets` passed; `verify:headless`
+PASSED (landing suite + 40 app checks); Rust fmt and strict clippy passed; full
+`cargo test` with the slow fixture lane 731 passed / 0 failed / 36 ignored;
+iPhone bridge check + 46 tests passed; Android bridge 26 tests + API-29 NDK
+check passed. Not run: a native session of this branch's app (hand tests are in
+the review note). STOP: waiting for the planning session's grade before Tier 2.

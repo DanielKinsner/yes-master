@@ -1,0 +1,304 @@
+# Beta fixes on the release line (2026-12-01)
+
+Branch `claude/beta-fixes-90f815`, cut from local `main` at `5a18eaf` (release
+line `ebee875` plus one docs commit). Plan:
+[2026-12-01-beta-fixes-execution-plan.md](../plans/2026-12-01-beta-fixes-execution-plan.md).
+Evidence: [evidence/2026-12-01-beta-fixes/](evidence/2026-12-01-beta-fixes/).
+Nothing merged to `main`, no tag, no release, no version change, no deploy.
+
+**Status: Checkpoint 1 (Tier 1, S1 to S4) done and waiting to be graded.**
+Tier 2, Tier 3 and the website demo slices have not started.
+
+## Bottom line
+
+The four Tier 1 defects were real on this branch and are fixed:
+
+- **S1.** A last session the app could not read used to be silently replaced
+  by an empty one 1.5 seconds after startup. Now it is moved aside to a
+  `session.unreadable-<time>.json` copy first, and the user is told once.
+- **S2.** Opening a project used to keep the previous project's Undo history,
+  its audio playing, its receipt and, for a reused track id, its old analysis.
+  Opening is now one clean replacement that cannot be undone.
+- **S3.** Standard used to audition the stored settings while exporting its own
+  recipe. After picking Broadcast US in Advanced you heard -24 LUFS / -2 dBTP in
+  Standard but got a -14 LUFS / -1 dBTP file. Audition, the lit loudness button
+  and the export now agree.
+- **S4.** The export report used to describe whatever the controls said now,
+  not the file that was written. It now keeps a copy of what was rendered.
+
+No engine code changed in Tier 1, and the export baseline proves ordinary mono
+and stereo exports are unchanged.
+
+## Commits
+
+| Commit | What |
+| --- | --- |
+| `dbdcd1a` | Vercel: this branch never starts a preview deploy |
+| `1d15875` | The plan, copied in unchanged |
+| `2cbb9a1` | Opt-in export-identity harness `src-tauri/tests/export_baseline.rs` |
+| `0829c4c` | S1: an autosave that cannot be reopened is kept, not overwritten |
+| `f348e8b` | D4 export baseline (hashes and measurements, no audio) |
+| `74a1acb` | S2: opening a project is one clean, non-undoable replacement |
+| `693a0d4` | S3: Standard auditions the recipe it exports |
+| `3bff63e` | S4: the receipt describes the file that was rendered |
+
+Each fix commit body has the plain-English root cause.
+
+## Slice 0: baseline
+
+**Ran:**
+
+- `npm test` 90 files / 917 tests passed; `npm run build` passed.
+- Rust 1.100.0 (`rustc 1.100.0`, the CI pin): `cargo fmt --check` passed;
+  `cargo clippy --target-dir target\codex-rc --all-targets -- -D warnings`
+  passed; full `cargo test --target-dir target\codex-rc` with
+  `AMS_RUN_REAL_FIXTURE=1` and both fixture paths: 44 test binaries,
+  722 passed, 0 failed, 36 ignored. The four real-fixture contract tests ran
+  against `It's a coat-original-test.wav` and passed.
+- D4 export baseline: 72 track exports (three synthetic sources and both
+  private fixtures, nine export shapes, two settings variants on the synthetic
+  sources) and a synthetic three-song album in WAV, FLAC and Ogg. Stored in
+  `evidence/2026-12-01-beta-fixes/export-baseline.json` (its README explains
+  the fields). Every export was rendered twice; all file hashes repeat within
+  a run except Ogg's (the container's stream serial number is random per
+  encode), so Ogg is compared by decoded PCM and measurements.
+- A second full baseline run on the S1 commit `0829c4c`: 987 fields compared
+  against the first, **0 differences**. The baseline is reproducible and S1
+  changed no export.
+- Push check: after pushing, the branch and its head commit had no workflow
+  runs, 0 check runs, 0 commit statuses and 0 deployments. (CI runs only on
+  pushes to `main` and pull requests; Vercel is off for this branch.)
+
+## S1: an autosave that cannot be reopened is kept
+
+**Reproduced.** Code: `load_recent_session` returned `Ok(None)` for no file,
+a parse failure and an unsupported schema alike. Behaviour: four of the five
+new hook tests fail on the old hook (the fifth is a no-notice control).
+
+**Changed.** Native `load_recent_session` now returns `RecentSessionLoad`
+(status none / restored / unreadable / unsupported schema, the restored state,
+the copy's name, whether autosave may run). A file that cannot be reopened is
+renamed beside itself to `session.unreadable-<UTC yyyymmddThhmmssZ>.json`
+(a second one in the same second gets `-1`; a copy, read back and compared, if
+the rename is refused); only the newest three such copies are kept and no other
+file is touched. A native `AutosaveGate` refuses autosave writes until the
+startup load has decided, and for the whole run if no copy could be made. The
+hook shows the notice once in the existing project-feedback toast and turns
+both autosave paths off when no copy could be made. Session file format and
+schema version: unchanged.
+
+**Tests (ran):** 9 native tests in `project.rs`: none / restored / unreadable /
+unsupported schema; the copy is byte-identical and survives the next autosave;
+pruning to three while a foreign `session.unreadable-notes.json` is untouched;
+same-second counter; cannot-copy keeps autosave off and the original
+untouched; gate closed until decided; strict name parsing. 5 hook tests
+including StrictMode's double start. Wire-shape sample and drift check added
+for the new type.
+
+**Hand test** (needs a build of this branch; your installed app is not it):
+
+1. Quit YES Master. Open `%APPDATA%\com.yesmaster.desktop\` in Explorer.
+2. Copy `session.json` somewhere safe, then open it in Notepad, delete the
+   last few characters, save.
+3. Start the app. **Expect:** a toast with an amber edge, "Your last session
+   could not be reopened. A copy was kept so it is not lost." The app opens
+   empty.
+4. In the folder: `session.json` is gone and `session.unreadable-<date>.json`
+   holds your edited text exactly.
+5. Import any track, wait two seconds, quit. **Expect:** a new `session.json`
+   exists and the `session.unreadable-…` copy is unchanged.
+
+## S2: opening a project is one clean operation
+
+**Reproduced.** Six of the seven new hook tests fail on the old hook: Undo was
+still available after opening B and restored A's settings; opening during
+playback sent no stop; a reused track id kept its old analysis and waveform
+after a failed re-analysis; the old receipt and loop region stayed; a late
+import from the old project landed in the new one; two overlapping opens mixed
+their analyses. (The seventh, startup restore, is the control.)
+
+**Changed.** One routine, `adoptProject`, used by Open Project and the startup
+restore (no other entry point replaces the track list and settings wholesale;
+"new" and "clear all" do not exist). It stops native playback and disarms the
+loop, empties undo/redo and resets the coalescing window, clears every piece of
+derived state, evicts the old tracks' backend source profiles through the
+existing `evict_source_profile` command (awaited so it lands before the new
+analysis), then adopts and re-analyses. A project-generation counter makes late
+work from the old project drop its result: import, waveform rebuild,
+re-analysis errors, track and album export receipts, preview render, and
+playback start (which stops again).
+
+**Tests (ran):** the seven hook tests above.
+
+**Hand test:**
+
+1. Import a track, set Intensity to about 30%, then **Save project** (floppy
+   icon, top right) as `A.ams.json`. Remove that track, import a different
+   one, set Intensity to about 60%, and save as `B.ams.json`.
+2. Open A (folder icon). Press Play.
+3. While it plays, open B. **Expect:** playback stops; B's track is shown.
+4. Press Ctrl+Z. **Expect:** nothing changes (Undo is empty until your next
+   edit).
+5. Change Intensity on B, press Ctrl+Z. **Expect:** it returns to about 60%
+   (B's value), never to A's 30%.
+
+## S3: Standard auditions the recipe it exports
+
+**Reproduced.** Both new hook tests fail on the old hook: in Standard, the
+preparation and playback payloads carried `broadcast-us` (or `apple-music`)
+while the export carried Custom at -14 LUFS / -1 dBTP. Four new StandardView
+tests fail on the old view: no loudness button was lit.
+
+**Changed.** One resolver in `src/lib/standard-export.ts`:
+`standardLoudnessTarget` (the snapped target), `standardExportSettings`
+(unchanged output) and `standardAuditionSettings` (the export's target, profile
+and ceiling, with the stored delivery format kept). In Standard the hook applies
+it to every live-chain dispatch (through the one glue they all share), to
+preview preparation and to the offline preview render. StandardView lights the
+button, disables the Low reset and words the source comparison from the same
+target. Stored settings are not rewritten. The iPhone parity file is unchanged.
+
+**Tests (ran):** resolver tests (Broadcast US, Apple Music, CD, Custom format
+kept, unset format left unset); StandardView lights exactly one button for
+three non-Custom profiles and snaps an off-grid target; hook test per profile
+that preparation, playback, a live edit and the export carry the same target,
+profile and ceiling, and that Advanced afterwards still sends the stored
+profile.
+
+**Hand test:**
+
+1. Import a track, open **Advanced**, set **Delivery Profile** to Broadcast US.
+2. Click **‹ Back to Standard**. (No question appears: the delivery profile
+   is one of the settings Standard keeps.) **Expect:** under Loudness,
+   exactly one button, **Low**, is highlighted. Before the fix none was.
+3. Press Play on Mastered and watch the integrated loudness readout settle.
+   **Expect:** around -14 LUFS, not -24.
+4. Go back to Advanced. **Expect:** Delivery Profile still says Broadcast US.
+
+## S4: the receipt describes the rendered file
+
+**Reproduced.** The new App-level test fails on the old code: after exporting
+Universal and then picking Oomph, the reopened report said Oomph.
+
+**Changed.** The track receipt stores the exact settings submitted to the
+render and the track and source analysis it came from, captured at submission.
+The report card takes only the receipt, so it cannot be handed live values. The
+Mastering target chip names the target the render used (for a Custom render,
+its own target: "Custom · -14.0 LUFS"). Checked and already render-only:
+Standard's success panel, the rail's export checks, both album receipts.
+
+**Tests (ran):** App-level export, change style, loudness and selected track,
+reopen: still Universal and Custom · -14.0 LUFS for the exported track. Card
+test for a Custom target.
+
+**Hand test:**
+
+1. In Standard pick **Universal**, **Low**, click **Create Master**, save.
+2. Pick **Oomph** and **High**. Click another track in the list, then click
+   back.
+3. Click **View full report**. **Expect:** Mastering style **Universal**,
+   Mastering target **Custom · -14.0 LUFS**, and the Track section names the
+   track you exported.
+
+## Checkpoint 1 verification
+
+**Ran** (on `3bff63e` unless noted):
+
+- `npm test` at every commit; final 90 files / 943 tests passed.
+- `npm run build` at every commit: passed.
+- `npm run verify:landing-assets`: passed after each recapture.
+- `npm run verify:headless`: PASSED. Landing responsive suite passed; app suite
+  passed 40 scenario/viewport checks (evidence, git-ignored:
+  `test-output/headless/2026-12-01T17-32-57-240Z/`).
+- Rust 1.100.0: `cargo fmt --check` passed; strict clippy
+  (`--all-targets -- -D warnings`) passed. Full `cargo test` with
+  `AMS_RUN_REAL_FIXTURE=1` and both fixture paths: 44 binaries, **731 passed**
+  (the baseline's 722 plus S1's 9), 0 failed, 36 ignored; the four
+  real-fixture contract tests ran on `It's a coat-original-test.wav` and passed.
+- iPhone bridge lane: `cargo check --all-targets` passed; `cargo test` 46
+  passed, 1 ignored.
+- Android bridge lane: `cargo test` 26 passed; `cargo ndk -t arm64-v8a
+  --platform 29 check` passed (NDK 27.2, this PC's SDK).
+
+**Reasoned, not run:**
+
+- S2 to S4 changed no Rust, so they cannot change an export; the baseline
+  comparison was run on S1 (the only engine-crate change), not repeated after.
+- S1 touches the session command only; nothing in decode, export or audition
+  changed, so the slow fixture lane is run as the ordinary Rust suite, not as
+  new audio evidence.
+
+## Not verified
+
+- No native run of this branch's app. All Tier 1 behaviour is proved in hook,
+  component and native unit tests; the hand tests above are the native check.
+- S1's copy fallback (used only when the operating system refuses the rename)
+  is not exercised by a test: a refused rename cannot be forced portably.
+- S2 in the running app with real audio devices (not allowed on this PC while
+  the owner's app runs).
+- Screenshots of the Tier 1 changes were not taken beyond the landing
+  captures.
+
+## Deviation log
+
+1. **Baseline harness (Slice 0).** Neither the preset fingerprint harness nor
+   the fixture lane hashes exported files across formats, so a new opt-in test
+   `tests/export_baseline.rs` does it. It renders each export twice to tell a
+   real change from per-encode container data.
+2. **Ogg identity.** Ogg files carry a random stream serial number, so their
+   file hashes differ on every encode. Ogg is compared by decoded PCM and
+   measurements. Every other format is compared by file hash too.
+3. **Encoder staging.** The lossy formats need the hash-bound encoder. It was
+   copied from the main checkout's git-ignored `src-tauri/binaries/` into this
+   worktree's ignored folder and verified (`9a473b40…`) by
+   `scripts/check-staged-encoder.mjs`.
+4. **First Rust baseline attempt.** My shell glob did not match the curly
+   apostrophe in the fixture name, so the fixture variable was empty and the
+   four real-fixture tests failed as designed. Re-run with a matching glob; the
+   recorded numbers are from that run.
+5. **S1: the gate is closed by default.** Beyond the plan, autosave is refused
+   until the startup load has decided. This also protects a valid session if
+   the load call itself fails for some other reason.
+6. **S1: where the new types live.** In `project.rs`, not `types.rs`. The
+   website demo's engine stamp hashes `types.rs`; putting them there would
+   have forced a demo engine rebuild for a desktop-only type.
+7. **S1 wording not given by the plan** (cannot-copy case): "Your last session
+   could not be reopened, and a copy could not be made. Autosave is off until
+   you restart the app, so the file is not overwritten." Toast tone: the
+   existing amber "warn".
+8. **S1 fail-before evidence** is the hook tests and the old code; the old
+   native command needed a running app handle and could not be called from a
+   test. The native tests pin the new contract.
+9. **S1 ripple.** 27 `loadRecentSession` test mocks moved to the new shape; the
+   browser preview mock returns the new shape.
+10. **S2: the startup restore uses the same routine.** At startup it now also
+    sends a stop and a loop clear (no-ops on an idle player), and a project
+    with no album intent now resets it to defaults instead of keeping the
+    previous project's.
+11. **S2: late exports.** An export that finishes after a replacement still
+    writes its file (that is the user's action); only its receipt is not shown.
+    An error from it is still shown.
+12. **S2: native stores.** The per-track source profile store has an evict
+    command and is cleared. The decode cache and preview preparation cache are
+    keyed by file and settings, not by project, so a stale entry cannot be
+    shown as another project's; they were left alone (no new plumbing).
+13. **S3: delivery format kept for audition.** The native audition renders the
+    mastered path at the settings' file rate and bit depth
+    (`output_route::preview_settings`, `effective_sample_rate` in the play
+    path). Sending the export's 44.1 kHz / 24-bit would change audition itself,
+    so the resolver keeps the stored format and only aligns target, profile and
+    ceiling, as the plan's "must not alter how audition behaves" asks.
+14. **S3: scope of "in Standard".** The internal forced-WYSIWYG flag (set
+    exactly when Standard is shown) and Track mode; Album forces Advanced.
+15. **S4: target chip wording.** For a Custom render the chip now shows its
+    target ("Custom · -14.0 LUFS"); before, it showed the profile name only.
+    Standard exports render as Custom, so their reports now say so instead of
+    naming the stored profile they were not rendered with.
+16. **Landing captures.** Re-taken at S1, S3 and S4 because their inputs
+    changed. Standard and Advanced differ only by anti-aliasing noise in the
+    same small regions (at most 593 pixels, max 21/255). The Album capture is
+    timing-sensitive: the S1 capture caught track 4 finished, the release line
+    and S3 captured it still analysing; the S3 and S4 Album captures are
+    pixel-identical to the release line's.
+17. **Line endings.** Some edits wrote LF into the CRLF working copy; git
+    normalizes on commit, so diffs are unaffected.
