@@ -517,7 +517,7 @@ fn seed_prepared_preview(s: &mut AudioThreadState, settings: &MasteringSettings)
             && *mtime == entry.mtime
             && matching_landing_settings(cached_settings, settings)
         {
-            s.landing_gain_cache.insert(settings, *gain);
+            s.song.landing_gain_cache.insert(settings, *gain);
         }
     }
 }
@@ -1518,6 +1518,88 @@ impl Drop for AudioPlayer {
     }
 }
 
+/// What the audio thread has learned about the loaded song: what its preview
+/// measurements found and what auto gain staging applies for it. All of it
+/// belongs to one source (canonical path and modification time). A value
+/// learned per song belongs here, so that it is forgotten with the rest when
+/// a play loads another source (F13).
+struct SongMemory {
+    /// Export-landing-gain cache, keyed by settings hash.
+    landing_gain_cache: PreviewLandingCache,
+    /// Final-device gain is qualified separately from the file/prewarm result.
+    device_gain_cache: PreviewLandingCache,
+    /// 14b — memoized Volume Match gains, same key discipline (and
+    /// therefore the same struct) as `landing_gain_cache`.
+    vm_gain_cache: PreviewLandingCache,
+    /// Last applied same-source VM gain, independent of stale worker results.
+    live_vm_gain_lin: f32,
+    /// V2: the landing audition's fast estimate predicts for the settings it
+    /// plays, used for exactly those settings while their real landing is
+    /// not yet measured. Never stored as a measurement.
+    provisional_landing: Option<ProvisionalLanding>,
+    /// Auto gain staging: the gains the live chain applies for this source,
+    /// and the line for them (`Measuring` while pending, rule 8). A pending
+    /// value holds or falls from these, so another song's must never be
+    /// here.
+    live_gain_staging_applied: Option<ResolvedGainStaging>,
+    live_gain_staging_readout: Option<AutoGainStagingReadout>,
+}
+
+impl SongMemory {
+    fn new() -> Self {
+        Self {
+            landing_gain_cache: PreviewLandingCache::new(),
+            device_gain_cache: PreviewLandingCache::new(),
+            vm_gain_cache: PreviewLandingCache::new(),
+            live_vm_gain_lin: 1.0,
+            provisional_landing: None,
+            live_gain_staging_applied: None,
+            live_gain_staging_readout: None,
+        }
+    }
+
+    /// Track change. When `canonical` at `mtime` is not the `loaded` song
+    /// (another file, or the same file re-saved), forget everything learned
+    /// about the loaded one and return true. Work still in flight for it is
+    /// retired in the same step (a new source epoch), so none of it can
+    /// report into the new song's memory, even when the play then fails
+    /// before its own `begin_playback`. The same source (the
+    /// Original/Mastered toggle) keeps it all.
+    fn enter(
+        &mut self,
+        work: &mut PreviewWorkerGate,
+        loaded: Option<&DecodedCacheEntry>,
+        canonical: &Path,
+        mtime: Option<std::time::SystemTime>,
+    ) -> bool {
+        let changed = should_invalidate_landing_cache(loaded, canonical, mtime);
+        if changed {
+            *self = Self::new();
+            work.begin_playback(true);
+        }
+        changed
+    }
+}
+
+/// The one track-change step for every play, Original and Mastered, before
+/// it replaces the decoded cache. Returns whether the source changed. No
+/// state yet: the one about to open starts fresh.
+fn enter_source(
+    state: &mut Option<AudioThreadState>,
+    canonical: &Path,
+    mtime: Option<std::time::SystemTime>,
+) -> bool {
+    match state.as_mut() {
+        Some(s) => s.song.enter(
+            &mut s.preview_work,
+            s.decoded_cache.as_ref(),
+            canonical,
+            mtime,
+        ),
+        None => true,
+    }
+}
+
 struct AudioThreadState {
     _stream: rodio::cpal::Stream,
     /// Exactly the configuration passed to the successfully opened stream,
@@ -1561,27 +1643,9 @@ struct AudioThreadState {
     /// Single-entry LRU is sufficient because the typical Track Master flow
     /// hammers one fixture; album mode keeps the most-recently-played track.
     decoded_cache: Option<DecodedCacheEntry>,
-    /// Export-landing-gain cache. Keyed by settings hash, scoped to the
-    /// currently-loaded decoded PCM. Cleared whenever
-    /// `handle_play_master` swaps in a different canonical path.
-    landing_gain_cache: PreviewLandingCache,
-    /// Final-device gain is qualified separately from the file/prewarm result.
-    device_gain_cache: PreviewLandingCache,
-    /// 14b — memoized Volume Match gains, same key discipline (and
-    /// therefore the same struct) as `landing_gain_cache`; same lifecycle
-    /// (cleared wherever the landing cache clears).
-    vm_gain_cache: PreviewLandingCache,
-    /// Last applied same-source VM gain, independent of stale worker results.
-    live_vm_gain_lin: f32,
-    /// V2: the landing audition's fast estimate predicts for the settings it
-    /// plays, used for exactly those settings while their real landing is
-    /// not yet measured. Never stored as a measurement; cleared with the
-    /// landing caches.
-    provisional_landing: Option<ProvisionalLanding>,
-    /// Auto gain staging: the gains the live chain applies for the current
-    /// source, and the line for them (`Measuring` while pending, rule 8).
-    live_gain_staging_applied: Option<ResolvedGainStaging>,
-    live_gain_staging_readout: Option<AutoGainStagingReadout>,
+    /// Everything learned about the song in `decoded_cache`. Forgotten as a
+    /// whole when a play loads another source (`enter_source`).
+    song: SongMemory,
     /// Shared post-output-gain peak slot. `MasteringSource` writes via
     /// `fetch_max` per frame; the audio thread `swap`s to 0 each snapshot
     /// cycle to compute "peak since last tick." Bits are an f32 magnitude;
@@ -1706,13 +1770,7 @@ impl AudioThreadState {
             live_file_rate: initial_sample_rate,
             preview_work: PreviewWorkerGate::default(),
             decoded_cache: None,
-            landing_gain_cache: PreviewLandingCache::new(),
-            device_gain_cache: PreviewLandingCache::new(),
-            vm_gain_cache: PreviewLandingCache::new(),
-            live_vm_gain_lin: 1.0,
-            provisional_landing: None,
-            live_gain_staging_applied: None,
-            live_gain_staging_readout: None,
+            song: SongMemory::new(),
             peak_linear: Arc::new(AtomicU32::new(0)),
             peak_left_linear: Arc::new(AtomicU32::new(0)),
             peak_right_linear: Arc::new(AtomicU32::new(0)),
@@ -1801,10 +1859,6 @@ impl PreviewLandingCache {
         Self {
             by_hash: HashMap::new(),
         }
-    }
-
-    fn clear(&mut self) {
-        self.by_hash.clear();
     }
 
     #[cfg(test)]
@@ -2577,18 +2631,18 @@ fn publish_preview_coeffs(s: &mut AudioThreadState, settings: &MasteringSettings
     if s.live_coeffs_tx.is_some() {
         // What the chain applies from now on; a later pending value holds or
         // falls from here (rule 8).
-        s.live_gain_staging_applied = settings.active_gain_staging();
+        s.song.live_gain_staging_applied = settings.active_gain_staging();
     }
     let mut coeffs = crate::dsp::ChainCoeffs::from_settings(s.live_sample_rate, settings);
     apply_preview_volume_match_gain_cached(
         &mut coeffs,
-        &s.vm_gain_cache,
+        &s.song.vm_gain_cache,
         settings,
-        &mut s.live_vm_gain_lin,
+        &mut s.song.live_vm_gain_lin,
     );
-    let provisional = ProvisionalLanding::for_settings(s.provisional_landing, settings);
+    let provisional = ProvisionalLanding::for_settings(s.song.provisional_landing, settings);
     let landing = update_chain_preview_landing_plan(
-        &s.landing_gain_cache,
+        &s.song.landing_gain_cache,
         settings,
         s.live_preview_lufs_landing,
         s.live_landing_gain_lin,
@@ -2597,7 +2651,7 @@ fn publish_preview_coeffs(s: &mut AudioThreadState, settings: &MasteringSettings
     coeffs.export_landing_gain_lin = landing.coeff_gain;
     s.live_landing_gain_lin = landing.remembered_gain;
     let device = update_chain_preview_landing_plan(
-        &s.device_gain_cache,
+        &s.song.device_gain_cache,
         settings,
         s.live_preview_lufs_landing,
         s.live_device_correction_lin,
@@ -2606,7 +2660,7 @@ fn publish_preview_coeffs(s: &mut AudioThreadState, settings: &MasteringSettings
     s.live_device_correction_lin = device.remembered_gain;
     s.landing_pending = landing.needs_measurement
         || device.needs_measurement
-        || (settings.volume_match && s.vm_gain_cache.get(settings).is_none());
+        || (settings.volume_match && s.song.vm_gain_cache.get(settings).is_none());
     if let Some(tx) = &s.live_coeffs_tx {
         debug_assert_eq!(generation, s.live_coeff_generation);
         // Early VM and final landing can publish within one settings generation.
@@ -2654,7 +2708,7 @@ fn queue_preview_work(
             request.settings.advanced.gain_staging_resolved = Some(hit.audition);
             request.gain_staging = None;
             if request.generation == s.live_coeff_generation {
-                s.live_gain_staging_readout = Some(hit.exact.readout());
+                s.song.live_gain_staging_readout = Some(hit.exact.readout());
                 publish_preview_coeffs(s, &request.settings, request.generation);
             }
         }
@@ -2666,12 +2720,12 @@ fn queue_preview_work(
         .cancel_obsolete_response(s.live_sample_rate, &request.settings);
     if !(request.gain_staging.is_some()
         || preview_measurement_needed(
-            &s.device_gain_cache,
-            &s.vm_gain_cache,
+            &s.song.device_gain_cache,
+            &s.song.vm_gain_cache,
             &request.settings,
             request.landing_enabled,
         )
-        || (request.landing_enabled && s.landing_gain_cache.get(&request.settings).is_none()))
+        || (request.landing_enabled && s.song.landing_gain_cache.get(&request.settings).is_none()))
     {
         s.preview_work.pending = None;
         publish_preview_coeffs(s, &request.settings, request.generation);
@@ -3051,9 +3105,10 @@ fn process_audio_command(
                     s.decoded_cache
                         .as_ref()
                         .map(|e| (e.canonical_path.as_path(), e.mtime)),
-                    s.live_gain_staging_applied,
+                    s.song.live_gain_staging_applied,
                 );
-                s.live_gain_staging_readout = gain_staging_live::apply(&gain_plan, &mut settings);
+                s.song.live_gain_staging_readout =
+                    gain_staging_live::apply(&gain_plan, &mut settings);
                 let generation = s.live_coeff_generation.wrapping_add(1);
                 s.live_coeff_generation = generation;
                 s.live_preview_lufs_landing = preview_lufs_landing;
@@ -3088,8 +3143,8 @@ fn process_audio_command(
                 if track_epoch == s.preview_work.epoch {
                     // Auto gain staging: only the live generation's resolution
                     // changes what plays; a superseded one is discarded.
-                    s.live_gain_staging_readout = worker_readout(
-                        s.live_gain_staging_readout,
+                    s.song.live_gain_staging_readout = worker_readout(
+                        s.song.live_gain_staging_readout,
                         generation,
                         s.live_coeff_generation,
                         gain_staging,
@@ -3097,7 +3152,7 @@ fn process_audio_command(
                     // V2: the estimate's predicted landing, for the settings
                     // it plays only, until their real landing arrives.
                     if let Some(GainStagingOutcome::Estimated(_, Some(gain))) = gain_staging {
-                        s.provisional_landing = ProvisionalLanding::new(&settings, gain);
+                        s.song.provisional_landing = ProvisionalLanding::new(&settings, gain);
                     }
                     if let Some(error) = error {
                         if generation == s.live_coeff_generation
@@ -3114,13 +3169,13 @@ fn process_audio_command(
                         }
                     }
                     if let Some(gain) = gain {
-                        s.landing_gain_cache.insert(&settings, gain);
+                        s.song.landing_gain_cache.insert(&settings, gain);
                     }
                     if let Some(gain) = device_gain {
-                        s.device_gain_cache.insert(&settings, gain);
+                        s.song.device_gain_cache.insert(&settings, gain);
                     }
                     if let Some(gain) = vm_gain {
-                        s.vm_gain_cache.insert(&settings, gain);
+                        s.song.vm_gain_cache.insert(&settings, gain);
                     }
                     if generation == s.live_coeff_generation {
                         publish_preview_coeffs(s, &settings, generation);
@@ -3436,7 +3491,7 @@ fn audio_thread(
                     spectrum_db,
                     landing_pending: s.landing_pending,
                     auto_gain_staging: if s.current_track.is_some() && s.live_coeffs_tx.is_some() {
-                        s.live_gain_staging_readout
+                        s.song.live_gain_staging_readout
                     } else {
                         None
                     },
@@ -3654,26 +3709,10 @@ fn handle_play(
     let pcm = resolve_pcm_with_caches(state.as_ref(), prewarm_cache, path, &canonical, mtime)?;
     ensure_play_request_current(play_request_epoch, request_epoch)?;
 
-    // Track-change cache invalidation. The decoded_cache write a few lines
-    // below would otherwise look "same path" to the next play_master, which
-    // skips its own staleness clear and reuses landing-gain entries that
-    // were measured against the PRIOR track's PCM. Mirror the predicate
-    // play_master uses so an Original-track switch wipes stale gains for
-    // both UpdateChain cache lookups and the worker-drain's pending check.
-    let cache_stale = should_invalidate_landing_cache(
-        state.as_ref().and_then(|s| s.decoded_cache.as_ref()),
-        &canonical,
-        mtime,
-    );
-    if cache_stale {
-        if let Some(s) = state.as_mut() {
-            s.landing_gain_cache.clear();
-            s.device_gain_cache.clear();
-            s.vm_gain_cache.clear();
-            s.live_vm_gain_lin = 1.0;
-            s.provisional_landing = None;
-        }
-    }
+    // Track change. The decoded_cache write a few lines below makes the next
+    // play_master see this song as already loaded, so it will not forget the
+    // previous song itself: the same step it uses runs here (F13).
+    let cache_stale = enter_source(state, &canonical, mtime);
 
     if state.is_none() {
         let selected = read_selected_output_device_name(selected_output_device_name)?;
@@ -3838,29 +3877,12 @@ fn handle_play_master(
 
     let mut settings = output_route::preview_settings(settings, pcm.sample_rate, encoding);
 
-    // Cache invalidation: clear the landing-gain cache when canonical
-    // path OR mtime differs from the prior decoded cache entry. Same-
-    // path replays at the same mtime (Original/Mastered toggle,
-    // repeated play_master on the same track) preserve the cache
-    // because the PCM is unchanged. New track OR re-saved file →
-    // entries were computed against the OLD PCM and would mis-land
-    // the new one.
-    let cache_stale = should_invalidate_landing_cache(
-        state.as_ref().and_then(|s| s.decoded_cache.as_ref()),
-        &canonical,
-        mtime,
-    );
-    if cache_stale {
-        if let Some(s) = state.as_mut() {
-            s.landing_gain_cache.clear();
-            s.device_gain_cache.clear();
-            s.vm_gain_cache.clear();
-            s.live_vm_gain_lin = 1.0;
-            s.provisional_landing = None;
-            // Gains resolved for another song never carry over.
-            s.live_gain_staging_applied = None;
-        }
-    }
+    // Track change: a new track OR a re-saved file forgets what was learned
+    // about the old PCM, which would mis-land the new one and hand it the
+    // old song's gains. Same-path replays at the same mtime
+    // (Original/Mastered toggle, repeated play_master on the same track)
+    // keep it, because the PCM is unchanged.
+    let cache_stale = enter_source(state, &canonical, mtime);
     // Auto gain staging (Slice 5): a verified resolution, or level in now
     // with the drive held while the worker resolves (rule 8).
     let analysis = profile_store.get_level(&track_id);
@@ -3869,7 +3891,9 @@ fn handle_play_master(
         album,
         analysis,
         Some((canonical.as_path(), mtime)),
-        state.as_ref().and_then(|s| s.live_gain_staging_applied),
+        state
+            .as_ref()
+            .and_then(|s| s.song.live_gain_staging_applied),
     );
     let gain_readout = gain_staging_live::apply(&gain_plan, &mut settings);
     let settings = &settings;
@@ -3884,8 +3908,8 @@ fn handle_play_master(
     let s = state.as_mut().expect("state just inserted");
     s.playback_error = None;
     s.source_failure = None;
-    s.live_gain_staging_readout = gain_readout;
-    s.live_gain_staging_applied = settings.active_gain_staging();
+    s.song.live_gain_staging_readout = gain_readout;
+    s.song.live_gain_staging_applied = settings.active_gain_staging();
     // A loop armed before the first-ever play was buffered by SetLoop (the
     // thread state didn't exist yet); install it so Play honors the armed UI.
     install_pending_loop_region(&mut s.loop_region, pending_loop_region);
@@ -3946,23 +3970,26 @@ fn handle_play_master(
     let track_epoch = s.preview_work.epoch;
 
     seed_prepared_preview(s, settings);
-    let landing_plan =
-        play_master_preview_landing_plan(&s.landing_gain_cache, settings, preview_lufs_landing);
+    let landing_plan = play_master_preview_landing_plan(
+        &s.song.landing_gain_cache,
+        settings,
+        preview_lufs_landing,
+    );
     let device_plan =
-        play_master_preview_landing_plan(&s.device_gain_cache, settings, preview_lufs_landing);
+        play_master_preview_landing_plan(&s.song.device_gain_cache, settings, preview_lufs_landing);
     chain.coeffs.export_landing_gain_lin = landing_plan.initial_gain;
     apply_preview_volume_match_gain_cached(
         &mut chain.coeffs,
-        &s.vm_gain_cache,
+        &s.song.vm_gain_cache,
         settings,
-        &mut s.live_vm_gain_lin,
+        &mut s.song.live_vm_gain_lin,
     );
     s.live_landing_gain_lin = chain.coeffs.export_landing_gain_lin;
     s.live_device_correction_lin = device_plan.initial_gain;
     s.live_preview_lufs_landing = preview_lufs_landing;
     s.landing_pending = landing_plan.needs_measurement
         || device_plan.needs_measurement
-        || (settings.volume_match && s.vm_gain_cache.get(settings).is_none());
+        || (settings.volume_match && s.song.vm_gain_cache.get(settings).is_none());
     // The old source may still be fading out. New-play preparation must not
     // publish into its coefficient channel.
     s.live_coeffs_tx = None;
@@ -5261,31 +5288,40 @@ mod tests {
         assert_eq!(cache.len(), 2, "cache must hold both entries");
     }
 
-    /// `clear()` drops all entries — verifies the track-change
-    /// invalidation path in `handle_play_master` actually wipes the
-    /// cached values so the next UpdateChain re-measures against the
+    /// The track change (`SongMemory::enter`, shared by both plays) drops
+    /// every cached entry, so the next UpdateChain re-measures against the
     /// new PCM.
     #[test]
-    fn landing_cache_clear_drops_all_entries() {
-        let mut cache = PreviewLandingCache::new();
-        let _ = cache.get_or_compute(&settings_with_intensity(0.4), |_| 0.4_f32);
-        let _ = cache.get_or_compute(&settings_with_intensity(0.5), |_| 0.5_f32);
-        let _ = cache.get_or_compute(&settings_with_intensity(0.6), |_| 0.6_f32);
-        assert_eq!(cache.len(), 3);
-        cache.clear();
-        assert_eq!(cache.len(), 0);
+    fn a_track_change_drops_all_cached_entries() {
+        let mut song = SongMemory::new();
+        for intensity in [0.4_f32, 0.5, 0.6] {
+            let settings = settings_with_intensity(intensity);
+            let _ = song
+                .landing_gain_cache
+                .get_or_compute(&settings, |_| intensity);
+            song.device_gain_cache.insert(&settings, intensity);
+            song.vm_gain_cache.insert(&settings, intensity);
+        }
+        assert_eq!(song.landing_gain_cache.len(), 3);
+        let mut work = PreviewWorkerGate::default();
+        assert!(song.enter(&mut work, None, std::path::Path::new("/tmp/b.wav"), None));
+        assert_eq!(song.landing_gain_cache.len(), 0);
+        assert_eq!(song.device_gain_cache.len(), 0);
+        assert_eq!(song.vm_gain_cache.len(), 0);
 
-        // Post-clear, a previously-cached settings hash must invoke
+        // Afterwards, a previously-cached settings hash must invoke
         // compute again (the cache was honestly wiped, not just
         // marked dirty).
         let mut compute_calls = 0usize;
-        let _ = cache.get_or_compute(&settings_with_intensity(0.5), |_| {
-            compute_calls += 1;
-            0.5_f32
-        });
+        let _ = song
+            .landing_gain_cache
+            .get_or_compute(&settings_with_intensity(0.5), |_| {
+                compute_calls += 1;
+                0.5_f32
+            });
         assert_eq!(
             compute_calls, 1,
-            "clear() must force the next call to re-compute"
+            "a track change must force the next call to re-compute"
         );
     }
 
