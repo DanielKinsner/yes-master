@@ -737,3 +737,11 @@ Album started a second render; Cancel offered during report checks). One
 export owner from click to end, across Track and Album; the running job's
 progress and Cancel shown in both modes; no Cancel once the file is written.
 Before 1/6, after 6/6; frontend 1,037 passed; captures re-taken.
+
+**FINAL CHECKPOINT after the repair addendum (2026-12-01), suites on
+`a7d00b4`.** R1 to R7 done, each reproduced and kept as a failing-then-passing
+pair in the evidence folder. `npm test` 96 files / 1,037 passed;
+build passed; `verify:headless` PASSED (landing suite; app suite 44 scenario/viewport checks, 0 failures, including the new export-review-dialog scenario at both supported sizes; random port, not 1420); Rust fmt clean, clippy clean,
+full suite with the slow lane 48 binaries, 749 passed, 0 failed, 40 ignored; the four real-fixture tests ran; iPhone cargo check --all-targets passed, cargo test 46 passed (1 ignored); Android cargo test 26 passed, cargo ndk -t arm64-v8a --platform 29 check passed. D4
+after R1: 0 differences. Local Windows installer: `npm run build:windows`, no
+keys needed (not built). **STOP: report to the planning session.**

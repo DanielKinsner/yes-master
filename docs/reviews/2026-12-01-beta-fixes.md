@@ -6,9 +6,11 @@ line `ebee875` plus one docs commit). Plan:
 Evidence: [evidence/2026-12-01-beta-fixes/](evidence/2026-12-01-beta-fixes/).
 Nothing merged to `main`, no tag, no release, no version change, no deploy.
 
-**Status: FINAL STOP. All sixteen slices are committed and pushed; the final
-lanes are under "Final verification". Checkpoint 1 passed the planning
-session's grade; Checkpoints 2 and 3 are ledger entries.**
+**Status: FINAL STOP (after the repair addendum). All sixteen slices and the
+seven owner-approved repair slices R1 to R7 are committed and pushed; the final
+suites ran on `a7d00b4` (see "Final verification after the repair slices").
+Checkpoint 1 passed the planning session's grade; Checkpoints 2 and 3 are
+ledger entries.**
 
 ## Bottom line
 
@@ -46,6 +48,16 @@ Tiers 2 and 3 and the website demo, all reproduced first and fixed:
   decoded at its real rate; the engine reports the loudness of the audio it
   returns; Volume Match plays both sides at one level both can reach (was up
   to 5.65 LU apart).
+- **R1 to R7 (repair addendum, after a second independent audit).** A chained
+  Ogg with short ffmpeg-muxed sections now delivers every section (it used to
+  keep only the last while reporting the full length); autosave never prunes
+  the backup it just made; the user's latest Open wins and old work never
+  lands in a newly opened project; one export runs at a time across Track and
+  Album, with its progress and Cancel visible in both and no Cancel once the
+  file is written; the export comparator fails on any difference; Escape
+  restores a cleared number field; Export With Review keeps keyboard focus
+  inside. Each repair's test was run failing before and passing after, both
+  runs kept in `evidence/2026-12-01-beta-fixes/repairs/`.
 
 ## Commits
 
@@ -75,6 +87,15 @@ Tiers 2 and 3 and the website demo, all reproduced first and fixed:
 | `9c99196` | S15: the demo reports the loudness of what it returns (WASM rebuilt) |
 | `2149acc` | S16: the demo's Volume Match uses a level both sides can reach |
 | `5ded177` | S15 test names the style the demo's worker sends |
+| `d7ee5a3` | First FINAL STOP note and ledger |
+| `4850376` | Plan addendum: repair slices R1 to R7 (owner-approved spec) |
+| `9858afc` | R5: the export comparator fails when exports differ |
+| `ff6c989` | R6: Escape restores a number field even after it was cleared |
+| `1cdd631` | R2: autosave never prunes the copy it just made |
+| `d875799` | R7: Export With Review keeps keyboard focus inside |
+| `ad0e8cf` | R3: the user's latest open wins; old work never lands in the new project |
+| `c964a55` | R1: a chained Ogg delivers every section, or fails clearly |
+| `a7d00b4` | R4: one export at a time, owned from the click until it settles |
 
 Each fix commit body has the plain-English root cause.
 
@@ -194,6 +215,50 @@ shared helper and recaptured file:
 - **S16:** the modal's exported `level` is gone; the gain math is
   `volumeMatchGains` in new `src/tryit/volume-match.ts`. The Volume Match (i)
   text changed (owner wording below).
+- **R1 (`decode.rs`):** `continue_after_reset` is gone. New `ogg_sections`
+  (page-header split), `FileRange` (a byte-range media source),
+  `decode_packets` (the one shared packet loop for whole files and sections),
+  `decode_ogg_sections`, `peaks_from_interleaved`, and two messages
+  (`UNSPLIT_CHAIN_MESSAGE`, `PARTIAL_SECTION_MESSAGE`). `decode_to_peaks` no
+  longer calls `ogg_chained_frames` (only the import metadata probe does). If
+  the feature stack edited either packet loop, fold its change into
+  `decode_packets`. New test `tests/chained_ogg_external.rs` and fixture
+  `tests/fixtures/formats/chained-three-short.ogg` (added with `git add -f`;
+  audio is ignored by `.gitignore`).
+- **R2 (`project.rs`):** `prune_unreadable_copies(dir, just_kept)`;
+  `keep_unreadable_session` confirms the copy exists before returning.
+- **R3 (hook):** new `projectRequest` ref and `captureProject()` (returns a
+  `stillCurrent()` check). `analyzeKnownTracks` and `rebuildWaveforms` take an
+  optional `stillCurrent`. Every flow that awaits before dispatching native
+  work captures `captureProject()` first; follow the same pattern in any
+  feature-stack flow. For the Smart Match picker: capture `captureProject()`
+  when the pick starts and check it before applying; adopting a project then
+  invalidates the pick automatically (the check compares the same project
+  counter `adoptProject` advances). A late play answer from a replaced
+  project no longer calls `stopPlayback`.
+- **R4:** hook `claimExport` / `releaseExport` (every export entry point must
+  claim and release, including any feature-stack export path) and
+  `markRenderFinishing`; `RenderProgressState.finishing`. `RightRail` gains
+  `runningExport`; `App.tsx` passes `isExporting = tm.isExporting ||
+  tm.albumRendering`; `StandardView` counts `albumRendering`; both hide Cancel
+  while `finishing`.
+- **R5:** `compare_baseline.py` exits non-zero on differences;
+  `check_comparator.py` holds the controls.
+- **R6 (`fields.tsx`):** `NumberField`'s input no longer publishes `null`
+  while typing; `commitDraft("")` means Auto.
+- **R7 (`RightRail.tsx`):** `ExportReviewDialog` uses `useModalDialogFocus`.
+  New headless scenario `export-review-dialog`.
+- **Landing captures** re-taken at R6, R7 and R4 (pixel-identical or noise).
+- **From the planning session's merge simulation** (information for the
+  merge): merging this branch into `claude/advanced-layout-06d0cc` at
+  `11ceeb9` conflicted in 10 files (`engine.rs`, `wire_shape.rs`, `App.tsx`,
+  three landing PNGs, `manifest.json`, `ExportReceiptCard.tsx`,
+  `VisualEqPanel.tsx`, `vercel.json`); `engine.rs` conflicts in two places
+  where the gain-staging render meets this branch's cancel path, and both must
+  survive. On the feature stack `chooseSmartMatchReference` checks only a
+  per-song request number and that the song id exists, so a pick can land in
+  another project sharing the id; at the merge it must use R3's identity (see
+  R3 above).
 
 ## Owner wording (kept on the planning session's ruling, open to the owner)
 
@@ -214,6 +279,14 @@ shared helper and recaptured file:
   master's headroom sets the level, the shared level can follow the loudness
   target, so "fixed" was no longer true.) The first sentence is unchanged.
 - S13 has no visible wording; S10 to S12 change drawings, not words.
+- R1, a chained file whose sections cannot all be read: "This file joins
+  audio sections in a way that can't be read completely, so it can't be
+  imported as one track. Convert it to a single file and import it again."
+- R1, a section that decodes to less than it declares: "Part of this file's
+  audio could not be read, so it can't be imported as one track. Convert it to
+  a single file and import it again."
+- R2 to R7 add no new sentences (R4 reuses "An export is already running…",
+  "Finishing…" and "Rendering Album...").
 
 ## Known limits
 
@@ -229,6 +302,13 @@ shared helper and recaptured file:
   playback level together. The two sides still match each other.
 - The website demo fixes (S13 to S16) are not live until an owner-approved
   site deploy (D15).
+- R1: a chained Ogg that cannot be walked page by page (for example damaged
+  bytes between pages) is no longer imported in part; it fails with the
+  "can't be read completely" message.
+- Parked by the planning session (plan section 7): analysis is stored per
+  track id with no check that the file changed on disk (a mix bounced over
+  the same path keeps its old analysis until re-analysed); Cancel is checked
+  only after the source decode returns.
 
 ## Slice 0: baseline
 
@@ -1005,6 +1085,38 @@ render") and **Cancel** are still there, and **Export Album** is greyed with
 "An export is already running". Switch back and let it finish. **Expect:** at
 the very end the bar reads "Finishing…" with no Cancel, then the report opens.
 
+## Final verification after the repair slices (on `a7d00b4`)
+
+All suites below ran on `a7d00b4` with a clean working tree (the later
+commits change only this note and the plan ledger).
+
+- `npm test`: 96 files, 1,037 tests passed (landing capture
+  gate, wire-shape drift, Try-it engine stamp included).
+- `npm run build`: passed.
+- `npm run verify:headless`: PASSED (landing suite; app suite 44 scenario/viewport checks, 0 failures, including the new export-review-dialog scenario at both supported sizes; random port, not 1420).
+- Rust (`src-tauri`, Rust 1.100.0 via `stable`): fmt clean; strict clippy
+  clean; full `cargo test --target-dir target\codex-rc` with the slow
+  fixture lane: 48 binaries, 749 passed, 0 failed, 40 ignored; the four real-fixture tests ran.
+- iPhone bridge: cargo check --all-targets passed, cargo test 46 passed (1 ignored). Android bridge: cargo test 26 passed, cargo ndk -t arm64-v8a --platform 29 check passed.
+- Export baseline (D4): rerun after R1 (the only repair touching decode or
+  render): 987 fields, 0 differences, exit 0 (`export-r1.json`). R2 to R7
+  touch no render code.
+- `check_comparator.py`: 3 of 3 controls (known match exits 0; one changed
+  checksum and one missing output exit 1).
+- Per-repair before/after runs: `evidence/2026-12-01-beta-fixes/repairs/`
+  (R1 0/3 to 3/3; R2 15/17 to 17/17; R3 1/8 to 8/8; R4 1/6 to 6/6; R5 1/3
+  to 3/3 controls; R6 8/10 to 10/10; R7 0/3 to 3/3).
+- After the push: no workflow run, check run, commit status or deployment for the branch (head a7d00b4); the newest deployment anywhere is the 2026-11-24 production one.
+
+**Local Windows installer (not built):** `npm run build:windows` builds an
+unsigned MSI and NSIS installer from this branch on this PC without signing
+keys or secrets. The local configuration does not create updater artifacts,
+so the updater key the release workflow requires is not used, and no Windows
+code-signing is configured. Its one prerequisite, the staged encoder, verifies
+here (`node scripts/check-staged-encoder.mjs`: `9a473b40…`). The result is
+unsigned (Windows may show a SmartScreen prompt) and is not an
+updater-capable release artifact.
+
 ## Final verification (on `5ded177`, all sixteen slices)
 
 **Ran (this PC, this worktree):**
@@ -1062,6 +1174,12 @@ S12 curve matches the engine at sample rates other than 44.1, 48 and 96 kHz
   old gains.
 - Whether any analytics dashboard reads the old `message` property of
   `load_error` (S13).
+- R3 and R4 in the running app: proved by hook tests and a mocked-hook App
+  render; the audit's held-bridge browser probe of the two-mode export was not
+  re-run. R7 ran in real Chromium (headless scenario).
+- R1 with real-world chained files beyond the synthetic fixture and the
+  audit's ffmpeg-made files.
+- R2 against a real clock change (unit tests use fixed dates).
 
 ## Deviation log
 
@@ -1228,3 +1346,50 @@ S12 curve matches the engine at sample rates other than 44.1, 48 and 96 kHz
 41. **S15 feeds S16.** Volume Match uses the engine's reported output
     loudness, so S16's match on quiet material depends on S15's corrected
     number.
+
+42. **Repair order.** Worked and committed R5, R6, R2, R7, R3, R1, R4: quick,
+    isolated ones first; R1 was committed only after its export baseline run
+    finished (R3 was committed while it ran).
+43. **R1: split, not continue.** Instead of continuing past Symphonia's reset
+    (the S8 approach that lost short sections), a chained Ogg is split by page
+    headers and each section decoded as a standalone file. A reset reaching
+    the ordinary loop now fails clearly. Each section must decode to its
+    declared length within 4,096 frames (Symphonia without gapless trimming
+    decoded exactly the declared length in every probe).
+44. **R1 fixture.** Made here with the ffmpeg on this PC (a gyan.dev
+    2023-04-10 build with libvorbis; a local tool, not a project dependency)
+    rather than committing the audit's file; recipe in the fixtures README;
+    added with `git add -f` like the existing synthetic fixtures.
+45. **R1 side effect.** The waveform of an ordinary Ogg no longer reads the
+    file a second time to count frames; the header gives the same count.
+46. **R1 audit-file evidence** came from a temporary, uncommitted test that
+    called the public decode and import functions.
+47. **R2: three in all.** "The retention limit applies to the other copies"
+    was implemented as: this call's copy always takes one of the three slots,
+    and the newest two of the others are kept, so the existing "newest three"
+    test is unchanged.
+48. **R3: what claims a request.** Open claims one once a file is chosen; the
+    startup restore when it starts. A newer request drops an older read that
+    has not been adopted yet. An adoption already running is superseded only
+    by a later adoption (so if the newer file then fails to load, the earlier
+    project still finishes loading).
+49. **R3 beyond the list.** Import also captures the project at its start for
+    its waveform step (same pattern as re-analysis). Errors from a replaced
+    project's export are not shown.
+50. **R4: how long ownership lasts.** Held until the export call ends,
+    including the report checks, a little longer than "until the render
+    command settles"; the button stays disabled until the report.
+51. **R4: when busy shows.** The owner is a ref taken at the click (it blocks
+    a double click before React re-renders); the screen shows busy from the
+    render start, as before.
+52. **R4 in Standard.** Create Master also counts a running Album export.
+53. **R5 extras.** "Nothing compared" fails too; wrong usage exits 2. The
+    README now separates the 72 track exports from the 5 `source_analysis`
+    entries and the 12 album outputs.
+54. **R6 browser detail.** A number box holding only "-" reads as empty in
+    browsers; committing it means Auto, as before.
+55. **R7 evidence.** The jsdom test is the before/after regression; the new
+    real-browser scenario ran after the fix only.
+56. **Evidence file headers.** "Before" files name the commit they ran on plus
+    the uncommitted test; "after" files name the commit plus the fix, which
+    was then committed as that repair's commit (hashes in the commits table).
