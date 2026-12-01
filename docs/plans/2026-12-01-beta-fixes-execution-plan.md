@@ -449,4 +449,16 @@ PASSED (landing suite + 40 app checks); Rust fmt and strict clippy passed; full
 `cargo test` with the slow fixture lane 731 passed / 0 failed / 36 ignored;
 iPhone bridge check + 46 tests passed; Android bridge 26 tests + API-29 NDK
 check passed. Not run: a native session of this branch's app (hand tests are in
-the review note). STOP: waiting for the planning session's grade before Tier 2.
+the review note). STOP for the grade.
+
+**Checkpoint 1 grade (planning session, 2026-12-01): passed.** It read the S1
+to S4 source changes against the plan's decisions; at `445e880` it ran
+`npm test` (90 files, 943 passed) and `cargo test` with the slow lane (44
+suites, 731 passed, 0 failed, 36 ignored; real-fixture tests ran); it confirmed
+the Vercel entry is the first commit, origin has `445e880`, and GitHub shows no
+workflow run for the branch and no deployment since 2026-11-24. Not re-run by
+it: the build, verify:headless, the landing gate, fmt, clippy, the mobile
+bridges, the export baseline and the fail-before runs (they stand on the
+report). All six judgment calls accepted. Added asks: merge notes on the
+branch, owner-wording and known-limits lists in the review note, and an S7 test
+that a project opened mid-export leaves no stuck progress bar or Cancel.

@@ -6,8 +6,8 @@ line `ebee875` plus one docs commit). Plan:
 Evidence: [evidence/2026-12-01-beta-fixes/](evidence/2026-12-01-beta-fixes/).
 Nothing merged to `main`, no tag, no release, no version change, no deploy.
 
-**Status: Checkpoint 1 (Tier 1, S1 to S4) done and waiting to be graded.**
-Tier 2, Tier 3 and the website demo slices have not started.
+**Status: Checkpoint 1 (Tier 1, S1 to S4) passed the planning session's
+grade. Tier 2, Tier 3 and the website demo slices are in progress.**
 
 ## Bottom line
 
@@ -43,6 +43,79 @@ and stereo exports are unchanged.
 | `3bff63e` | S4: the receipt describes the file that was rendered |
 
 Each fix commit body has the plain-English root cause.
+
+## Checkpoint 1 grade (planning session, 2026-12-01)
+
+**Passed.** What the grade rests on: the planning session read the S1 to S4
+source changes (`project.rs`, `lib.rs`, `useTrackMaster.ts`,
+`standard-export.ts`, `StandardView.tsx`, `ExportReceiptCard.tsx`, `App.tsx`,
+`recent-session.ts`) against the plan's decisions. At `445e880` on the office
+PC it ran `npm test` itself (90 files, 943 passed) and `cargo test
+--target-dir target\codex-rc` with the slow lane (44 suites, 731 passed,
+0 failed, 36 ignored; the four real-fixture tests ran). It confirmed the
+Vercel entry is the first commit, that origin has `445e880`, and that GitHub
+shows no workflow run for the branch and no deployment since 2026-11-24.
+**Not re-run by the planning session** (these stand on this note): the build,
+`verify:headless`, the landing gate, fmt, clippy, the mobile bridges, the
+export baseline and the fail-before runs.
+
+All six judgment calls were accepted: S3 keeps the stored sample rate and bit
+depth for audition; S1's gate stays closed until the startup load decides and
+the new types live in `project.rs`; S1's no-copy sentence; S4's "Custom · …"
+chip; S2's late export writes its file without a receipt; the landing
+recaptures.
+
+## Merge notes (for whoever merges this into the feature stack)
+
+Kept current through every tier. Every changed command shape, component prop,
+shared helper and recaptured file:
+
+- **`load_recent_session`** returns `RecentSessionLoad` (`status`, `state`,
+  `kept_as`, `autosave_enabled`) instead of `Option<ProjectState>`. Types in
+  `src-tauri/src/project.rs`; TS mirror in `src/bindings.ts`; wire sample
+  `recent_session_load` in `src/wire-samples.json` plus its drift check.
+  `api.loadRecentSession()` returns it. Test mocks use `NO_RECENT_SESSION` /
+  `restoredSession(state)` from `src/lib/recent-session.ts`; the browser
+  preview mock returns the new shape.
+- **`autosave_session`** now takes managed state `project::AutosaveGate`
+  (registered in `lib.rs` with `.manage(...)`) and refuses until the startup
+  load has decided.
+- **Hook (`useTrackMaster.ts`):** new `autosaveEnabled` state gates both
+  autosave paths; new `adoptProject` routine and `projectGeneration` ref (every
+  late writer checks it); new `auditionSettingsFor`, applied inside
+  `withSourceLufs` so every live-chain dispatch carries the Standard recipe in
+  Standard, plus preview preparation and the offline preview render. Any new
+  writer that can outlive a project replacement should capture
+  `projectGeneration` too.
+- **`ExportReceipt`** gains `settings`, `track`, `analysis` (captured in
+  `runExport`). **`ExportReceiptCard`** no longer takes `track`, `settings` or
+  `analysis` props: only `receipt`, `onClose`, `returnFocusRef`. Feature-stack
+  receipt lines (Smart Match, gain staging) that read live settings should read
+  `receipt.settings`. `masteringTargetLabel` now takes the settings and shows a
+  Custom render's own target.
+- **`src/lib/standard-export.ts`:** new `standardLoudnessTarget` and
+  `standardAuditionSettings`; `standardExportSettings` output unchanged.
+  StandardView reads `standardLoudnessTarget`.
+- **Landing captures re-taken** at S1, S3 and S4 (`src/assets/landing/*.png`,
+  `manifest.json`); take the feature stack's own capture after merging rather
+  than either side's.
+- **New opt-in test** `src-tauri/tests/export_baseline.rs` and evidence under
+  `docs/reviews/evidence/2026-12-01-beta-fixes/`.
+
+## Owner wording (kept on the planning session's ruling, open to the owner)
+
+- S1, no copy could be made: "Your last session could not be reopened, and a
+  copy could not be made. Autosave is off until you restart the app, so the
+  file is not overwritten."
+- S4, reports of Standard exports show the Mastering target as
+  "Custom · -14.0 LUFS" (Standard renders as Custom at its snapped target).
+
+## Known limits
+
+- Standard's audition is measured and landed at the stored delivery format
+  (for default settings 48 kHz / 24-bit), while Standard's export renders
+  44.1 kHz / 24-bit. This gap existed before S3; S3 aligned target, profile and
+  ceiling only.
 
 ## Slice 0: baseline
 
