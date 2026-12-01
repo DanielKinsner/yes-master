@@ -7,6 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { waveformLoadingView } from "../lib/waveform-progress";
+import { loudestChannelEnvelope } from "../lib/waveform-envelope";
 import { MORPH_MS } from "../lib/analysis-orb";
 import { prefersReducedMotion } from "../lib/motion";
 import { AnalysisOrb } from "./AnalysisOrb";
@@ -176,7 +177,8 @@ export function WaveformView({
       </section>
     );
   }
-  const channel = peaks.channels[0] ?? [];
+  // Beta-fix S10: the louder channel at each point, not channel 0 alone.
+  const channel = loudestChannelEnvelope(peaks);
   const W = 1000;
   const H = 240;
   const playheadX =
