@@ -3,7 +3,8 @@ use super::*;
 use crate::audio::tests::settings_with_intensity;
 use crate::audio::{
     try_spawn_lufs_preview_worker, worker_readout, AudioCommand, DecodedCacheEntry,
-    GainStagingOutcome, GainStagingWork, PreviewWorkRequest, PreviewWorkerGate,
+    GainStagingOutcome, GainStagingWork, PreviewWorkRequest, PreviewWorkerGate, ProvisionalLanding,
+    SongMemory,
 };
 use crate::decode::DecodedPcm;
 use crate::export_format::ExportEncoding;
@@ -195,6 +196,134 @@ fn pending_holds_for(priority: LoudnessPriority) {
     };
     assert_eq!(pending.limiter_drive_db, 0.0);
     assert_eq!(pending.level_in_db, expected_level_in);
+}
+
+/// F13: a song switch through Original never hands the next song the
+/// previous song's gains. Mastered A, then Original B, then Mastered B with
+/// B unresolved: B starts from nothing held, exactly as on a direct switch
+/// from Mastered A, so its drive is 0 and its level in waits for its own
+/// analysis, and A's work still in flight can no longer report into B.
+/// Each step is the one the handlers take: `enter` for the track change,
+/// then `plan` with what the song memory holds.
+#[test]
+fn a_song_switch_through_original_forgets_the_previous_songs_gains() {
+    let on = switched_on(-9.0, LoudnessPriority::Clean);
+    let (a, a_mtime) = source("f13-song-a");
+    let (b, b_mtime) = source("f13-song-b");
+    let loaded = |path: &PathBuf, mtime: Option<SystemTime>| DecodedCacheEntry {
+        canonical_path: path.clone(),
+        mtime,
+        pcm: DecodedPcm {
+            samples: vec![],
+            sample_rate: 48_000,
+            channels: 2,
+        }
+        .into(),
+    };
+    let a_gains = ResolvedGainStaging {
+        level_in_db: -3.5,
+        limiter_drive_db: 6.5,
+        limiter_load_db: 4.0,
+        stopped_at_clean_limit: true,
+        stopped_by_peak_check: false,
+    };
+
+    // Mastered A: A's result applies, and its measurements are cached.
+    let mut song = SongMemory::new();
+    let mut work = PreviewWorkerGate::default();
+    assert!(song.enter(&mut work, None, &a, a_mtime));
+    song.live_gain_staging_applied = Some(a_gains);
+    song.live_gain_staging_readout = Some(AutoGainStagingReadout::Measuring);
+    song.landing_gain_cache.insert(&on, 0.5);
+    song.device_gain_cache.insert(&on, 0.9);
+    song.vm_gain_cache.insert(&on, 0.7);
+    song.live_vm_gain_lin = 0.7;
+    song.provisional_landing = ProvisionalLanding::new(&on, 0.5);
+    assert!(song.provisional_landing.is_some());
+    assert_eq!(
+        song.landing_gain_cache.get(&on),
+        Some(0.5),
+        "the key caches"
+    );
+    let mut decoded = Some(loaded(&a, a_mtime));
+    let (a_epoch, a_cancel) = (work.epoch, work.cancelled.clone());
+
+    // Original B (`handle_play`): another song, so everything about A goes.
+    assert!(
+        song.enter(&mut work, decoded.as_ref(), &b, b_mtime),
+        "B is another song"
+    );
+    decoded = Some(loaded(&b, b_mtime));
+    assert_ne!(work.epoch, a_epoch, "A's late results are dropped");
+    assert!(a_cancel.load(Ordering::Relaxed), "A's work is cancelled");
+    assert_eq!(song.live_gain_staging_applied, None, "A's gains are gone");
+    assert_eq!(song.live_gain_staging_readout, None);
+    assert_eq!(song.landing_gain_cache.get(&on), None);
+    assert_eq!(song.device_gain_cache.get(&on), None);
+    assert_eq!(song.vm_gain_cache.get(&on), None);
+    assert_eq!(song.live_vm_gain_lin, 1.0);
+    assert_eq!(song.provisional_landing, None);
+
+    // Mastered B (`handle_play_master`): B is already loaded, so its own
+    // step changes nothing, and the plan holds only what B has (nothing).
+    let b_epoch = work.epoch;
+    assert!(!song.enter(&mut work, decoded.as_ref(), &b, b_mtime));
+    assert_eq!(work.epoch, b_epoch, "B's own work carries on");
+    let src_b = Some((b.as_path(), b_mtime));
+    for level in [None, Some(analysis())] {
+        let LivePlan::Pending { pending, .. } =
+            plan(&on, false, level, src_b, song.live_gain_staging_applied)
+        else {
+            panic!("B has no resolution yet");
+        };
+        let direct = plan(&on, false, level, src_b, None);
+        assert_eq!(
+            pending.limiter_drive_db, 0.0,
+            "A's limiter drive must not reach B"
+        );
+        let expected_level_in =
+            level.map_or(0.0, |l| crate::gain_staging::level_in_for(&l).unwrap());
+        assert_eq!(
+            pending.level_in_db, expected_level_in,
+            "A's level in neither"
+        );
+        assert_eq!(
+            direct,
+            LivePlan::Pending {
+                key: Key::new(&b, b_mtime, &on).unwrap(),
+                pending
+            },
+            "the same as a direct switch from Mastered A"
+        );
+    }
+
+    // The same song's Original/Mastered toggle keeps its gains (rule 8).
+    let b_gains = ResolvedGainStaging {
+        level_in_db: 2.0,
+        limiter_drive_db: 3.0,
+        ..Default::default()
+    };
+    song.live_gain_staging_applied = Some(b_gains);
+    for step in ["Original B", "Mastered B"] {
+        assert!(
+            !song.enter(&mut work, decoded.as_ref(), &b, b_mtime),
+            "{step}"
+        );
+    }
+    assert_eq!(work.epoch, b_epoch);
+    let LivePlan::Pending { pending, .. } =
+        plan(&on, false, None, src_b, song.live_gain_staging_applied)
+    else {
+        panic!("B has no resolution yet");
+    };
+    assert_eq!(pending.limiter_drive_db, 3.0, "the drive holds on one song");
+    assert_eq!(pending.level_in_db, 2.0);
+
+    // The same file re-saved is another source: its old gains go too.
+    let resaved = Some(SystemTime::UNIX_EPOCH);
+    assert!(song.enter(&mut work, decoded.as_ref(), &b, resaved));
+    assert_ne!(work.epoch, b_epoch);
+    assert_eq!(song.live_gain_staging_applied, None);
 }
 
 /// Audition resolves exactly what the export resolves (A9): the same gains,
