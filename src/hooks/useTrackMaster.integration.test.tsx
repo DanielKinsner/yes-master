@@ -5916,6 +5916,181 @@ describe("project replacement: the user's latest action wins (repair R3)", () =>
     });
   }
 
+
+  it("review regression: a failed open during startup cannot erase a healthy autosave", async () => {
+    const restore = deferred<ReturnType<typeof restoredSession>>();
+    mocks.api.loadRecentSession.mockReturnValueOnce(restore.promise);
+    const h = await renderHookHarness();
+    try {
+      mocks.open.mockResolvedValueOnce("B.ams.json");
+      mocks.api.loadProject.mockRejectedValueOnce(new Error("B is no longer on disk"));
+      await act(async () => { await h.current().openProjectFromDisk(); });
+      await act(async () => { restore.resolve(restoredSession(makeProjectState(a))); });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 1650)); });
+      const writes = mocks.api.autosaveSession.mock.calls.map(([state]) =>
+        state.tracks.map((track: ImportedTrack) => track.id));
+      expect(writes).not.toContainEqual([]);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("repair R8: a failed open after the startup restore resolved leaves the restored session, and nothing empty is autosaved", async () => {
+    const restore = deferred<ReturnType<typeof restoredSession>>();
+    mocks.api.loadRecentSession.mockReturnValueOnce(restore.promise);
+    const h = await renderHookHarness();
+    try {
+      const readingB = deferred<ProjectState>();
+      mocks.open.mockResolvedValueOnce("B.ams.json");
+      mocks.api.loadProject.mockReturnValueOnce(readingB.promise);
+      let openB!: Promise<void>;
+      await act(async () => {
+        openB = h.current().openProjectFromDisk();
+      });
+      // The restore lands while B's read is still pending; then B fails.
+      await act(async () => {
+        restore.resolve(restoredSession(makeProjectState(a)));
+      });
+      await act(async () => {
+        readingB.promise.catch(() => {});
+        (readingB as unknown as { resolve: (v: unknown) => void }).resolve(Promise.reject(new Error("B is gone")));
+        await openB;
+      });
+      expect(h.current().tracks.map((t) => t.id)).toEqual([a.id]);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1650));
+      });
+      const writes = mocks.api.autosaveSession.mock.calls.map(([state]) =>
+        state.tracks.map((track: ImportedTrack) => track.id),
+      );
+      expect(writes).not.toContainEqual([]);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("repair R8: Open A pending, Open B fails before A resolves: A loads", async () => {
+    const h = await renderHookHarness();
+    try {
+      const slowA = deferred<ProjectState>();
+      mocks.open.mockResolvedValueOnce("old.ams.json");
+      mocks.api.loadProject.mockReturnValueOnce(slowA.promise);
+      let openA!: Promise<void>;
+      await act(async () => {
+        openA = h.current().openProjectFromDisk();
+      });
+      mocks.open.mockResolvedValueOnce("new.ams.json");
+      mocks.api.loadProject.mockRejectedValueOnce(new Error("B is gone"));
+      await act(async () => {
+        await h.current().openProjectFromDisk();
+      });
+      await act(async () => {
+        slowA.resolve(makeProjectState(a));
+        await openA;
+      });
+      expect(h.current().tracks.map((t) => t.id)).toEqual([a.id]);
+      expect(h.current().selectedTrackId).toBe(a.id);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("repair R8: Open A resolves while Open B is pending, then B succeeds: B is the final project", async () => {
+    const h = await renderHookHarness();
+    try {
+      const readingA = deferred<ProjectState>();
+      const readingB = deferred<ProjectState>();
+      mocks.open.mockResolvedValueOnce("old.ams.json");
+      mocks.api.loadProject.mockReturnValueOnce(readingA.promise);
+      let openA!: Promise<void>;
+      await act(async () => {
+        openA = h.current().openProjectFromDisk();
+      });
+      mocks.open.mockResolvedValueOnce("new.ams.json");
+      mocks.api.loadProject.mockReturnValueOnce(readingB.promise);
+      let openB!: Promise<void>;
+      await act(async () => {
+        openB = h.current().openProjectFromDisk();
+      });
+      await act(async () => {
+        readingA.resolve(makeProjectState(a));
+        await openA;
+      });
+      await act(async () => {
+        readingB.resolve(makeProjectState(b));
+        await openB;
+      });
+      expect(h.current().tracks.map((t) => t.id)).toEqual([b.id]);
+      expect(h.current().projectFeedback?.message).toContain("new.ams.json");
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("repair R8: Open A resolves while Open B is pending, then B fails: A stays and nothing empty is autosaved", async () => {
+    const h = await renderHookHarness();
+    try {
+      const readingA = deferred<ProjectState>();
+      const readingB = deferred<ProjectState>();
+      mocks.open.mockResolvedValueOnce("old.ams.json");
+      mocks.api.loadProject.mockReturnValueOnce(readingA.promise);
+      let openA!: Promise<void>;
+      await act(async () => {
+        openA = h.current().openProjectFromDisk();
+      });
+      mocks.open.mockResolvedValueOnce("new.ams.json");
+      mocks.api.loadProject.mockReturnValueOnce(readingB.promise);
+      let openB!: Promise<void>;
+      await act(async () => {
+        openB = h.current().openProjectFromDisk();
+      });
+      await act(async () => {
+        readingA.resolve(makeProjectState(a));
+        await openA;
+      });
+      await act(async () => {
+        readingB.promise.catch(() => {});
+        (readingB as unknown as { resolve: (v: unknown) => void }).resolve(Promise.reject(new Error("B is gone")));
+        await openB;
+      });
+      expect(h.current().tracks.map((t) => t.id)).toEqual([a.id]);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1650));
+      });
+      const writes = mocks.api.autosaveSession.mock.calls.map(([state]) =>
+        state.tracks.map((track: ImportedTrack) => track.id),
+      );
+      expect(writes).not.toContainEqual([]);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("repair R8: an Open with an unsupported schema does not supersede an earlier pending Open", async () => {
+    const h = await renderHookHarness();
+    try {
+      const slowA = deferred<ProjectState>();
+      mocks.open.mockResolvedValueOnce("old.ams.json");
+      mocks.api.loadProject.mockReturnValueOnce(slowA.promise);
+      let openA!: Promise<void>;
+      await act(async () => {
+        openA = h.current().openProjectFromDisk();
+      });
+      mocks.open.mockResolvedValueOnce("new.ams.json");
+      mocks.api.loadProject.mockResolvedValueOnce({ ...makeProjectState(b), schema_version: 99 });
+      await act(async () => {
+        await h.current().openProjectFromDisk();
+      });
+      await act(async () => {
+        slowA.resolve(makeProjectState(a));
+        await openA;
+      });
+      expect(h.current().tracks.map((t) => t.id)).toEqual([a.id]);
+    } finally {
+      await clean(h);
+    }
+  });
+
   it("a project opened later is never replaced by one requested earlier", async () => {
     const h = await renderHookHarness();
     try {

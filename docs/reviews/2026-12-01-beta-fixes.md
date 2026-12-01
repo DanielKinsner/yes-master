@@ -1168,6 +1168,43 @@ suite 1,040 passed.
 **Hand test:** not practical by hand (it needs the last progress message to
 lose a race with the command's reply). The tests are the evidence.
 
+### R8: a failed Open leaves everything as if it had never been requested
+
+**Reproduced** (`repairs/R8-before.txt`). R3 made an Open take a request
+number when the file was chosen and compared every finished read against the
+newest request MADE. A request that then failed still counted. Restore
+loading, Open B fails: the restored session was dropped as superseded and the
+empty project was autosaved over the healthy session 1.5 s later (the review's
+test). Open A loading, Open B fails: A was dropped, tracks `[]`. The same with
+an unsupported schema. Five of six tests failed. The sixth (A loads while B is
+pending, then B succeeds: B is final) already passed and is kept as a control.
+
+**Changed** (`useTrackMaster.ts`). A finished read (Open or startup restore)
+is compared with the request last ADOPTED (`adoptedRequest`, set when a
+request's adoption begins), not the last made. A read is dropped only if a
+newer request has actually replaced the project, so a request that never
+adopts (a rejected read, an unsupported schema, anything that stops before
+adoption) supersedes nothing. Its error is still shown unless a newer project
+was adopted meanwhile.
+
+Required end states, each covered: (1) restore pending and an Open fails,
+before or after the restore resolves: the restored session is shown and no
+empty session is autosaved; (2) Open A pending, Open B fails: A loads; (3)
+the owner's case: B stays; (4) restore pending, Open B succeeds, restore
+last: B stays; (5) A loads while B is pending, then B succeeds: B is final,
+and A shows briefly in between (a logged choice: A was the user's own
+request and had finished); (6) as 5 but B fails: A stays, nothing empty is
+autosaved.
+
+**Tests (ran):** the review's test (kept as written), the other ordering of
+(1), (2), (5), (6), and an unsupported-schema variant of (2). Before 1 of 6,
+after 6 of 6. The eight repair-R3 tests (the owner's A/B case included) stay
+green; full frontend suite 1,046 passed.
+
+**Hand test:** open a large project, and while it loads, open a project file
+that no longer exists (or a file that isn't a project). **Expect:** an error
+for the second file, then the large project finishes loading and stays open.
+
 ## Final verification after the repair slices (on `a7d00b4`)
 
 All suites below ran on `a7d00b4` with a clean working tree (the later

@@ -1,0 +1,179 @@
+R8 AFTER the fix
+commit: 31648d4 + the R8 fix and tests (committed as the R8 commit)
+command: npx vitest run --config vite.config.ts src/hooks/useTrackMaster.integration.test.tsx -t failed open during startup|repair R8|repair R3 --reporter=verbose
+output:
+
+ RUN  v4.1.12 C:/Users/SM - Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815
+
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > live-chain push predicate > pushes direct track edits only when the selected track is loaded as Mastered
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > live-chain push predicate > pushes album-intent edits for loaded following tracks but skips overrides
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > playback error messages > turns Mastered preview timeouts into a recoverable user message
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > playback error messages > leaves source playback errors untouched
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > defaults export LUFS preview off so live settings edits stay responsive
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > defaults a fresh track's Volume Match OFF (non-negotiable: VM off by default)
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > keeps Volume Match and Preview LUFS mutually exclusive
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > prewarms the auto-selected track when restoring the recent session
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > restores the persisted selected track instead of defaulting to the first (owner smoke F5)
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > falls back to the first track when the persisted selection is stale
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > prewarms the first imported track when import auto-selects it
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > ignores repeated identical ticks but still applies changed ones
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > auto-selects a fresh import and resets stale playing/meter state from the prior track
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > surfaces playback device loss and clears stale playing meters
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > selectTrack resets stale playing and meter state from the prior track
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > selectTrack rejects stale old-track ticks before React commits selection
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > surfaces unsupported drop feedback when every dropped file is rejected
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > evicts backend adaptive profile state when removing a track
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > stops playback when removing the loaded track
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > does not stop playback when removing a non-loaded track
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > clears stale playing/meters off the auto-selected sibling when removing the loaded+playing track (§3)
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > disarmLoop turns the armed loop off but keeps the region memory (owner smoke F3)
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > bakes delivery profile defaults into editable Advanced fields and lets Custom inherit them
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > routes center and right-rail loudness target edits through one Custom transition
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > prewarms the first track when opening a project from disk
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > reports project save success and cancellation without using the error channel
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > round-trips album panel choices through Save and Open Project
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > reports open cancellation without loading or mutating project state
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > surfaces open-project recovery failures as project feedback
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > surfaces partial-success open-project analysis gaps as project feedback
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > reanalyzes a failed-restore track and merges the recovered analysis
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > keeps moved-project recovery feedback visible when reanalysis still cannot find the source
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > marks a recovered preview stale when reanalysis loses the source again
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > surfaces partial-success import analysis gaps in the error channel
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > keeps the current compression plan visible while refetching for the same track
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > fetches adaptive readouts when the adaptive compression gate reader is unavailable
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > clears stale guardrail readout when the latest backend read returns null
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > does not display a previous processing readout while changed settings are pending
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > holds Width through both mode switches while rejecting an obsolete mode reply
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > ignores obsolete Width replies and clears Width across track contexts
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > refetches the compression plan when the adaptive compression gate changes
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > uses the error channel for unsupported project schemas
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > dispatches updateChain with the current export-LUFS preview flag
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > keeps an earlier analysis batch's progress after a later batch finishes first (§6)
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > isAnalyzing follows the selected track's own batch, not any batch anywhere
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > every beginAnalysis() is paired with an unconditional finishAnalysis (source pin)
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > transport keyboard shortcuts > ArrowRight / ArrowLeft seek by 5 s (Shift: 30 s), Home jumps to 0
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > transport keyboard shortcuts > A flips Original <-> Mastered once analysis exists
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > transport keyboard shortcuts > L cannot arm a loop without a region; with one it toggles in Advanced and is ignored in Standard
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > transport keyboard shortcuts > rolls the optimistic loop flag back when the backend rejects the change
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > transport keyboard shortcuts > all of them yield to text entry and to focused value controls
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > transport keyboard shortcuts > Space yields to checkboxes and radios but still drives transport elsewhere
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > transport keyboard shortcuts > transport and history keys do nothing behind an open modal dialog
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > re-pushes the live chain when switching Album<->Track during Mastered playback (§5)
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > requires analysis before Mastered audition or audit render, but still allows Original playback
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > routes the export-LUFS preview live push through the EFFECTIVE landing (Standard WYSIWYG survives toggling the user flag off)
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > reflects a Track<->Album mode switch mid-Mastered-audition in the next updateChain (F2)
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > pushes export-LUFS preview to the live album master when a following track is selected
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > does not dispatch updateChain for direct edits while Original playback is loaded
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > surfaces Mastered preview timeout as recoverable playback guidance
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > estimates the live playhead when switching original/mastered
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > ignores a superseded A/B timeout after the newest switch succeeds
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > does not autoplay on a paused kind switch and resumes at the same playhead
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > resumes instead of restarting when paused in the final half-second
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > resumes a loaded sub-half-second source from zero instead of reloading it
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > honors enabled LUFS preview on subsequent live settings edits
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > coalesces rapid live-edit updateChain calls into a single latest-wins IPC
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > pushes undo and redo restorations to the live chain during Mastered playback
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > asks where to save a track master and passes that path to render
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > records the chosen name when the engine diverted to a __n sibling, and nothing otherwise
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > suggests a collision-free filename when the remembered export dir has a prior render
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > captures export encoding before the save dialog and preserves settings across choices
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > accepts an existing track master path returned by the save dialog
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > sends identical raw settings to preview and export — the backend owns profile injection (B2 WYSIWYG parity)
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > passes backend adaptive traceability through the export report contract
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > passes Windows-style picker paths through to track rendering unchanged
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > does not render when the export save dialog is cancelled
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > uses the last track export folder as the next save default
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > asks where to save an album plan export and passes that folder to render
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > renders album-following tracks with album intent rather than stale per-track settings
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > uses fresh album intent after an album override is toggled back off
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > marks overridden tracks for full sound exemption in the render payload
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > accepts an existing album export folder selected by the folder picker
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > passes Windows-style album folders through to album rendering unchanged
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > replaces a cancelled Album receipt when a new export actually starts
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > does not render an album plan when the folder picker is cancelled
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > does not expose the legacy album export hook action
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > exposes hadPriorSession=false when there is no restorable session
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > resetToStandardManaged clears manual EQ but keeps preset/intensity
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > exportStandardMaster renders with the fixed 44.1k/24-bit/-1 dBTP wrap
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > setForceWysiwyg never mutates the user-facing Preview LUFS toggle
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster integration dispatches > saveUserPreset resolves true on success and false on failure
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > tone reset > flattens intensity and every EQ band via resetToneControls
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > tone reset > pushes the flattened tone to the live chain while a master is playing
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > staged analysis progress > keeps overlapping imports analyzing and ignores stale batch progress
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > staged analysis progress > merges a late session-restore analysis without evicting imported analysis
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > staged analysis progress > shows analyzing state while session restore analysis is pending
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > staged analysis progress > ignores playback ticks for a non-selected track
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > staged analysis progress > ignores landing status events for a non-selected track
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > staged analysis progress > waits for real analysis progress instead of advancing stages on a timer
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > staged analysis progress > clears staged progress when analysis fails
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > render progress timer > a previous render's completion clear does not wipe a newly-started render
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > render progress timer > clears incomplete preview progress when preview rendering fails
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > render progress timer > clears incomplete master progress when master rendering fails
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > render progress timer > cancels the active render by job id
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > render progress timer > treats a cancelled master export as user-visible state, not an error
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > render progress timer > clears stale master progress when export is cancelled before rendering
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > render progress timer > recovers from a failed export and lets the next attempt through
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > Cancel stays available until the render command settles (beta-fix S7) > keeps the job and Cancel through the work after 100%, and clears them when the command settles
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > Cancel stays available until the render command settles (beta-fix S7) > clears the bar the moment a finished export settles
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > Cancel stays available until the render command settles (beta-fix S7) > leaves no stuck bar or Cancel when a project is opened while an export runs (with S2's guard)
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > Cancel stays available until the render command settles (beta-fix S7) > keeps an album render's bar through its final assembly too
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > Standard auditions the recipe it exports (beta-fix S3) > broadcast-us chosen in Advanced: preparation, playback, live edits and export agree in Standard
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > Standard auditions the recipe it exports (beta-fix S3) > apple-music chosen in Advanced: preparation, playback, live edits and export agree in Standard
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster project replacement (beta-fix S2) > clears Undo: after opening B, Undo cannot bring back A's settings
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster project replacement (beta-fix S2) > stops the old project's playback when a project is opened mid-play
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster project replacement (beta-fix S2) > drops the old analysis, waveform and native profile when a repeated track id fails to re-analyse
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster project replacement (beta-fix S2) > clears the old project's receipt and loop region
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster project replacement (beta-fix S2) > keeps late completions from the old project out of the new one
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster project replacement (beta-fix S2) > lets only the newest of two overlapping opens report and populate
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster project replacement (beta-fix S2) > still restores the startup session, with nothing to undo
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster unreadable autosave (beta-fix S1) > keeps autosave off for the run when no copy could be made, and says so once
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster unreadable autosave (beta-fix S1) > says a copy was kept and keeps autosaving (the copy is a different file)
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster unreadable autosave (beta-fix S1) > treats an unsupported schema the same way and restores nothing from it
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster unreadable autosave (beta-fix S1) > shows no notice for a first run or a restored session
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster unreadable autosave (beta-fix S1) > keeps the notice and the autosave stop under StrictMode's double start
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > useTrackMaster analysis-complete autosave (Q29) > fires an explicit autosave on the analysis-complete edge, not just via the debounce
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > listening follow-through > reports a conversion failure once per playback attempt and ignores another track
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > listening follow-through > returns a finished loaded track to zero without restarting playback
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > listening follow-through > publishes the first ready track while the rest of its batch remains pending
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > listening follow-through > returns to zero with an armed loop and preserves playing=true
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > listening follow-through > returns to zero with an armed loop and preserves playing=false
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > listening follow-through > keeps requested settings while format changes replace preview preparation and update the loaded master
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > listening follow-through > prepares only the selected ready track when Preview LUFS is enabled, cancelling obsolete work
+ ✓ src/hooks/useTrackMaster.integration.test.tsx > project replacement: the user's latest action wins (repair R3) > review regression: a failed open during startup cannot erase a healthy autosave 1673ms
+ ✓ src/hooks/useTrackMaster.integration.test.tsx > project replacement: the user's latest action wins (repair R3) > repair R8: a failed open after the startup restore resolved leaves the restored session, and nothing empty is autosaved 1654ms
+ ✓ src/hooks/useTrackMaster.integration.test.tsx > project replacement: the user's latest action wins (repair R3) > repair R8: Open A pending, Open B fails before A resolves: A loads 2ms
+ ✓ src/hooks/useTrackMaster.integration.test.tsx > project replacement: the user's latest action wins (repair R3) > repair R8: Open A resolves while Open B is pending, then B succeeds: B is the final project 2ms
+stderr | src/hooks/useTrackMaster.integration.test.tsx > project replacement: the user's latest action wins (repair R3) > an old re-analysis never draws its waveform under a reused id in the new project
+Re-analyze after opening a project failed Error: missing B
+    at C:/Users/SM - Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815/src/hooks/useTrackMaster.integration.test.tsx:6291:53
+    at file:///C:/Users/SM%20-%20Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20
+
+stderr | src/hooks/useTrackMaster.integration.test.tsx > project replacement: the user's latest action wins (repair R3) > an old re-analysis never draws its waveform under a reused id in the new project
+Waveform re-decode failed for old.wav Error: missing B
+    at C:/Users/SM - Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815/src/hooks/useTrackMaster.integration.test.tsx:6292:55
+    at file:///C:/Users/SM%20-%20Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20
+
+ ✓ src/hooks/useTrackMaster.integration.test.tsx > project replacement: the user's latest action wins (repair R3) > repair R8: Open A resolves while Open B is pending, then B fails: A stays and nothing empty is autosaved 1662ms
+ ✓ src/hooks/useTrackMaster.integration.test.tsx > project replacement: the user's latest action wins (repair R3) > repair R8: an Open with an unsupported schema does not supersede an earlier pending Open 2ms
+ ✓ src/hooks/useTrackMaster.integration.test.tsx > project replacement: the user's latest action wins (repair R3) > a project opened later is never replaced by one requested earlier 3ms
+ ✓ src/hooks/useTrackMaster.integration.test.tsx > project replacement: the user's latest action wins (repair R3) > owner's case: open A, open B, A's load finishes last: B stays, with its own settings 2ms
+ ✓ src/hooks/useTrackMaster.integration.test.tsx > project replacement: the user's latest action wins (repair R3) > a slow startup restore never replaces a project the user opened 2ms
+ ✓ src/hooks/useTrackMaster.integration.test.tsx > project replacement: the user's latest action wins (repair R3) > a dismissed Open dialog does not invalidate work in the current project 3ms
+ ✓ src/hooks/useTrackMaster.integration.test.tsx > project replacement: the user's latest action wins (repair R3) > an Album export whose plan returns after a replacement is not rendered or reported 3ms
+ ✓ src/hooks/useTrackMaster.integration.test.tsx > project replacement: the user's latest action wins (repair R3) > a Track export whose save dialog returns after a replacement is not rendered or reported 2ms
+ ✓ src/hooks/useTrackMaster.integration.test.tsx > project replacement: the user's latest action wins (repair R3) > a late play acknowledgement from the old project does not stop the new project 2ms
+ ✓ src/hooks/useTrackMaster.integration.test.tsx > project replacement: the user's latest action wins (repair R3) > an old re-analysis never draws its waveform under a reused id in the new project 8ms
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > one export owner from click to settle (repair R4) > a double click opens one save dialog, and only the owning export clears the busy state
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > one export owner from click to settle (repair R4) > an Album export cannot start while a Track export is still running
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > one export owner from click to settle (repair R4) > a Track export cannot start while an Album export is still running
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > one export owner from click to settle (repair R4) > review regression: a delayed 100 percent event cannot reopen cancellation for a written file
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > one export owner from click to settle (repair R4) > repair R10: a late progress event for a returned render never brings back a bar or Cancel, even as its first event
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > one export owner from click to settle (repair R4) > repair R10: a new export after a finished one shows progress and Cancel normally
+ ↓ src/hooks/useTrackMaster.integration.test.tsx > one export owner from click to settle (repair R4) > once the file is written and only the report checks remain, Cancel is no longer offered
+
+ Test Files  1 passed (1)
+      Tests  14 passed | 141 skipped (155)
+   Start at  13:02:34
+   Duration  6.14s (transform 283ms, setup 27ms, import 340ms, tests 5.02s, environment 604ms)
+
+exit 0

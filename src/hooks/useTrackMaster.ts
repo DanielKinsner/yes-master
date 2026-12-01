@@ -1052,12 +1052,23 @@ export function useTrackMaster() {
     const generation = projectGeneration.current;
     return () => projectGeneration.current === generation;
   }, []);
-  // Repair R3: which open request is the newest. Open Project claims one once
-  // the user has chosen a file (a dismissed dialog claims nothing), and the
-  // startup restore claims one when it starts. A read that finishes after a
-  // newer request was made is dropped, so the user's latest action wins
-  // whichever file read finishes first.
+  // Repair R3: open requests are numbered in the order the user made them.
+  // Open Project takes a number once the user has chosen a file (a dismissed
+  // dialog takes none), and the startup restore takes one when it starts.
+  // Repair R8: a finished read is compared with the request that was last
+  // ADOPTED, not the one last MADE. A read is dropped only when a newer
+  // request has actually replaced the project, so a request that never
+  // adopts (a failed read, an unsupported schema) supersedes nothing: the
+  // project shown stays, and an earlier pending read (or the startup
+  // restore) still loads. Before R8 a failed Open B made a pending restore or
+  // Open A count as superseded, leaving an empty project that autosave then
+  // wrote over a healthy session.
   const projectRequest = useRef(0);
+  const adoptedRequest = useRef(0);
+  const isSupersededRequest = useCallback(
+    (request: number) => adoptedRequest.current > request,
+    [],
+  );
   const adoptProject = useCallback(
     async (
       state: ProjectState,
@@ -1233,14 +1244,16 @@ export function useTrackMaster() {
         const notice = recentSessionNotice(loaded);
         if (notice) setProjectFeedback({ tone: "warn", message: notice });
         const session = loaded.status === "restored" ? loaded.state : null;
-        // Repair R3: a project the user opened meanwhile wins.
-        const superseded = projectRequest.current !== request;
+        // Repair R3/R8: a project the user opened meanwhile (and that was
+        // actually adopted) wins; a failed Open does not.
+        const superseded = isSupersededRequest(request);
         if (cancelled || superseded || !session || session.schema_version !== 1) {
           setHadPriorSession(false);
           setSessionLoaded(true);
           return;
         }
         setHadPriorSession((session.tracks ?? []).length > 0);
+        adoptedRequest.current = request;
         await adoptProject(session, () => !cancelled);
         setSessionLoaded(true);
       })
@@ -1252,7 +1265,7 @@ export function useTrackMaster() {
     return () => {
       cancelled = true;
     };
-  }, [adoptProject]);
+  }, [adoptProject, isSupersededRequest]);
 
   // One snapshot builder shared by both autosave paths — the debounced save
   // below and the explicit analysis-complete save (Q29) — so they can never
@@ -3384,18 +3397,18 @@ export function useTrackMaster() {
         setProjectFeedback({ tone: "info", message: "Open project canceled." });
         return;
       }
-      // Repair R3: this open is now the newest request; a later one (or this
-      // one finishing after a later one) decides which project is shown.
+      // Repair R3/R8: this open takes the next request number. Its read is
+      // dropped only if a NEWER request has been adopted meanwhile; if this
+      // open fails, it supersedes nothing (see `adoptedRequest`).
       const request = ++projectRequest.current;
-      const isNewestRequest = () => projectRequest.current === request;
       let state: ProjectState;
       try {
         state = await api.loadProject(path);
       } catch (err) {
-        if (!isNewestRequest()) return;
+        if (isSupersededRequest(request)) return;
         throw err;
       }
-      if (!isNewestRequest()) return;
+      if (isSupersededRequest(request)) return;
       if (state.schema_version !== 1) {
         setProjectFeedback(null);
         setError(`Unsupported project schema: v${state.schema_version}`);
@@ -3403,6 +3416,9 @@ export function useTrackMaster() {
       }
       // Beta-fix S2: one clean replacement (stops playback, clears Undo,
       // drops the old project's derived state), then re-analysis.
+      // Repair R8: from here this request is the adopted one; older reads
+      // that finish later are dropped.
+      adoptedRequest.current = request;
       const recovery = await adoptProject(state);
       // A later Open replaced this one before it finished: that one reports.
       if (recovery.superseded) return;
@@ -3435,7 +3451,7 @@ export function useTrackMaster() {
       setProjectFeedback(null);
       setError(messageOf(err));
     }
-  }, [adoptProject]);
+  }, [adoptProject, isSupersededRequest]);
 
   const reorderTracks = useCallback((fromIndex: number, toIndex: number) => {
     setTracks((prev) => {

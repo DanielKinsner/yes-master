@@ -855,3 +855,9 @@ brought Cancel back and allowed the native cancel; also as a first event).
 Returned render jobs are recorded; their late progress is ignored and Cancel
 refuses them. Before 1/3, after 3/3 (the new-export control passed
 throughout); frontend 1,040 passed.
+
+**R8 (2026-12-01).** Reproduced (a failed Open superseded a pending restore
+or Open, leaving an empty project autosaved over a healthy session). Reads
+are compared with the last ADOPTED request; a request that never adopts
+supersedes nothing. Before 1/6, after 6/6 (the B-succeeds control passed
+throughout); R3 tests green; frontend 1,046 passed.
