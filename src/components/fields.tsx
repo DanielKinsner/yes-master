@@ -124,6 +124,22 @@ export function NumberField({
     if (clamped !== value) onChange(clamped);
     setDraft(null);
   };
+  // Beta-fix S5: `blur()` fires the blur handler synchronously, while the
+  // input still shows the typed text (the cleared draft only renders after).
+  // So Escape used to commit what it meant to discard, and Enter committed
+  // twice. A key that has already settled the edit marks the blur it causes
+  // as handled. Tab and a pointer blur are not keyed here and commit once.
+  const blurSettledByKey = useRef(false);
+  const settleByKey = (input: HTMLInputElement, commit: boolean) => {
+    if (commit) commitDraft(input.value);
+    else setDraft(null);
+    blurSettledByKey.current = true;
+    try {
+      input.blur();
+    } finally {
+      blurSettledByKey.current = false;
+    }
+  };
   return (
     <div
       className={
@@ -224,14 +240,14 @@ export function NumberField({
               setDraft(e.target.value);
             }
           }}
-          onBlur={(e) => commitDraft(e.target.value)}
+          onBlur={(e) => {
+            if (!blurSettledByKey.current) commitDraft(e.target.value);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
-              commitDraft((e.target as HTMLInputElement).value);
-              (e.target as HTMLInputElement).blur();
+              settleByKey(e.currentTarget, true);
             } else if (e.key === "Escape") {
-              setDraft(null);
-              (e.target as HTMLInputElement).blur();
+              settleByKey(e.currentTarget, false);
             }
           }}
           title={
