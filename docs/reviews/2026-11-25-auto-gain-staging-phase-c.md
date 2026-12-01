@@ -518,11 +518,73 @@ the 7-minute song):
 - **Merged** into `claude/advanced-layout-06d0cc` as `a2cad63`, on the
   owner's go-ahead. Nothing merges to `main`.
 
+## F13: a song switch through Original (2026-12-01)
+
+An independent audit of `4fef970` on 2026-12-01 found a defect that the
+2026-11-30 verification and the planning session's grading both missed.
+
+**The defect.** With auto gain staging on: play Mastered on song A, select
+song B, play B as Original first, then flip to Mastered. B's Mastered
+playback started with song A's limiter drive (and A's level in, when B had
+no analysis yet) until B's own result arrived. The Mastered play forgot the
+previous song's gains on a song change. The Original play cleared its
+caches but not those gains, and it marked the new song as loaded, so the
+Mastered play that followed saw nothing to forget. Exports were never
+affected.
+
+**The fix,** `4180e9f` on `claude/auto-gain-staging-bf8b35`:
+
+- Everything the audio thread learns about one song (three preview-level
+  caches, the Volume Match gain, the provisional level, the applied gains
+  and their line) lives in one struct, `SongMemory`. A song change replaces
+  the whole struct, so a value added to it later is forgotten with the rest.
+- Both plays take the same track-change step (`enter_source`). The two
+  hand-written lists are gone. The same song's Original / Mastered toggle
+  keeps everything, as rule 8 requires.
+- The same step retires the old song's background work. Before, the
+  Original play did that only at its end, after a step that can fail; a
+  late result for A could then have written into B's memory.
+
+**Pinned by** `a_song_switch_through_original_forgets_the_previous_songs_gains`
+(Mastered A, Original B, Mastered B: nothing of A is held, B's pending
+drive is 0, and B plans exactly as on a direct switch). The executor's
+evidence shows it failing against the old Original list (A's 6.5 dB drive
+reaches B) and against a version with the retire step removed.
+
+**Graded by the planning session (2026-12-01): passed.**
+
+- **Read:** the whole change and the test.
+- **Ran itself,** at `4180e9f` on this PC: `cargo test` with the slow lane
+  (the reference song and Funkorama): 50 suites, 880 passed, 0 failed, 42
+  ignored. The new test, both reference-song tests and the bright-song
+  test ran.
+- **Not re-run by it:** fmt, clippy and the mobile bridges. The executor
+  reports them passing.
+- **Merged** into `claude/advanced-layout-06d0cc` as `0785ce0`, on the
+  owner's go-ahead. `src-tauri` there is identical to `4180e9f`. Nothing
+  merges to `main`.
+
+**Not established:**
+
+- The test drives the shared step and `plan`, not the two play handlers,
+  which need an audio device. Only the code itself shows that both
+  handlers call the step.
+- No native run. The audit's by-ear A/B/A check, the native probes and the
+  callback bench were not run (the owner's app was running). How long the
+  old drive lasted before the fix was never measured.
+- "Exports unchanged" is reasoned, not re-run: no export code changed and
+  nothing in export calls `audio.rs`. The golden byte-identity suites pass.
+
+**Left alone on purpose:** the audit also suggests tying the held drive to
+the settings. Rule 8 holds the drive across settings edits within one song
+by design; changing that is an owner decision.
+
 ## Hand test for the owner
 
 Run it from the layout branch's worktree (`claude/advanced-layout-06d0cc`,
 the top of the stack) with `npm run tauri dev`. That branch carries this
-work, the interface fixes and, from merge `a2cad63`, the engine fixes above.
+work, the interface fixes, from merge `a2cad63` the engine fixes above, and
+from merge `0785ce0` the F13 fix.
 
 **Read first (2026-11-30):** the
 [independent verification](2026-11-30-since-beta-verification.md#corrections-to-the-owners-hand-test)
@@ -550,6 +612,10 @@ corrected steps 2, 3 and 6. Its fixes for the dip (V2), the receipt line
 6. If you have a quiet, unmastered mix, load it and pick High. With priority
    `Clean` the line should say what loudness it reached. Switch to
    `Reach target`: it should get louder and the export should warn you.
+7. With the switch on and two songs loaded: play Mastered on the first,
+   select the second, play it as Original, then flip to Mastered. The second
+   song should start clean and settle on its own numbers. Before the F13 fix
+   it started with the first song's limiting.
 
 The part only the owner can judge is whether the on version sounds better.
 

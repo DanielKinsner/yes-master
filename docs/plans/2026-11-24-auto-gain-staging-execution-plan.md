@@ -470,6 +470,19 @@ re-run and the judgment calls it accepted, is in the
 [Phase C note](../reviews/2026-11-25-auto-gain-staging-phase-c.md#graded-by-the-planning-session-2026-11-30-passed).
 The native audio probes and the callback bench stay not run.
 
+### F13: graded by the planning session (2026-12-01)
+
+Passed. An independent audit of `4fef970` found that a song switch through
+Original carried the previous song's limiter drive into the next song's
+Mastered playback. Fixed in `4180e9f`: one shared track-change step for
+both plays, and one struct for everything learned per song. The planning
+session read the change and ran the Rust suite with the slow lane itself at
+`4180e9f` (50 suites, 880 passed, 0 failed, 42 ignored), then merged the
+branch into `claude/advanced-layout-06d0cc` as `0785ce0` on the owner's
+go-ahead. The record is in the
+[Phase C note](../reviews/2026-11-25-auto-gain-staging-phase-c.md#f13-a-song-switch-through-original-2026-12-01).
+No native run; the probes and the callback bench stay not run.
+
 ### Verification fixes V1, V2, V6 and V7 (2026-11-30)
 
 **All four engine fixes the 2026-11-30 verification found are done, as ruled

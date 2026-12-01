@@ -22,6 +22,16 @@ he is about to listen to implemented properly?
   V7) are done, graded and together on `claude/advanced-layout-06d0cc`
   from merge `a2cad63`. V4, V12, V13 and the reason sentence for V7 wait
   on owner decisions. See [Fixes](#fixes).
+- **One defect was missed, and found on 2026-12-01.** An independent audit
+  found that a song switch through Original carried the previous song's
+  limiter drive into the next song's Mastered playback (F13). It is fixed
+  and on the branch from merge `0785ce0`. See
+  [the Phase C note](2026-11-25-auto-gain-staging-phase-c.md#f13-a-song-switch-through-original-2026-12-01).
+- **A correction to this note's baseline.** `ebee875` is `origin/main`. The
+  release tag `yes-master-v0.9.2-manual-10` is `6b3c7bb`, twelve commits
+  earlier. The engine source differs between them by five lines (a lint
+  cleanup in `peak_meter/tail_moments.rs` and `spectrum.rs`), so "identical
+  to the released engine" here means identical to `ebee875`.
 
 ## How it was tested
 

@@ -1,5 +1,43 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-12-01 — Independent audit of `4fef970`; fixes on two tracks.** An
+> outside product and engineering audit reported 25 findings (F01 to F25).
+> The planning session traced 13 of them in the code and all 13 were real
+> (F08 and F09 overstated). Most are also in the released 0.9.2. Only F13,
+> F09, F11 and a cancel gap in the gain staging exact pass are defects of
+> the new features. The audit file is not in the repo, which is public: it
+> stays in the git-ignored `test-output/audit-4fef970-20261201/` on the
+> office PC.
+>
+> The owner approved fixing on two tracks the same day:
+>
+> - **This stack.** F13 (a song switch through Original carried the
+>   previous song's limiter drive into the next song's Mastered playback)
+>   is fixed, graded and on this branch from merge `0785ce0`
+>   ([record](reviews/2026-11-25-auto-gain-staging-phase-c.md#f13-a-song-switch-through-original-2026-12-01)).
+>   Parked until after the owner's listening pass, on the planning
+>   session's recommendation: F09, F11 and the cancel gap.
+> - **The release line.** Defects that exist in 0.9.2 are being fixed on
+>   `claude/beta-fixes-90f815`, cut from `main`. Its plan
+>   (`docs/plans/2026-12-01-beta-fixes-execution-plan.md`) and review note
+>   are on that branch, not here. Its first tier passed the planning
+>   session's grade at `445e880`: an autosave that cannot be reopened is
+>   kept, opening a project is one clean step, Standard auditions what it
+>   exports, and the receipt describes the rendered file. The other tiers
+>   are in progress. That branch merges into this stack after its final
+>   grade. Nothing merges to `main` without the owner's word.
+>
+> Open: everything in the 2026-11-30 entry below still stands. Audit items
+> waiting on the owner: F12, F14 and F15. F08 (the tone scan skips a song's
+> ending) needs its own evaluation plan, because fixing it shifts the
+> measurements Smart Match and Adapt were tuned on.
+>
+> A correction to earlier entries: `ebee875` is `origin/main`, not the
+> release tag. The tag `yes-master-v0.9.2-manual-10` is `6b3c7bb`, twelve
+> commits earlier, and the engine source differs by five lines (a lint
+> cleanup). "Identical to the released engine" in the entries below means
+> identical to `ebee875`.
+
 > **2026-11-30 — Everything since the 0.9.2 beta independently verified;
 > Checkpoint L-B passed.** Five Opus testers ran Smart Match, auto gain
 > staging and the new Advanced layout at `1f55b21`, with a second agent on

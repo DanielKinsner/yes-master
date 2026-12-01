@@ -12,6 +12,18 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
+## 2026-12-01 — A song switch no longer carries the last song's limiter drive (branch)
+
+Internal entry, not a release. On `claude/advanced-layout-06d0cc` from merge
+`0785ce0`; not merged to `main`.
+
+- With auto gain staging on, a new song auditioned as Original first no
+  longer starts its Mastered playback with the previous song's limiter
+  drive. Found by the 2026-12-01 independent audit (F13).
+- Both plays now forget the previous song in one shared step, and
+  everything learned per song lives in one place. Exports are unaffected.
+- Details: `docs/reviews/2026-11-25-auto-gain-staging-phase-c.md`.
+
 ## 2026-11-30 — Fixes from the since-beta verification (branch)
 
 Internal entry, not a release. On `claude/advanced-layout-06d0cc`, which
