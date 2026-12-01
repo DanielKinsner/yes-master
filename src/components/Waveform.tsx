@@ -8,6 +8,11 @@ import {
 } from "react";
 import { waveformLoadingView } from "../lib/waveform-progress";
 import { loudestChannelEnvelope } from "../lib/waveform-envelope";
+import {
+  barTopFraction,
+  MAIN_WAVEFORM_FILL,
+  OVERVIEW_WAVEFORM_FILL,
+} from "../lib/waveform-geometry";
 import { MORPH_MS } from "../lib/analysis-orb";
 import { prefersReducedMotion } from "../lib/motion";
 import { AnalysisOrb } from "./AnalysisOrb";
@@ -272,7 +277,7 @@ export function WaveformView({
             played sheet cut at the playhead — so the heard span lights up
             without duplicating the peak DOM or fighting CSS in a <use>
             shadow tree. */}
-        <WaveformBarsClip id="wf-bars-clip" channel={channel} width={W} height={H} fill={0.88} />
+        <WaveformBarsClip id="wf-bars-clip" channel={channel} width={W} height={H} fill={MAIN_WAVEFORM_FILL} />
         <rect
           className="wf-sheet wf-sheet-unplayed"
           x={0}
@@ -397,7 +402,7 @@ function WaveformOverview({
       aria-valuenow={currentTimeSec}
     >
       <WaveformDefs prefix="wfo" />
-      <WaveformBarsClip id="wfo-bars-clip" channel={channel} width={W} height={H} fill={0.92} />
+      <WaveformBarsClip id="wfo-bars-clip" channel={channel} width={W} height={H} fill={OVERVIEW_WAVEFORM_FILL} />
       <rect
         className="wf-sheet wf-sheet-unplayed"
         x={0}
@@ -460,8 +465,9 @@ const WaveformBarsClip = memo(function WaveformBarsClip({
       {channel.map((v, i) => {
         const x = (i / channel.length) * width;
         const barW = (width / channel.length) * 0.85;
+        // The same transform the dB scale uses (beta-fix S11).
         const barH = v * (height * fill);
-        const y = (height - barH) / 2;
+        const y = barTopFraction(v, fill) * height;
         return <rect key={i} x={x} y={y} width={barW} height={barH} rx={0.5} />;
       })}
     </clipPath>
