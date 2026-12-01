@@ -1,0 +1,50 @@
+R9-sweep-pin BEFORE the fix
+commit: d05db60 (useTrackMaster.ts and App.tsx as of d05db60, checked out temporarily) + the new pin test (uncommitted)
+command: npx vitest run --config vite.config.ts src/hooks/useTrackMaster.wait-guards.test.ts --reporter=verbose
+output:
+
+ RUN  v4.1.12 C:/Users/SM - Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815
+
+ × src/hooks/useTrackMaster.wait-guards.test.ts > every wait in the hook is followed by a guarded write (repair R9 sweep) > every async action captures the project before waiting, or is a listed exemption 6ms
+   → expected [ 'importDemoTrack', …(8) ] to deeply equal []
+ ✓ src/hooks/useTrackMaster.wait-guards.test.ts > every wait in the hook is followed by a guarded write (repair R9 sweep) > every exemption still names a real async action 1ms
+ ✓ src/hooks/useTrackMaster.wait-guards.test.ts > every wait in the hook is followed by a guarded write (repair R9 sweep) > the number of waits matches the sweep table (55 in the hook, 12 in App) 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/hooks/useTrackMaster.wait-guards.test.ts > every wait in the hook is followed by a guarded write (repair R9 sweep) > every async action captures the project before waiting, or is a listed exemption
+AssertionError: expected [ 'importDemoTrack', …(8) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "importDemoTrack",
++   "updatePreview",
++   "cancelActiveRender",
++   "seek",
++   "returnToStart",
++   "toggleLoop",
++   "disarmLoop",
++   "setRegion",
++   "clearRegion",
++ ]
+
+ ❯ src/hooks/useTrackMaster.wait-guards.test.ts:56:23
+     54|       .filter(({ name, body }) => !body.includes("captureProject()") &…
+     55|       .map(({ name }) => name);
+     56|     expect(unguarded).toEqual([]);
+       |                       ^
+     57|   });
+     58|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 passed (3)
+   Start at  13:12:11
+   Duration  808ms (transform 27ms, setup 27ms, import 15ms, tests 9ms, environment 602ms)
+
+exit 1

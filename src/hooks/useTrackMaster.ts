@@ -475,6 +475,17 @@ export function useTrackMaster() {
   // during that tail, so Cancel sent nothing. Now the bar (showing
   // "Finishing…") and Cancel stay until the command settles, and are cleared
   // exactly then.
+  // Beta-fix S2 / repair R3: the project identity (see `adoptProject`).
+  const projectGeneration = useRef(0);
+  // Repair R3: the project an action belongs to, captured at the START of the
+  // action, before its first await. The returned check is true until a
+  // project replacement; check it before dispatching native work and before
+  // publishing a result. Reusable from any callback (the feature stack's
+  // reference picker needs the same guard).
+  const captureProject = useCallback(() => {
+    const generation = projectGeneration.current;
+    return () => projectGeneration.current === generation;
+  }, []);
   const pendingRenderCommands = useRef(new Map<RenderProgressKind, number>());
   const beginRenderCommand = useCallback((kind: RenderProgressKind) => {
     const map = pendingRenderCommands.current;
@@ -778,6 +789,9 @@ export function useTrackMaster() {
         }
         updateChainPending.current = null;
         updateChainInFlight.current = true;
+        // Repair R9 (sweep): a failure reports only into the project the
+        // update was sent for.
+        const stillCurrent = captureProject();
         api
           .updateChain(next.settings, next.preview, next.album, ...previewEncodingArgs(next.encoding))
           .then(() => {
@@ -785,7 +799,7 @@ export function useTrackMaster() {
           })
           .catch((err) => {
             updateChainInFlight.current = false;
-            setError(messageOf(err));
+            if (stillCurrent()) setError(messageOf(err));
             // Drain anyway — a fresher setting may have arrived during
             // the failed call and should still try to land.
             if (updateChainPending.current) drain();
@@ -805,7 +819,7 @@ export function useTrackMaster() {
         setTimeout(scheduleDrain, 16);
       }
     },
-    [mode,previewEncoding],
+    [mode,previewEncoding,captureProject],
   );
 
   useEffect(() => {
@@ -1042,16 +1056,8 @@ export function useTrackMaster() {
   // opened project kept the previous project's Undo history, kept playing
   // its audio, and a repeated track id kept its old analysis when the new
   // re-analysis failed.
-  const projectGeneration = useRef(0);
-  // Repair R3: the project an action belongs to, captured at the START of the
-  // action, before its first await. The returned check is true until a
-  // project replacement; check it before dispatching native work and before
-  // publishing a result. Reusable from any callback (the feature stack's
-  // reference picker needs the same guard).
-  const captureProject = useCallback(() => {
-    const generation = projectGeneration.current;
-    return () => projectGeneration.current === generation;
-  }, []);
+  // (`projectGeneration` and `captureProject` are declared earlier, with
+  // the render bookkeeping, so every callback can use them.)
   // Repair R3: open requests are numbered in the order the user made them.
   // Open Project takes a number once the user has chosen a file (a dismissed
   // dialog takes none), and the startup restore takes one when it starts.
@@ -1833,14 +1839,23 @@ export function useTrackMaster() {
   // Pass 4 (2026-08-19): the empty state's "Try a demo track" — the engine
   // synthesises the loop once into app-data and we import it like any file.
   const importDemoTrack = useCallback(async () => {
+    // Repair R9 (sweep): the demo is for the project open at the click.
+    const stillCurrent = captureProject();
     setError(null);
     try {
       const path = await api.prepareDemoTrack();
+      if (!stillCurrent()) {
+        setProjectFeedback({
+          tone: "info",
+          message: "Import canceled: a different project was opened.",
+        });
+        return;
+      }
       await importFilesRef.current([path]);
     } catch (err) {
-      setError(messageOf(err));
+      if (stillCurrent()) setError(messageOf(err));
     }
-  }, []);
+  }, [captureProject]);
 
   const importFiles = useCallback(
     async (paths: string[]) => {
@@ -2497,6 +2512,8 @@ export function useTrackMaster() {
       setError(MASTERED_REQUIRES_ANALYSIS_MESSAGE);
       return;
     }
+    // Repair R9 (sweep): this preview belongs to the project open now.
+    const stillCurrent = captureProject();
     setIsRendering(true);
     setError(null);
     setRenderFeedback(null);
@@ -2511,7 +2528,6 @@ export function useTrackMaster() {
       // and live audition. B2: the backend derives + injects the source profile
       // (keyed by track id) inside render_track_preview, so the FE just sends the
       // raw settings — no FE-side profile injection.
-      const generation = projectGeneration.current;
       const job = await api.renderTrackPreview(
         selectedTrackId,
         selectedTrack.path,
@@ -2519,7 +2535,7 @@ export function useTrackMaster() {
       );
       noteRenderReturned(job?.job_id);
       // Beta-fix S2: a preview of a replaced project marks nothing fresh.
-      if (projectGeneration.current !== generation) return;
+      if (!stillCurrent()) return;
       if (isCancelledStatus(job.status)) {
         setRenderFeedback({
           kind: "preview",
@@ -2529,7 +2545,7 @@ export function useTrackMaster() {
       }
       markFresh(selectedTrackId);
     } catch (err) {
-      setError(messageOf(err));
+      if (stillCurrent()) setError(messageOf(err));
     } finally {
       settleRenderCommand("preview");
       setCancelRequestedJobId(null);
@@ -2545,6 +2561,7 @@ export function useTrackMaster() {
     beginRenderCommand,
     settleRenderCommand,
     noteRenderReturned,
+    captureProject,
   ]);
 
   const runExport = useCallback(
@@ -2681,14 +2698,16 @@ export function useTrackMaster() {
     ) {
       return;
     }
+    // Repair R9 (sweep): a failed cancel reports into the project it was for.
+    const stillCurrent = captureProject();
     setCancelRequestedJobId(jobId);
     try {
       await api.cancelRender(jobId);
     } catch (err) {
-      setCancelRequestedJobId(null);
-      setError(messageOf(err));
+      setCancelRequestedJobId((prev) => (prev === jobId ? null : prev));
+      if (stillCurrent()) setError(messageOf(err));
     }
-  }, [renderProgress?.job_id, renderProgress?.finishing, cancelRequestedJobId]);
+  }, [renderProgress?.job_id, renderProgress?.finishing, cancelRequestedJobId, captureProject]);
 
   const playWithKind = useCallback(
     async (kind: PlaybackKindUI, positionSec: number) => {
@@ -2898,6 +2917,8 @@ export function useTrackMaster() {
   const seek = useCallback(
     async (positionSec: number) => {
       if (!selectedTrack) return;
+      // Repair R9 (sweep): a late failure reports only into this project.
+      const stillCurrent = captureProject();
       const clamped = Math.max(0, positionSec);
       lastPlaybackTickRef.current = {
         trackId: selectedTrack.id,
@@ -2925,34 +2946,39 @@ export function useTrackMaster() {
             await api.seekPlayback(clamped);
           }
         } catch (err) {
-          setError(messageOf(err));
+          if (stillCurrent()) setError(messageOf(err));
         }
       }
     },
-    [selectedTrack, loadedTrackId, transport.currentTimeSec, transport.isPlaying, transport.playbackKind, playWithKind],
+    [selectedTrack, loadedTrackId, transport.currentTimeSec, transport.isPlaying, transport.playbackKind, playWithKind, captureProject],
   );
 
   const returnToStart = useCallback(async () => {
     if (!selectedTrack) return;
     const id = selectedTrack.id;
+    // Repair R9 (sweep): the track id alone is not enough (a new project can
+    // reuse it); the project must be the same too.
+    const stillCurrent = captureProject();
+    const sameTrack = () => stillCurrent() && selectedTrackIdRef.current === id;
     try {
       // Disarm first so the seek cannot be clamped back into the region.
       // Keep the drawn region available for the next explicit Loop action.
       if (transport.loop) await api.setLoopRegion(null);
-      if (selectedTrackIdRef.current !== id) return;
+      if (!sameTrack()) return;
       if (loadedTrackId === id) {
         if (isPausedAtEffectiveEnd(transport.currentTimeSec, selectedTrack.duration_seconds ?? Infinity, transport.isPlaying)) {
           await api.stopPlayback();
+          if (!sameTrack()) return;
           setLoadedTrackId(null);
         } else {
           await api.seekPlayback(0);
         }
       }
-      if (selectedTrackIdRef.current !== id) return;
+      if (!sameTrack()) return;
       lastPlaybackTickRef.current = { trackId:id, positionSec:0, isPlaying:transport.isPlaying, receivedAtMs:Date.now() };
       setTransport(t => ({ ...t, currentTimeSec:0, loop:false }));
-    } catch (err) { setError(messageOf(err)); }
-  }, [selectedTrack, loadedTrackId, transport.currentTimeSec, transport.isPlaying, transport.loop]);
+    } catch (err) { if (stillCurrent()) setError(messageOf(err)); }
+  }, [selectedTrack, loadedTrackId, transport.currentTimeSec, transport.isPlaying, transport.loop, captureProject]);
 
   const toggleLoop = useCallback(async () => {
     // Arming requires a drawn region — the same rule that disables the loop
@@ -2960,6 +2986,8 @@ export function useTrackMaster() {
     // invisible loop that springs to life when a region is drawn later
     // (2026-08-20 adversarial review). Disarming is always allowed.
     if (!transport.loop && !selectedRegion) return;
+    // Repair R9 (sweep): a late refusal rolls back only this project's flag.
+    const stillCurrent = captureProject();
     const nextLoop = !transport.loop;
     setTransport((t) => ({ ...t, loop: nextLoop }));
     try {
@@ -2969,12 +2997,13 @@ export function useTrackMaster() {
         await api.setLoopRegion(null);
       }
     } catch (err) {
+      if (!stillCurrent()) return;
       // Roll the optimistic flip back — the UI must not claim a loop state
       // the backend refused.
       setTransport((t) => ({ ...t, loop: !nextLoop }));
       setError(messageOf(err));
     }
-  }, [transport.loop, selectedRegion]);
+  }, [transport.loop, selectedRegion, captureProject]);
 
   // Pass 4 (2026-08-19) — transport keys beyond Space. Catalogue + target
   // rules live in lib/shortcuts.ts (shared with the `?` overlay):
@@ -3037,31 +3066,35 @@ export function useTrackMaster() {
   // loop + the backend region; the per-track region memory is kept so
   // re-entering Advanced shows the region again (re-arm is explicit).
   const disarmLoop = useCallback(async () => {
+    // Repair R9 (sweep): a late failure reports only into this project.
+    const stillCurrent = captureProject();
     setTransport((t) => (t.loop ? { ...t, loop: false } : t));
     try {
       await api.setLoopRegion(null);
     } catch (err) {
-      setError(messageOf(err));
+      if (stillCurrent()) setError(messageOf(err));
     }
-  }, []);
+  }, [captureProject]);
 
   const setRegion = useCallback(
     async (region: LoopRegion) => {
       if (!selectedTrackId) return;
+      const stillCurrent = captureProject();
       setRegionByTrack((prev) => ({ ...prev, [selectedTrackId]: region }));
       if (transport.loop) {
         try {
           await api.setLoopRegion(region);
         } catch (err) {
-          setError(messageOf(err));
+          if (stillCurrent()) setError(messageOf(err));
         }
       }
     },
-    [selectedTrackId, transport.loop],
+    [selectedTrackId, transport.loop, captureProject],
   );
 
   const clearRegion = useCallback(async () => {
     if (!selectedTrackId) return;
+    const stillCurrent = captureProject();
     setRegionByTrack((prev) => {
       const next = { ...prev };
       delete next[selectedTrackId];
@@ -3071,10 +3104,10 @@ export function useTrackMaster() {
       try {
         await api.setLoopRegion(null);
       } catch (err) {
-        setError(messageOf(err));
+        if (stillCurrent()) setError(messageOf(err));
       }
     }
-  }, [selectedTrackId, transport.loop]);
+  }, [selectedTrackId, transport.loop, captureProject]);
 
   const setVolumeMatch = useCallback(
     (on: boolean) => {
@@ -3601,5 +3634,8 @@ export function useTrackMaster() {
     isDragOver,
     saveProjectAs,
     openProjectFromDisk,
+    // Repair R9: the project identity, for callers outside the hook that
+    // wait and then change project state (App's Back to Standard save).
+    captureProject,
   };
 }

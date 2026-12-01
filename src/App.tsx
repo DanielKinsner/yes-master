@@ -762,10 +762,16 @@ function App() {
             completeReturnToStandard();
           }}
           onSaveAsPreset={async (name) => {
+            // Repair R9 (sweep): the reset is for the project this dialog was
+            // opened on. If another project was opened while the preset was
+            // saving, keep the preset, close the dialog, and change nothing.
+            const stillCurrent = tm.captureProject();
             // Only reset + switch if the save actually succeeded — the save
             // is async; never discard the user's edits when the write failed.
             const ok = await tm.saveUserPreset(name);
-            if (ok) {
+            if (ok && !stillCurrent()) {
+              nav.cancelReturn();
+            } else if (ok) {
               tm.resetForStandardReturn();
               completeReturnToStandard();
             }

@@ -1205,6 +1205,129 @@ green; full frontend suite 1,046 passed.
 that no longer exists (or a file that isn't a project). **Expect:** an error
 for the second file, then the large project finishes loading and stays open.
 
+### R9: every wait is followed by a guarded write
+
+**Cases (commit `d05db60`; `repairs/R9-before.txt`, `R9-after.txt`).** The
+import picker captured the project only after the picker closed, so files
+picked while A was open were added to B if B opened meanwhile (the review's
+test). A play request from A that FAILED late set its error in B (R3 covered
+only the late success). `openImportDialog` now captures at the click; a drop
+says "Import canceled: a different project was opened." (owner-wording list).
+`togglePlay` captures at the start; a late failure or resume from a replaced
+project sets no error and changes no transport state. Before 0 of 3 (the
+review's two plus the info-line test), after 3 of 3.
+
+**The sweep (the sweep commit; `repairs/R9-sweep-before.txt`, `R9-sweep-after.txt`,
+`R9-sweep-app-before.txt`, `R9-sweep-pin-before.txt`).** Every `await` in
+`useTrackMaster.ts` (55) and `App.tsx` (12), plus the promise callbacks
+(`.then`) that write state, with what each action writes after the wait and
+its guard. Guards: **C** `captureProject()` taken at the start of the action;
+**R** open-request order against the last adopted request (R3, R8); **A**
+`adoptProject`'s own generation check; **T** per-track guard (the track is
+still in the project and its analysis batch is still the latest; adoption
+resets the batch map); **K** the action's own request counter, advanced by
+adoption; **E** an effect's request id or `cancelled` flag, reset when the
+selected track, its settings or the track list change (all change on
+adoption). Line numbers are at the sweep commit.
+
+| # | Line | Action | Wait | Written after the wait | Guard |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 213 | chooseAlbumExportFolder | folder dialog | remembered export folder (app-wide) | none needed; the caller checks C right after |
+| 2 | 843 | analysis-ready listener | waveform decode | that track's waveform | T |
+| 3 | 1154 | adoptProject | evict old profiles | the new project's state | A |
+| 4 | 1193 | adoptProject | analysis subscription | (next step) | A |
+| 5 | 1197 | adoptProject | analysis | analysis map, gap notes | A + T |
+| 6 | 1219 | adoptProject | waveform queue | (next step) | A |
+| 7 | 1224 | adoptProject | waveform decode | waveforms, failure count | A |
+| 8 | 1263 | startup restore effect | adoption | session-loaded flag (app-wide) | R + E (`cancelled`) |
+| 9 | 1749 | analyzeKnownTracks | analysis subscription | (dispatch) | C (caller's) |
+| 10 | 1753 | analyzeKnownTracks | analysis | analysis map | C (caller's) + T |
+| 11 | 1783 | rebuildWaveforms | waveform queue | (next step) | C |
+| 12 | 1788 | rebuildWaveforms | waveform decode | waveforms | C |
+| 13 | 1812 | reanalyzeTracks | analysis | gap error | C |
+| 14 | 1815 | reanalyzeTracks | waveforms | gap error | C |
+| 15 | 1830 | reanalyzeTrack | reanalyzeTracks | nothing | none needed (delegates) |
+| 16 | 1836 | reanalyzeAll | reanalyzeTracks | nothing | none needed (delegates) |
+| 17 | 1846 | importDemoTrack | demo synthesis | import into the project, error | **fixed: C** |
+| 18 | 1854 | importDemoTrack | import | error | **fixed: C** |
+| 19 | 1868 | importFiles | import | tracks, settings, selection, transport | C |
+| 20 | 1923 | importFiles | analysis | recommended settings | C |
+| 21 | 1937 | importFiles | waveforms | gap error | C |
+| 22 | 2007 | openImportDialog | file picker | import into the project, feedback, error | **fixed: C (R9 case)** |
+| 23 | 2020 | openImportDialog | import | error | **fixed: C (R9 case)** |
+| 24 | 2374 | exportAlbumPlan | folder dialog | plan dispatch | C (R3) + export owner (R4) |
+| 25 | 2384 | exportAlbumPlan | album plan | render dispatch | C (R3) |
+| 26 | 2414 | exportAlbumPlan | album render | album report, feedback, error | C (R3) |
+| 27 | 2531 | updatePreview | preview render | fresh mark, feedback, **error** | C; **error fixed** |
+| 28 | 2590 | runExport | free-name lookup | (dialog) | C (R3) + export owner (R4) |
+| 29 | 2596 | runExport | save dialog | render dispatch | C (R3) |
+| 30 | 2612 | runExport | track render | finishing state, feedback, receipt | C (R3), returned-job record (R10) |
+| 31 | 2651 | runExport | report checks | receipt | C (R3) |
+| 32 | 2705 | cancelActiveRender | native cancel | cancel state, error | **fixed: C** |
+| 33 | 2717 | playWithKind | play original | loaded kind, device flags | C (R3) |
+| 34 | 2730 | playWithKind | play mastered | loaded kind, device flags | C (R3) |
+| 35 | 2793 | togglePlay | playWithKind | error | **fixed: C (R9 case)** |
+| 36 | 2795 | togglePlay | pause | error | **fixed: C (R9 case)** |
+| 37 | 2797 | togglePlay | resume | device flags, error | **fixed: C (R9 case)** |
+| 38 | 2899 | setPlaybackKind | playWithKind | error | K (`playbackKindRequestRef`) |
+| 39 | 2944 | seek | re-prepare play | error | **fixed: C** |
+| 40 | 2946 | seek | native seek | error | **fixed: C** |
+| 41 | 2966 | returnToStart | disarm loop | loaded track, transport, error | **fixed: C** (the track-id check alone passed for a reused id) |
+| 42 | 2970 | returnToStart | stop | loaded track, transport | **fixed: C** |
+| 43 | 2974 | returnToStart | native seek | transport, error | **fixed: C** |
+| 44 | 2995 | toggleLoop | arm loop | loop rollback, error | **fixed: C** (the rollback could flip B's Loop) |
+| 45 | 2997 | toggleLoop | disarm loop | loop rollback, error | **fixed: C** |
+| 46 | 3073 | disarmLoop | disarm loop | error | **fixed: C** |
+| 47 | 3086 | setRegion | move loop region | error | **fixed: C** |
+| 48 | 3105 | clearRegion | clear loop region | error | **fixed: C** |
+| 49 | 3290 | saveUserPreset | preset save | preset list (app-wide) | none needed |
+| 50 | 3305 | deleteUserPreset | preset delete | preset list (app-wide) | none needed |
+| 51 | 3376 | saveProjectAs | save dialog | (write) | none needed: saves the project as it was at the click, the user's request |
+| 52 | 3403 | saveProjectAs | project write | feedback naming the real file, error | none needed (true for the user's own save) |
+| 53 | 3431 | openProjectFromDisk | open dialog | "Open project canceled." | none needed (claims no request; the note is the user's answer) |
+| 54 | 3455 | openProjectFromDisk | project read | adoption or error | R (R3, R8) |
+| 55 | 3471 | openProjectFromDisk | adoption | feedback | A (`recovery.superseded`) |
+| App 1 | 126 | audio outputs: refresh | device list | device list (app-wide) | none needed |
+| App 2 to 7 | 142 to 198 | audio outputs: apply, choose | device set and list | device list, messages (app-wide) | none needed |
+| App 8 | 771 | Back to Standard: Save as preset | preset save | **resets the selected track's settings, switches view** | **fixed: C** (via the hook's exposed `captureProject`) |
+| App 9, 10 | 1079, 1084 | Help: save diagnostics | dialog, write | Help dialog note | none needed |
+| App 11 | 1192 | confirm dialog: Save | parent's save | the dialog's busy flag | none needed (local) |
+| App 12 | 2028 | presets form: Save | preset save | the form's name field | none needed (local) |
+
+Promise callbacks that write state: the live-chain update's failure
+(**fixed: C**, captured when each update is sent); the readout and
+compression-plan fetches and the album plan preview (E); the startup restore
+(row 8); the free-name lookup (row 28); the user preset list, the adaptive
+gate, the updater and build-info reads (app-wide, none needed); the listener
+registrations (no state).
+
+**Totals.** Waits listed: 67 (`await`: 55 in the hook, 12 in App) plus the
+promise callbacks above. Already guarded: 28 in the hook. Fixed: 19 in the
+hook (5 in the case commit, 14 in the sweep), 1 in App, and 1 promise
+callback (the live chain). Needing none: 8 in the hook, 11 in App.
+
+**Tests (ran).** One per fixed wait group, each failing before and passing
+after: the demo import, preview, Cancel, seek, Return to start, Loop toggle,
+disarm, move region, clear region and live-chain failures (10 hook tests,
+before 0 of 10, after 10 of 10); the App flow (an Open lands while a preset
+saves from the Back to Standard dialog: before, the new project's view was
+switched to Standard; after, the dialog closes and Advanced stays; before 0
+of 1, after 1 of 1).
+
+**Structural pin** (`src/hooks/useTrackMaster.wait-guards.test.ts`). Every
+async action in the hook must take `captureProject()` or be on a named
+exemption list with its reason; every exemption must still exist; the number
+of waits is pinned (55 in the hook, 12 in App), so a new wait fails the test
+until it is added to this table. On the pre-sweep source the pin named exactly
+the nine hook actions the sweep fixed (`R9-sweep-pin-before.txt`). Limit: it
+reads `useCallback(async …)` actions only, so a wait inside a non-async
+callback (the live-chain update) is pinned by its test, not by this check.
+
+**Hand test** (the case most likely by hand): click **Import**, and before
+choosing files, open another project (for example with a keyboard shortcut,
+or let a slow Open finish). Choose files. **Expect:** they are not added, and
+the message "Import canceled: a different project was opened." appears.
+
 ## Final verification after the repair slices (on `a7d00b4`)
 
 All suites below ran on `a7d00b4` with a clean working tree (the later

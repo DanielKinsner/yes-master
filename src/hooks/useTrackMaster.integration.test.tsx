@@ -39,6 +39,7 @@ const mocks = vi.hoisted(() => {
     importTracks: vi.fn(),
     analyzeTracks: vi.fn(),
     renderTrackPreview: vi.fn(),
+    prepareDemoTrack: vi.fn(),
     renderTrackMaster: vi.fn(),
     prepareWaveform: vi.fn(),
     runExportChecks: vi.fn(),
@@ -6665,6 +6666,316 @@ describe("one export owner from click to settle (repair R4)", () => {
       });
       expect(h.current().renderProgress).toBeNull();
       expect(h.current().lastExportReceipt?.outputPath).toBe("C:/out/old.wav");
+    } finally {
+      await clean(h);
+    }
+  });
+});
+
+// Repair R9 (the sweep): every wait in the hook is followed by a guarded
+// write. Each test below is one wait that, before the sweep, wrote into a
+// project that replaced the one the action belonged to. The full list of
+// waits and their guards is the table in docs/reviews/2026-12-01-beta-fixes.md.
+describe("every wait is followed by a guarded write (repair R9 sweep)", () => {
+  const a = makeTrack("old", "C:/a.wav");
+  const b = makeTrack("new", "C:/b.wav");
+  const region = { start_sec: 1, end_sec: 3 };
+
+  async function open(h: Awaited<ReturnType<typeof renderHookHarness>>, track: ImportedTrack) {
+    mocks.open.mockResolvedValueOnce(`${track.id}.ams.json`);
+    mocks.api.loadProject.mockResolvedValueOnce(makeProjectState(track));
+    await act(async () => {
+      await h.current().openProjectFromDisk();
+    });
+  }
+
+  async function clean(h: Awaited<ReturnType<typeof renderHookHarness>>) {
+    await act(async () => {
+      h.root.unmount();
+    });
+  }
+
+  /** A native call that fails later, after the test has opened B. */
+  function lateFailure() {
+    let fail!: () => void;
+    const promise = new Promise<never>((_, reject) => {
+      fail = () => reject(new Error("late failure from A"));
+    });
+    promise.catch(() => {});
+    return { promise, fail };
+  }
+
+  async function armLoop(h: Awaited<ReturnType<typeof renderHookHarness>>) {
+    await act(async () => {
+      await h.current().setRegion(region);
+    });
+    await act(async () => {
+      await h.current().toggleLoop();
+    });
+    expect(h.current().transport.loop).toBe(true);
+  }
+
+  it("the demo track prepared for A is not imported into B", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      const demo = deferred<string>();
+      mocks.api.prepareDemoTrack.mockReturnValueOnce(demo.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().importDemoTrack();
+      });
+      await open(h, b);
+      mocks.api.importTracks.mockClear();
+      await act(async () => {
+        demo.resolve("C:/demo.wav");
+        await job;
+      });
+      expect(mocks.api.importTracks).not.toHaveBeenCalled();
+      expect(h.current().tracks.map((t) => t.id)).toEqual([b.id]);
+      expect(h.current().projectFeedback).toEqual({
+        tone: "info",
+        message: "Import canceled: a different project was opened.",
+      });
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a preview render of A that fails late sets no error in B", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      const render = lateFailure();
+      mocks.api.renderTrackPreview.mockReturnValueOnce(render.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().updatePreview();
+      });
+      expect(mocks.api.renderTrackPreview).toHaveBeenCalled();
+      await open(h, b);
+      await act(async () => {
+        render.fail();
+        await job;
+      });
+      expect(h.current().error).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a Cancel for A's render that fails late sets no error in B", async () => {
+    let emit!: (evt: { job_id: string; fraction: number; kind: "preview" | "master" | "album" }) => void;
+    mocks.onRenderProgress.mockImplementation((cb: typeof emit) => {
+      emit = cb;
+      return Promise.resolve(() => {});
+    });
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      const render = deferred<RenderJob>();
+      mocks.save.mockResolvedValueOnce("C:/out/old.wav");
+      mocks.api.renderTrackMaster.mockReturnValueOnce(render.promise);
+      mocks.api.runExportChecks.mockResolvedValue([]);
+      let exporting!: Promise<void>;
+      await act(async () => {
+        exporting = h.current().exportMaster();
+      });
+      await act(async () => {
+        emit({ job_id: "render-1", fraction: 0.4, kind: "master" });
+      });
+      const cancel = lateFailure();
+      mocks.api.cancelRender.mockReturnValueOnce(cancel.promise);
+      let cancelling!: Promise<void>;
+      await act(async () => {
+        cancelling = h.current().cancelActiveRender();
+      });
+      await open(h, b);
+      await act(async () => {
+        cancel.fail();
+        await cancelling;
+      });
+      expect(h.current().error).toBeNull();
+      await act(async () => {
+        render.resolve(makeRenderJob("C:/out/old.wav"));
+        await exporting;
+      });
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a seek in A that fails late sets no error in B", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      await act(async () => {
+        await h.current().togglePlay();
+      });
+      await act(async () => {
+        mocks.onPlaybackTick.mock.calls.at(-1)?.[0]?.({
+          track_id: a.id, is_loaded: true, is_playing: true, position_sec: 1, peak_dbfs: -120,
+          gr_low_db: -120, gr_mid_db: -120, gr_high_db: -120, lufs_momentary: -120,
+          lufs_integrated: -120, spectrum_db: [],
+        });
+      });
+      const seek = lateFailure();
+      mocks.api.seekPlayback.mockReturnValueOnce(seek.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().seek(4);
+      });
+      expect(mocks.api.seekPlayback).toHaveBeenCalledWith(4);
+      await open(h, b);
+      await act(async () => {
+        seek.fail();
+        await job;
+      });
+      expect(h.current().error).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("Return to start in A that fails late sets no error in B", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      await armLoop(h);
+      const disarm = lateFailure();
+      mocks.api.setLoopRegion.mockReturnValueOnce(disarm.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().returnToStart();
+      });
+      await open(h, b);
+      await act(async () => {
+        disarm.fail();
+        await job;
+      });
+      expect(h.current().error).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a Loop toggle in A that fails late does not flip B's loop or set an error", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      await armLoop(h);
+      const disarm = lateFailure();
+      mocks.api.setLoopRegion.mockReturnValueOnce(disarm.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().toggleLoop();
+      });
+      await open(h, b);
+      expect(h.current().transport.loop).toBe(false);
+      await act(async () => {
+        disarm.fail();
+        await job;
+      });
+      expect(h.current().transport.loop).toBe(false);
+      expect(h.current().error).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("disarming A's loop, failing late, sets no error in B", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      const disarm = lateFailure();
+      mocks.api.setLoopRegion.mockReturnValueOnce(disarm.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().disarmLoop();
+      });
+      await open(h, b);
+      await act(async () => {
+        disarm.fail();
+        await job;
+      });
+      expect(h.current().error).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("moving A's loop region, failing late, sets no error in B", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      await armLoop(h);
+      const move = lateFailure();
+      mocks.api.setLoopRegion.mockReturnValueOnce(move.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().setRegion({ start_sec: 2, end_sec: 5 });
+      });
+      await open(h, b);
+      await act(async () => {
+        move.fail();
+        await job;
+      });
+      expect(h.current().error).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("clearing A's loop region, failing late, sets no error in B", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      await armLoop(h);
+      const clear = lateFailure();
+      mocks.api.setLoopRegion.mockReturnValueOnce(clear.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().clearRegion();
+      });
+      await open(h, b);
+      await act(async () => {
+        clear.fail();
+        await job;
+      });
+      expect(h.current().error).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a live-chain update for A that fails late sets no error in B", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      await act(async () => {
+        await h.current().setPlaybackKind("master");
+      });
+      await act(async () => {
+        await h.current().togglePlay();
+      });
+      await waitFor(() => {
+        expect(mocks.api.playMaster).toHaveBeenCalled();
+      });
+      const update = lateFailure();
+      mocks.api.updateChain.mockClear();
+      mocks.api.updateChain.mockReturnValueOnce(update.promise);
+      await act(async () => {
+        h.current().setIntensity(0.66);
+      });
+      await waitFor(() => {
+        expect(mocks.api.updateChain).toHaveBeenCalled();
+      });
+      await open(h, b);
+      await act(async () => {
+        update.fail();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(h.current().error).toBeNull();
     } finally {
       await clean(h);
     }

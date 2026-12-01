@@ -861,3 +861,11 @@ or Open, leaving an empty project autosaved over a healthy session). Reads
 are compared with the last ADOPTED request; a request that never adopts
 supersedes nothing. Before 1/6, after 6/6 (the B-succeeds control passed
 throughout); R3 tests green; frontend 1,046 passed.
+
+**R9 (2026-12-01).** Cases (`d05db60`): the import picker and a late play
+failure now stay with their own project (before 0/3, after 3/3). Sweep: all 55
+hook waits and 12 App waits listed in the review note with their guards; 28
+already guarded, 19 hook waits, 1 App wait and the live-chain callback fixed,
+19 need none; 11 tests (before 0/11, after 11/11) and a structural pin (async
+actions must capture the project or be a named exemption; wait counts
+pinned). Captures re-taken (App.tsx); frontend 1,063 passed.

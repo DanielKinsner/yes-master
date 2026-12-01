@@ -637,6 +637,57 @@ describe("App Standard<->Advanced view transitions", () => {
     });
   });
 
+  it("7e) a preset saved from the confirm modal never resets a project opened meanwhile (repair R9 sweep)", async () => {
+    seedViewMode("standard");
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession(makeSession(DIRTY_SETTINGS)));
+    const { root, container } = await mountApp();
+    await waitFor(() => {
+      expect(hasSidebar(container)).toBe(true);
+    });
+
+    // Start opening another project; its read is slow.
+    const reading = deferred<ProjectState>();
+    mocks.open.mockResolvedValueOnce("other.ams.json");
+    mocks.api.loadProject.mockReturnValueOnce(reading.promise);
+    await click(container.querySelector<HTMLElement>('[aria-label="Open project (.ams.json)"]')!);
+
+    // Back to Standard -> confirm -> name a preset -> Save as preset (slow).
+    await click(affordance(container)!);
+    await waitFor(() => {
+      expect(confirmDialog(container)).not.toBeNull();
+    });
+    const input = confirmDialog(container)!.querySelector<HTMLInputElement>("input.modal-input")!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      setter.call(input, "Keep these");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const saving = deferred<unknown>();
+    mocks.api.saveUserPreset.mockReturnValueOnce(saving.promise);
+    await click(findButtonByText(container, "Save as preset"));
+    expect(mocks.api.saveUserPreset).toHaveBeenCalled();
+
+    // The other project lands while the preset is saving, then the save ends.
+    await act(async () => {
+      reading.resolve(makeSession(DIRTY_SETTINGS));
+    });
+    await act(async () => {
+      saving.resolve({ id: "preset-1", name: "Keep these", kind: "universal", settings: DIRTY_SETTINGS });
+    });
+
+    // The newly opened project is not reset and the view is not switched
+    // for it: the dialog closes and Advanced stays.
+    await waitFor(() => {
+      expect(confirmDialog(container)).toBeNull();
+    });
+    expect(affordanceText(container)).toBe("‹ Back to Standard");
+    expect(hasSidebar(container)).toBe(true);
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
   it("7b) an Advanced-only style (Spatial) with no other edits is gated too; Reset lands on Universal with a selected tile (owner 2026-08-19)", async () => {
     seedViewMode("standard");
     mocks.api.loadRecentSession.mockResolvedValue(
