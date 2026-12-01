@@ -6,6 +6,7 @@ import { CLIP_SECONDS, neighbours, PreviewEngine, type Analysis, type Excerpt, t
 import { auditionBuffer, ComparisonPlayer, type Side } from "./player";
 import { decodeAtSourceRate, playbackContext } from "./decode";
 import { minutesBucket, trackTryIt } from "./analytics";
+import { DEMO_FILE_ACCEPT, fileFormatCategory, type LoadErrorReason } from "./analytics-props";
 import { AnalysisOrb } from "../components/AnalysisOrb";
 import { MORPH_MS } from "../lib/analysis-orb";
 import { prefersReducedMotion } from "../lib/motion";
@@ -121,13 +122,23 @@ export default function TryItModal({ onClose }: { onClose: () => void }) {
     accepted.current = null; excerpt.current = null;
     setTrack(null); setResult(null); setPlaying(false); setPosition(0); setStage(null); setFileName(file.name);
     setError(null); setLoading(true); setUpdating(false);
-    trackTryIt("load_start", { format: file.name.split(".").pop()?.toLowerCase() ?? "" });
+    // Beta-fix S13: a supported extension or "unknown", never the name.
+    const format = fileFormatCategory(file.name);
+    trackTryIt("load_start", { format });
     const started = performance.now();
+    let failedAt: LoadErrorReason = "decode";
     try {
       const { audio: decoded, fileRate, decodedRate } = await decodeAtSourceRate(await file.arrayBuffer());
       if (current !== epoch.current) return;
-      if (decoded.numberOfChannels > 2) throw new Error("Please choose a mono or stereo mix.");
-      if (decoded.duration < 0.5) throw new Error("Please choose at least half a second of audio.");
+      if (decoded.numberOfChannels > 2) {
+        failedAt = "channels";
+        throw new Error("Please choose a mono or stereo mix.");
+      }
+      if (decoded.duration < 0.5) {
+        failedAt = "too_short";
+        throw new Error("Please choose at least half a second of audio.");
+      }
+      failedAt = "analysis";
       const audio = new ComparisonPlayer(playbackContext(decodedRate));
       player.current = audio;
       const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
@@ -143,14 +154,18 @@ export default function TryItModal({ onClose }: { onClose: () => void }) {
       setMorphing(motion.current);
       continuous.current = false;
       setStart(loaded.start);
-      trackTryIt("loaded", { format: file.name.split(".").pop()?.toLowerCase() ?? "", length: minutesBucket(loaded.duration), rate: decodedRate, channels: decoded.numberOfChannels, analysis_s: Math.round(loaded.seconds * 10) / 10, total_s: Math.round((performance.now() - started) / 100) / 10, workers: preview.workerCount });
+      trackTryIt("loaded", { format, length: minutesBucket(loaded.duration), rate: decodedRate, channels: decoded.numberOfChannels, analysis_s: Math.round(loaded.seconds * 10) / 10, total_s: Math.round((performance.now() - started) / 100) / 10, workers: preview.workerCount });
     } catch (reason) {
       if (current === epoch.current) {
         engine.current?.close(); engine.current = null;
         player.current?.close(); player.current = null;
         const message = reason instanceof Error && reason.message ? reason.message : "Couldn't read that file. Try a WAV, MP3, FLAC or M4A.";
         setError(message);
-        trackTryIt("load_error", { message: message.slice(0, 80) });
+        // Beta-fix S13: which step failed, never the message text (it can
+        // repeat a file name or a browser decoder's wording).
+        const category: LoadErrorReason =
+          reason instanceof Error && reason.name === "ProcessingTimeout" ? "timeout" : failedAt;
+        trackTryIt("load_error", { reason: category });
       }
     } finally { if (current === epoch.current) { setLoading(false); setStage(null); } }
   }, []);
@@ -294,7 +309,7 @@ export default function TryItModal({ onClose }: { onClose: () => void }) {
           <div className="tryit-brand">YES Master <span>· Try it on your mix</span></div>
           <button ref={closeButton} type="button" className="tryit-close" onClick={onClose} aria-label="Close">×</button>
         </header>
-        <input ref={fileInput} type="file" hidden accept="audio/*,.wav,.mp3,.flac,.m4a,.aac,.ogg,.aif,.aiff" onChange={event => {
+        <input ref={fileInput} type="file" hidden accept={DEMO_FILE_ACCEPT} onChange={event => {
           const file = event.target.files?.[0]; event.target.value = ""; if (file) void loadFile(file);
         }} />
         {!track && !loading ? (

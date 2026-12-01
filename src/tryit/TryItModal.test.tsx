@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   requests: [] as Pending[],
   loads: [] as (() => void)[],
   play: vi.fn(), select: vi.fn(), buffers: vi.fn(), close: vi.fn(), seek: vi.fn(), prefetch: vi.fn(), track: vi.fn(),
+  decodeError: null as Error | null,
 }));
 vi.mock("./processing", () => ({
   CLIP_SECONDS: 30,
@@ -44,7 +45,7 @@ vi.mock("./player", () => ({
   },
 }));
 vi.mock("./decode", () => ({
-  decodeAtSourceRate: async () => ({ audio: { sampleRate: 44100, duration: 40, numberOfChannels: 2, getChannelData: () => new Float32Array(100) }, fileRate: 44100, decodedRate: 44100 }),
+  decodeAtSourceRate: async () => { if (mocks.decodeError) throw mocks.decodeError; return ({ audio: { sampleRate: 44100, duration: 40, numberOfChannels: 2, getChannelData: () => new Float32Array(100) }, fileRate: 44100, decodedRate: 44100 }); },
   playbackContext: () => ({}),
 }));
 vi.mock("./analytics", () => ({ trackTryIt: (...args: unknown[]) => mocks.track(...args), minutesBucket: () => "<1m" }));
@@ -54,7 +55,7 @@ import TryItModal from "./TryItModal";
 let root: Root;
 let host: HTMLDivElement;
 beforeEach(() => {
-  vi.useFakeTimers(); vi.clearAllMocks(); mocks.requests = []; mocks.loads = [];
+  vi.useFakeTimers(); vi.clearAllMocks(); mocks.requests = []; mocks.loads = []; mocks.decodeError = null;
   vi.stubGlobal("Worker", class {});
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
   act(() => root.render(<TryItModal onClose={vi.fn()} />));
@@ -183,3 +184,33 @@ it("never renders a loudness verdict or warning text", async () => {
   expect(document.querySelector('[role="status"]')).toBeNull();
   expect(document.body.textContent).not.toMatch(/Target reached|above the|Below target|LUFS target/);
 });
+
+// Beta-fix S13: no analytics property may carry the file name or free text.
+function sentStrings(): string[] {
+  return mocks.track.mock.calls.flatMap(([, props]) =>
+    Object.values((props ?? {}) as Record<string, unknown>).filter((v): v is string => typeof v === "string"),
+  );
+}
+async function loadNamed(name: string) {
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  Object.defineProperty(input, "files", { configurable: true, value: [{ name, arrayBuffer: async () => new ArrayBuffer(8) }] });
+  await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+  await act(async () => { mocks.loads.forEach(done => done()); });
+}
+it("sends a format category, never the file name, for a name without an extension", async () => {
+  await loadNamed("My Unreleased Song");
+  const starts = mocks.track.mock.calls.filter(([event]) => event === "load_start");
+  const loaded = mocks.track.mock.calls.filter(([event]) => event === "loaded");
+  expect(starts[0][1]).toEqual({ format: "unknown" });
+  expect(loaded[0][1].format).toBe("unknown");
+  expect(sentStrings().some(v => v.toLowerCase().includes("unreleased"))).toBe(false);
+});
+it("reports which step failed, never the error text", async () => {
+  mocks.decodeError = new Error("Unable to decode My Unreleased Song.flac: EncodingError");
+  await loadNamed("My Unreleased Song.flac");
+  const errors = mocks.track.mock.calls.filter(([event]) => event === "load_error");
+  expect(errors).toHaveLength(1);
+  expect(errors[0][1]).toEqual({ reason: "decode" });
+  expect(sentStrings().some(v => v.toLowerCase().includes("unreleased") || v.includes("Encoding"))).toBe(false);
+});
+
