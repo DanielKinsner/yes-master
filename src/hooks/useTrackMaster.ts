@@ -234,6 +234,14 @@ export interface ExportReceipt {
   /// diverted to a `__{n}` sibling (ship review S6.4, 2026-09-01). Absent
   /// when the render landed exactly where the user pointed.
   divertedFrom?: string;
+  /// Beta-fix S4: the exact settings object submitted to the render, and the
+  /// track and source analysis it was rendered from, captured at submission.
+  /// Every receipt surface reads these, never the live controls, so changing
+  /// the style, target or selected track afterwards cannot change what the
+  /// receipt says about the finished file.
+  settings: MasteringSettings;
+  track: ImportedTrack;
+  analysis: AnalysisResult;
 }
 
 export interface ProjectFeedback {
@@ -2468,6 +2476,10 @@ export function useTrackMaster() {
           job,
           kind: "track",
           divertedFrom,
+          // Beta-fix S4: this call's own values, as they were at submission.
+          settings: exportSettings,
+          track: selectedTrack,
+          analysis: selectedAnalysis,
         });
       } catch (err) {
         setError(messageOf(err));

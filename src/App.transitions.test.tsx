@@ -1266,3 +1266,82 @@ describe("S6.4 — a render saved under a new name says why", () => {
     });
   });
 });
+
+describe("beta-fix S4 — the receipt describes the file that was rendered", () => {
+  function twoTrackSession(): ProjectState {
+    const a = makeTrack("track-a", "C:/audio/a.wav");
+    const b = makeTrack("track-b", "C:/audio/b.wav");
+    return {
+      schema_version: 1,
+      mode: "track",
+      tracks: [a, b],
+      track_order: [a.id, b.id],
+      track_settings: { [a.id]: CLEAN_SETTINGS, [b.id]: CLEAN_SETTINGS },
+      album_intent: null,
+      track_override_album: [],
+      selected_track_id: a.id,
+      last_saved_iso: null,
+    };
+  }
+
+  function buttonWithText(container: HTMLElement, selector: string, text: string) {
+    const found = Array.from(container.querySelectorAll<HTMLButtonElement>(selector)).find(
+      (b) => (b.textContent ?? "").includes(text),
+    );
+    if (!found) throw new Error(`${selector} "${text}" not found`);
+    return found;
+  }
+
+  it("still reports the rendered style and target after the controls and selection change", async () => {
+    seedViewMode("standard");
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession(twoTrackSession()));
+    mocks.api.analyzeTracks.mockResolvedValue([
+      makeAnalysis("track-a"),
+      makeAnalysis("track-b"),
+    ]);
+    mocks.api.runExportChecks.mockResolvedValue([]);
+    mocks.save.mockResolvedValue("C:/renders/A Master.wav");
+    mocks.api.renderTrackMaster.mockResolvedValue(makeRenderJob("C:/renders/A Master.wav"));
+    const { root, container } = await mountApp();
+
+    await waitFor(() => {
+      expect(container.querySelector(".std-tiles")).not.toBeNull();
+    });
+    const create = container.querySelector<HTMLButtonElement>(".std-create-master")!;
+    await waitFor(() => {
+      expect(create.disabled).toBe(false);
+    });
+    await click(create);
+    await waitFor(() => {
+      expect(container.querySelector(".std-export-done")).not.toBeNull();
+    });
+    const submitted = mocks.api.renderTrackMaster.mock.calls.at(-1)![2] as MasteringSettings;
+    expect(submitted.preset).toEqual({ kind: "universal" });
+
+    // After the export: another style, another loudness, another track, back.
+    await click(buttonWithText(container, ".std-tile", "Oomph"));
+    await click(buttonWithText(container, '[aria-label="Loudness"] button', "High"));
+    await click(buttonWithText(container, ".std-track-row", "track-b"));
+    await click(buttonWithText(container, ".std-track-row", "track-a"));
+    await waitFor(() => {
+      expect(container.querySelector(".std-export-done-report")).not.toBeNull();
+    });
+
+    await click(container.querySelector<HTMLButtonElement>(".std-export-done-report")!);
+    await waitFor(() => {
+      expect(container.querySelector(".receipt")).not.toBeNull();
+    });
+    const receipt = container.querySelector(".receipt")!;
+    const style = receipt.querySelector(".receipt-style")?.textContent ?? receipt.textContent ?? "";
+    expect(style).toContain("Universal");
+    expect(style).not.toContain("Oomph");
+    expect(receipt.querySelector(".receipt-target-chip")?.textContent).toBe(
+      "Custom · -14.0 LUFS",
+    );
+    expect(receipt.textContent).toContain("track-a.wav");
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+});

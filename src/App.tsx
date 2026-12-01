@@ -720,10 +720,9 @@ function App() {
       )}
       {selectedExportReceipt && view === "advanced" && (
         <ExportReceiptCard
+          // Beta-fix S4: the receipt carries its own settings, track and
+          // analysis snapshot; the card is never handed the live controls.
           receipt={selectedExportReceipt}
-          track={tm.selectedTrack ?? null}
-          settings={tm.selectedSettings}
-          analysis={tm.selectedAnalysis ?? null}
           onClose={tm.clearExportReceipt}
           // Audit A-03: focus returns to the PERSISTENT rail Export button on
           // every close path — never to a conditional control.

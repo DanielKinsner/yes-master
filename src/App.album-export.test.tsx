@@ -341,6 +341,10 @@ describe("album export actions", () => {
         checks: [cleanCheck],
         job: renderJob(["/Users/daniel/Masters/album-track-1__master.wav"]),
         kind: "track",
+        // Beta-fix S4: the render-time snapshot the receipt card reads.
+        settings,
+        track,
+        analysis: hotAnalysis,
       },
     };
 
@@ -382,6 +386,10 @@ describe("album export actions", () => {
           },
         },
         kind: "track",
+        // Beta-fix S4: the render-time snapshot the receipt card reads.
+        settings,
+        track,
+        analysis: hotAnalysis,
       },
     };
 
@@ -421,6 +429,10 @@ describe("album export actions", () => {
         checks: [cleanCheck],
         job: renderJob(["/Users/daniel/Masters/album-track-1__master.wav"]),
         kind: "track",
+        // Beta-fix S4: the render-time snapshot the receipt card reads.
+        settings,
+        track,
+        analysis: hotAnalysis,
       },
     };
 
@@ -447,6 +459,10 @@ describe("album export actions", () => {
         checks: [warningCheck],
         job: renderJob(["/Users/daniel/Masters/album-track-1__master.wav"]),
         kind: "track",
+        // Beta-fix S4: the render-time snapshot the receipt card reads.
+        settings,
+        track,
+        analysis: hotAnalysis,
       },
     };
 
@@ -502,6 +518,10 @@ describe("album export actions", () => {
         checks: [cleanCheck],
         job: renderJob(["/Users/daniel/Masters/album-track-1__master.wav"]),
         kind: "track",
+        // Beta-fix S4: the render-time snapshot the receipt card reads.
+        settings,
+        track,
+        analysis: hotAnalysis,
       },
     };
 
