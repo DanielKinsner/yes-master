@@ -6,11 +6,14 @@ line `ebee875` plus one docs commit). Plan:
 Evidence: [evidence/2026-12-01-beta-fixes/](evidence/2026-12-01-beta-fixes/).
 Nothing merged to `main`, no tag, no release, no version change, no deploy.
 
-**Status: round 3 (R8 to R11) done; final code commit `8584f35`, awaiting the
-planning session's re-grade and the owner's independent re-review. The grade
-at `c24746c` stands for that commit only; the installer built from `c24746c`
-is superseded (see "Local installer"). The merge into the feature stack and
-any release stay parked by the owner's decision.**
+**Status: round 3 (R8 to R11), the last fix round, is done; final code commit
+`8584f35`, awaiting the planning session's re-grade. After that grade the
+planning session asks for the installer rebuild from that exact commit, the
+owner hand-tests and decides on a 0.9.3 (the independent re-review no longer
+gates the build). The grade at `c24746c` stands for that commit only; the
+installer built from `c24746c` is superseded (see "Local installer"). The
+merge into the feature stack and any release stay parked by the owner's
+decision.**
 
 ## Bottom line
 
@@ -150,9 +153,10 @@ the git-ignored build folder of this worktree:
 - This is not a release: unsigned (Windows may show a SmartScreen prompt) and
   not an updater-capable artifact. The owner installs it himself.
 - **Superseded (round 3):** this installer is built from `c24746c`, which still
-  contains the five cases R8 to R11 fix. It is not the candidate. Per the
-  planning session, no new installer is built until it re-grades and the
-  owner's independent re-review of the final commit is done.
+  contains the five cases R8 to R11 fix. It is not the candidate. No new
+  installer is built until the planning session asks, after its re-grade of
+  the final commit (owner decision: the independent re-review no longer gates
+  the build).
 
 ## Checkpoint 1 grade (planning session, 2026-12-01)
 
@@ -1739,3 +1743,8 @@ S12 curve matches the engine at sample rates other than 44.1, 48 and 96 kHz
     only when Rust changes.
 70. **Installer.** Marked superseded in place; not rebuilt, per the planning
     session.
+71. **Owner decisions after the work.** The owner's decisions (round 3 is the
+    last round; the independent re-review no longer gates the build; the new
+    blocking bar) arrived after R8 to R11 were done. They change only the
+    finish: nothing found in round 3 was below the bar and also more than a
+    small guard, so nothing was parked.

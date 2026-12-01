@@ -541,10 +541,29 @@ control passes and the three existing ones stay.
 **Finish.** On the final commit: `npm test`, `npm run build`,
 `npm run verify:headless` and the landing gate, `check_comparator.py`; Rust
 suites only if Rust changes. Mark the installer built from `c24746c` as
-superseded (it contains these five cases). Do NOT rebuild the installer (the
-planning session re-grades, the owner sends the commit for independent
-re-review, then asks for the build). Push; report the exact final commit,
+superseded (it contains these five cases). Do NOT rebuild the installer until
+the planning session asks (after its re-grade; see the owner decisions below:
+the independent re-review no longer gates the build). Push; report the exact final commit,
 per-slice before/after counts, the sweep's totals and the deviation log.
+
+**Owner decisions for round 3 (Dan, 2026-12-01, relayed by the planning
+session after the round-3 spec).**
+- Round 3 is the last fix round on this branch before the owner's hand test.
+  After it passes the planning session's grade, the planning session asks for
+  the installer to be rebuilt from that exact commit, the owner does a short
+  hand test, and he decides on a 0.9.3. The independent re-review no longer
+  gates the build (this replaces the earlier line saying the owner sends the
+  commit for re-review first).
+- The bar for blocking from now on: a finding blocks only if it loses a
+  user's work, produces a wrong master, or is something a normal user hits in
+  ordinary use. Anything else is written down and does not block.
+- So a problem below that bar that is not a one-line fix is not chased: it
+  goes to the parking lot with one line (what, how to trigger it, why it is
+  below the bar). Fix what is at or above the bar, and anything genuinely
+  trivial.
+- Applied to round 3 (recorded after the work was done): every wait the sweep
+  found unguarded was fixed with a small guard (a captured check and an
+  early return), so nothing needed parking under this rule.
 
 ### Merge notes the planning session asked to carry (information, not work)
 
@@ -876,3 +895,10 @@ tests present verbatim and passing. `npm test` 97 files / 1,063 passed; build
 passed; landing gate passed; `verify:headless` PASSED (landing suite; app suite 44 scenario/viewport checks, 0 failures); comparator 4 of 4.
 No Rust changed. The `c24746c` installer is marked superseded; not rebuilt.
 **STOP: report to the planning session for re-grade.**
+
+**Owner decisions recorded (2026-12-01).** Round 3 is the last fix round;
+after the planning session's grade it asks for the installer rebuild from
+that exact commit, the owner hand-tests and decides on a 0.9.3; the
+independent re-review no longer gates the build. New blocking bar: loses a
+user's work, produces a wrong master, or hit by a normal user in ordinary
+use; anything else is parked with one line. Round 3 had nothing to park.
