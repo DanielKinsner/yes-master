@@ -302,6 +302,7 @@ pub fn run() {
         .manage(player)
         .manage(engine::RenderJobRegistry::default())
         .manage(UpdateAvailability::default())
+        .manage(project::AutosaveGate::default())
         .setup(|app| {
             // Local-first diagnostics: rotating log + panic capture. Init
             // first so everything below (sweep included) can log.

@@ -19,6 +19,7 @@ import type {
   PlaybackTick,
   PresetKind,
   ProjectState,
+  RecentSessionLoad,
   QualityCheck,
   RenderJob,
   TrackId,
@@ -189,7 +190,7 @@ export const api = {
     invoke<null>("autosave_session", { state }),
 
   loadRecentSession: () =>
-    invoke<ProjectState | null>("load_recent_session"),
+    invoke<RecentSessionLoad>("load_recent_session"),
 
   loadProject: (path: string) =>
     invoke<ProjectState>("load_project", { path }),

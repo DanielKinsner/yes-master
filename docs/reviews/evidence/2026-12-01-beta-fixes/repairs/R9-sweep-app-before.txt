@@ -1,0 +1,66 @@
+R9-sweep-app BEFORE the fix
+commit: d05db60 (App.tsx as of d05db60, unchanged; the hook's sweep fixes uncommitted, which do not touch this path) + the App sweep test (uncommitted)
+command: npx vitest run --config vite.config.ts src/App.transitions.test.tsx -t 7e --reporter=verbose
+output:
+
+ RUN  v4.1.12 C:/Users/SM - Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815
+
+ ↓ src/App.transitions.test.tsx > App Standard<->Advanced view transitions > 1) new user with no prior session lands in Standard (no Sidebar, Advanced affordance)
+ ↓ src/App.transitions.test.tsx > App Standard<->Advanced view transitions > 1a) new user's FIRST committed frame does not flash the Advanced desk
+ ↓ src/App.transitions.test.tsx > App Standard<->Advanced view transitions > 2) returning user with a clean prior session lands in Advanced (Sidebar + Back affordance)
+ ↓ src/App.transitions.test.tsx > App Standard<->Advanced view transitions > 3) migrated-last-Standard with a clean track stays Standard (no bounce)
+ ↓ src/App.transitions.test.tsx > App Standard<->Advanced view transitions > 4) take control: clicking Advanced from Standard reveals the desk
+ ↓ src/App.transitions.test.tsx > App Standard<->Advanced view transitions > 5) back to Standard with a clean track returns silently (no confirm modal)
+ ↓ src/App.transitions.test.tsx > App Standard<->Advanced view transitions > 5a) Standard entry disarms the loop (F3): entering Standard sends setLoopRegion(null)
+ ↓ src/App.transitions.test.tsx > App Standard<->Advanced view transitions > 6) dirty entry bounce: last-Standard but a dirty track forces Advanced
+ ↓ src/App.transitions.test.tsx > App Standard<->Advanced view transitions > 7) back to Standard with dirty edits opens the confirm modal; Reset & continue returns to Standard
+ ↓ src/App.transitions.test.tsx > App Standard<->Advanced view transitions > 7c) the confirm modal behaves like a dialog: focus in, Tab trapped, Escape stays in Advanced and returns focus (beta-fix S6)
+ × src/App.transitions.test.tsx > App Standard<->Advanced view transitions > 7e) a preset saved from the confirm modal never resets a project opened meanwhile (repair R9 sweep) 332ms
+   → expected 'Advanced' to be '‹ Back to Standard' // Object.is equality
+ ↓ src/App.transitions.test.tsx > App Standard<->Advanced view transitions > 7b) an Advanced-only style (Spatial) with no other edits is gated too; Reset lands on Universal with a selected tile (owner 2026-08-19)
+ ↓ src/App.transitions.test.tsx > App Standard<->Advanced view transitions > 8) album-mode session forces Advanced even when last-Standard
+ ↓ src/App.transitions.test.tsx > App Standard<->Advanced view transitions > 9) back to Standard from Album mode leaves Album and lands in Standard
+ ↓ src/App.transitions.test.tsx > welcome hero import funnel > importing from the hero in an empty Advanced session lands in Standard
+ ↓ src/App.transitions.test.tsx > App F6 per-track view memory > restores a track's remembered Standard view when switched to in the sidebar
+ ↓ src/App.transitions.test.tsx > App F6 per-track view memory > applies a loaded session's remembered view, overriding the global default
+ ↓ src/App.transitions.test.tsx > App F6 per-track view memory > a dirty track's forced Advanced does not disturb a sibling's remembered Standard
+ ↓ src/App.transitions.test.tsx > App updater toast (Slice 7b) > shows a one-click install toast on updater:available and installs on click
+ ↓ src/App.transitions.test.tsx > App updater toast (Slice 7b) > disables install while pending and never double-fires (single-flight)
+ ↓ src/App.transitions.test.tsx > App updater toast (Slice 7b) > keeps a failed install visible with Retry and Download manually (audit L-03)
+ ↓ src/App.transitions.test.tsx > App updater toast (Slice 7b) > treats an install that returns without restarting as a failure
+ ↓ src/App.transitions.test.tsx > App updater toast (Slice 7b) > opens the fixed releases page for manual recovery, and paints the literal URL if the opener fails
+ ↓ src/App.transitions.test.tsx > App updater toast (Slice 7b) > recovers an update latched before the listener attached (audit L-02)
+ ↓ src/App.transitions.test.tsx > App updater toast (Slice 7b) > dismisses the update toast on close
+ ↓ src/App.transitions.test.tsx > App updater toast (Slice 7b) > surfaces a failure even when the installing toast was dismissed mid-flight (review #3)
+ ↓ src/App.transitions.test.tsx > App updater toast (Slice 7b) > surfaces the no-restart no-op path after a mid-flight dismissal too (review #3)
+ ↓ src/App.transitions.test.tsx > App updater toast (Slice 7b) > never resurrects a dismissed notice when the startup query resolves late (review #8)
+ ↓ src/App.transitions.test.tsx > App updater toast (Slice 7b) > does not query availability until listener registration has resolved (Task 2 ordering)
+ ↓ src/App.transitions.test.tsx > S6.4 — a render saved under a new name says why > names the chosen file on both receipt surfaces when never-overwrite diverted
+ ↓ src/App.transitions.test.tsx > S6.4 — a render saved under a new name says why > says nothing extra when the render landed exactly where the user pointed
+ ↓ src/App.transitions.test.tsx > beta-fix S4 — the receipt describes the file that was rendered > still reports the rendered style and target after the controls and selection change
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/App.transitions.test.tsx > App Standard<->Advanced view transitions > 7e) a preset saved from the confirm modal never resets a project opened meanwhile (repair R9 sweep)
+AssertionError: expected 'Advanced' to be '‹ Back to Standard' // Object.is equality
+
+Expected: "‹ Back to Standard"
+Received: "Advanced"
+
+ ❯ src/App.transitions.test.tsx:683:39
+    681|       expect(confirmDialog(container)).toBeNull();
+    682|     });
+    683|     expect(affordanceText(container)).toBe("‹ Back to Standard");
+       |                                       ^
+    684|     expect(hasSidebar(container)).toBe(true);
+    685|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 31 skipped (32)
+   Start at  13:11:05
+   Duration  1.89s (transform 625ms, setup 28ms, import 764ms, tests 333ms, environment 609ms)
+
+exit 1

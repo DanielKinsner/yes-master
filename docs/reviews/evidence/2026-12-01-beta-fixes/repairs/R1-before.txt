@@ -1,0 +1,41 @@
+R1 BEFORE the fix
+commit: d875799 (decode.rs unchanged since S9 a0bfdc9) + the R1 test and fixture (uncommitted)
+command: bash -c cd src-tauri && cargo +stable test --target-dir target/codex-rc --test chained_ogg_external
+output:
+   Compiling yes-master v0.9.2 (C:\Users\SM - Dan\Documents\GitHub\yes-master\.claude\worktrees\beta-fixes-90f815\src-tauri)
+    Finished `test` profile [optimized + debuginfo] target(s) in 8.92s
+     Running tests\chained_ogg_external.rs (target/codex-rc\debug\build\yes-master/c2d05234b82ab71c\out\chained_ogg_external-c2d05234b82ab71c.exe)
+
+running 3 tests
+test every_section_of_an_externally_muxed_chain_is_decoded ... FAILED
+test the_import_duration_is_the_audio_that_is_delivered ... FAILED
+test the_waveform_draws_every_section ... FAILED
+
+failures:
+
+---- every_section_of_an_externally_muxed_chain_is_decoded stdout ----
+
+thread 'every_section_of_an_externally_muxed_chain_is_decoded' (49896) panicked at tests\chained_ogg_external.rs:49:5:
+decoded 9792 frames for three 9,600-frame sections: audio is missing
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- the_import_duration_is_the_audio_that_is_delivered stdout ----
+
+thread 'the_import_duration_is_the_audio_that_is_delivered' (22832) panicked at tests\chained_ogg_external.rs:96:5:
+import shows 0.612 s but 0.204 s of audio is delivered
+
+---- the_waveform_draws_every_section stdout ----
+
+thread 'the_waveform_draws_every_section' (49756) panicked at tests\chained_ogg_external.rs:73:5:
+the waveform covers 9792 frames of a 28,800-frame file
+
+
+failures:
+    every_section_of_an_externally_muxed_chain_is_decoded
+    the_import_duration_is_the_audio_that_is_delivered
+    the_waveform_draws_every_section
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `--test chained_ogg_external`
+exit 101

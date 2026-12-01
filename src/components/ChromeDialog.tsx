@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { useModalDialogFocus } from "../hooks/useModalDialogFocus";
 
 export function ChromeDialog({
   title,
@@ -13,53 +14,19 @@ export function ChromeDialog({
 }) {
   const titleId = `chrome-dialog-${title.toLowerCase()}`;
   const dialogRef = useRef<HTMLElement | null>(null);
-  const openerRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onCloseRef.current = onClose;
   });
-
+  // Focus in, Tab trap, Escape and opener restore are shared with the Back to
+  // Standard confirmation (useModalDialogFocus, beta-fix S6).
+  const restoreFocus = useModalDialogFocus(dialogRef, () => closeAndRestore());
+  // All three close routes (Escape, ×, backdrop) close and then restore.
   const closeAndRestore = () => {
     onCloseRef.current();
-    // Restore only after an actual close, never during StrictMode cleanup or
-    // a parent rerender. All three close routes share this behavior.
-    window.setTimeout(() => {
-      if (!dialogRef.current?.isConnected && openerRef.current?.isConnected) {
-        openerRef.current.focus();
-      }
-    }, 0);
+    restoreFocus();
   };
 
-  useEffect(() => {
-    const active = document.activeElement;
-    if (active instanceof HTMLElement && !dialogRef.current?.contains(active)) {
-      openerRef.current = active;
-    }
-    dialogRef.current?.focus();
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        closeAndRestore();
-        return;
-      }
-      if (e.key !== "Tab" || !dialogRef.current) return;
-      const dialog = dialogRef.current;
-      const controls = Array.from(dialog.querySelectorAll<HTMLElement>(
-        'button, a[href], input, select, textarea, summary, [tabindex]',
-      )).filter((element) => element.tabIndex >= 0
-        && !element.matches(":disabled")
-        && !element.closest('[hidden], [inert], [aria-hidden="true"]')
-        && getComputedStyle(element).display !== "none"
-        && getComputedStyle(element).visibility !== "hidden");
-      e.preventDefault();
-      const index = controls.indexOf(document.activeElement as HTMLElement);
-      const next = e.shiftKey
-        ? index <= 0 ? controls.length - 1 : index - 1
-        : index < 0 || index === controls.length - 1 ? 0 : index + 1;
-      (controls[next] ?? dialog).focus();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
   return (
     <div
       className="chrome-dialog-backdrop"

@@ -6,7 +6,8 @@
     "deploymentEnabled": {
       "main": false,
       "codex/launch-sept22": false,
-      "codex/launch-website-sept22": false
+      "codex/launch-website-sept22": false,
+      "claude/beta-fixes-90f815": false
     }
   },
   "rewrites": [

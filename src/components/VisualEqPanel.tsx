@@ -7,11 +7,12 @@
 // 80 Hz peak Q=0.8, 200 Hz low shelf, 400 Hz peak Q=0.9, 1500 Hz peak
 // Q=0.8, 3500 Hz peak Q=0.9, 6000 Hz high shelf, 12000 Hz high shelf).
 // Vertical drag changes a band's gain; double-click resets the
-// node to 0 dB. The response curve is an APPROXIMATION of the chain's
-// filter cascade — Gaussian peaks + sigmoid shelves in log-frequency
-// space — chosen to give the user a fast visual feedback loop, not
-// numerically-exact dB-vs-frequency response (the actual Rust chain
-// does the audible work; the curve is a "shape preview").
+// node to 0 dB. Beta-fix S12: the response curve is the engine's real
+// magnitude response for the user's band settings (`lib/eq-response.ts`:
+// the same RBJ biquads as `ChainCoeffs::from_settings`, cascaded, at the
+// selected track's sample rate). It used to be a Gaussian/sigmoid "shape
+// preview" far narrower than the real filters. The preset's own baseline
+// EQ is not drawn: the nodes and the curve show the user's EQ layer.
 //
 // 2026-08-18 — bands are movable in FREQUENCY as well as gain: the engine
 // now reads per-band Hz from `settings.eq_bands` (`EqBandFrequencies` in
@@ -30,6 +31,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { EqBandFrequencies, MasteringSettings } from "../bindings";
 import { EQ_BAND_DEFAULTS, EQ_BAND_RANGES } from "../bindings";
+import { DEFAULT_EQ_SAMPLE_RATE, engineEqCascade } from "../lib/eq-response";
 
 type BandId = "sub" | "low" | "low-mid" | "mid" | "high-mid" | "high" | "sparkle";
 
@@ -76,8 +78,6 @@ interface Band {
   color: string;
   kind: BandKind;
   tier: BandTier;
-  /// Q-equivalent in octaves; only used for peak bands' Gaussian width.
-  qOctaves: number;
 }
 
 // Match the Rust chain's actual filter frequencies — `dsp.rs` ChainCoeffs:
@@ -93,13 +93,13 @@ interface Band {
 // precise instrument rather than candy. Band identity stays legible without
 // the rainbow.
 const BANDS: readonly Band[] = [
-  { id: "sub", label: "SUB", hz: 80, color: "#6f86ad", kind: "peak", tier: "secondary", qOctaves: 1.2 },
-  { id: "low", label: "LOW", hz: 200, color: "#6d93b3", kind: "shelf-low", tier: "primary", qOctaves: 0 },
-  { id: "low-mid", label: "LOW-MID", hz: 400, color: "#6f9d9c", kind: "peak", tier: "secondary", qOctaves: 1.0 },
-  { id: "mid", label: "MID", hz: 1500, color: "#8f8fb5", kind: "peak", tier: "primary", qOctaves: 1.2 },
-  { id: "high-mid", label: "HIGH-MID", hz: 3500, color: "#a89bb0", kind: "peak", tier: "secondary", qOctaves: 1.0 },
-  { id: "high", label: "HIGH", hz: 6000, color: "#8aa6c6", kind: "shelf-high", tier: "primary", qOctaves: 0 },
-  { id: "sparkle", label: "SPARKLE", hz: 12_000, color: "#a3b6d2", kind: "shelf-high", tier: "secondary", qOctaves: 0 },
+  { id: "sub", label: "SUB", hz: 80, color: "#6f86ad", kind: "peak", tier: "secondary" },
+  { id: "low", label: "LOW", hz: 200, color: "#6d93b3", kind: "shelf-low", tier: "primary" },
+  { id: "low-mid", label: "LOW-MID", hz: 400, color: "#6f9d9c", kind: "peak", tier: "secondary" },
+  { id: "mid", label: "MID", hz: 1500, color: "#8f8fb5", kind: "peak", tier: "primary" },
+  { id: "high-mid", label: "HIGH-MID", hz: 3500, color: "#a89bb0", kind: "peak", tier: "secondary" },
+  { id: "high", label: "HIGH", hz: 6000, color: "#8aa6c6", kind: "shelf-high", tier: "primary" },
+  { id: "sparkle", label: "SPARKLE", hz: 12_000, color: "#a3b6d2", kind: "shelf-high", tier: "secondary" },
 ];
 
 const F_MIN = 20;
@@ -135,42 +135,6 @@ function yToDb(y: number, height: number): number {
   return Math.max(DB_MIN, Math.min(DB_MAX, raw));
 }
 
-/// Approximate the chain's per-band magnitude response at `hz` for a band
-/// configured with `gainDb`. Peaks use a Gaussian whose width tracks the
-/// declared Q-octaves; shelves use a logistic sigmoid centered at the
-/// shelf frequency. Sum across all bands at each plot point to draw the
-/// composite curve.
-function bandResponseDb(hz: number, band: Band, gainDb: number, bandHz: number): number {
-  if (gainDb === 0) return 0;
-  const distOctaves = Math.log2(hz / bandHz);
-  switch (band.kind) {
-    case "peak": {
-      // Gaussian whose FWHM ≈ 1 octave at Q=1 (qOctaves ≈ 1).
-      const sigma = band.qOctaves * 0.5 / 2.355;
-      const safeSigma = sigma > 0 ? sigma : 0.5;
-      return gainDb * Math.exp(-0.5 * (distOctaves / safeSigma) ** 2);
-    }
-    case "shelf-low":
-      // Below fc → full gain; above → smoothly returns to 0.
-      return gainDb * (1 - 1 / (1 + Math.exp(-1.8 * distOctaves)));
-    case "shelf-high":
-      // Above fc → full gain; below → smoothly returns to 0.
-      return gainDb * (1 / (1 + Math.exp(-1.8 * distOctaves)));
-  }
-}
-
-function totalResponseDb(
-  hz: number,
-  gains: Record<BandId, number>,
-  bandHz: Record<BandId, number>,
-): number {
-  let total = 0;
-  for (const band of BANDS) {
-    total += bandResponseDb(hz, band, gains[band.id], bandHz[band.id]);
-  }
-  return total;
-}
-
 interface VisualEqPanelProps {
   settings: MasteringSettings;
   onEq: (band: BandId, db: number) => void;
@@ -190,6 +154,9 @@ interface VisualEqPanelProps {
    * any non-empty array and map proportionally. Empty array =
    * draw no spectrum (idle / Original playback). */
   spectrumDb?: number[];
+  /** Beta-fix S12: the selected track's sample rate, which the engine's
+   * filters run at; 48 kHz when unknown. */
+  sampleRate?: number | null;
 }
 
 export function VisualEqPanel({
@@ -198,6 +165,7 @@ export function VisualEqPanel({
   onEqPoint,
   compact = false,
   spectrumDb,
+  sampleRate,
 }: VisualEqPanelProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   // Drag state: which band is being dragged.
@@ -269,12 +237,13 @@ export function VisualEqPanel({
   // points across the log-frequency range gives smooth visuals without
   // being expensive (this re-runs every settings change).
   const N_SAMPLES = 180;
+  const responseDb = engineEqCascade(gains, bandHz, sampleRate ?? DEFAULT_EQ_SAMPLE_RATE);
   const curvePoints: { x: number; y: number }[] = [];
   for (let i = 0; i <= N_SAMPLES; i++) {
     const t = i / N_SAMPLES;
     const logHz = LOG_F_MIN + t * LOG_F_SPAN;
     const hz = Math.pow(10, logHz);
-    const db = totalResponseDb(hz, gains, bandHz);
+    const db = responseDb(hz);
     curvePoints.push({ x: PAD_LEFT + t * plotW, y: localDbToY(db) });
   }
   const curvePath = curvePoints

@@ -27,9 +27,13 @@ import { WaveformView } from "./Waveform";
 import { PlayPauseGlyph, ReturnToStartButton } from "./TransportGlyph";
 import { useTrackReorder } from "../hooks/useTrackReorder";
 import { PresetIcon, PRESET_ACCENT } from "./PresetIcon";
-import { effectiveLoudnessTarget } from "../lib/effective-settings";
-import { standardDeliverySpecLabel, standardExportNotes } from "../lib/standard-export";
+import {
+  standardDeliverySpecLabel,
+  standardExportNotes,
+  standardLoudnessTarget,
+} from "../lib/standard-export";
 import { api } from "../lib/api";
+import { renderProgressText } from "../lib/render-progress";
 import { MasterOutPanel } from "./RightRail";
 import { DisabledReason, PanelResetButton } from "./fields";
 import { formatDuration } from "../lib/time-format";
@@ -337,9 +341,12 @@ function StandardRightRail({
   // U10 — Create Master is disabled by three separate conditions; before this
   // it explained only one of them, and only on hover. The most common case
   // (no analysis yet) had no explanation at all.
+  // Repair R4: one export at a time across Track and Album, so an Album
+  // export running counts here too.
+  const anyExportRunning = tm.isExporting || tm.albumRendering;
   const createMasterDisabled =
-    !tm.selectedAnalysis || tm.isExporting || tm.isRendering;
-  const createMasterDisabledReason = tm.isExporting
+    !tm.selectedAnalysis || anyExportRunning || tm.isRendering;
+  const createMasterDisabledReason = anyExportRunning
     ? "An export is already running — it finishes or fails before the next one starts."
     : tm.isRendering
       ? "Unavailable while a render is in progress — they share render state."
@@ -363,11 +370,12 @@ function StandardRightRail({
     ? receipt.outputPath.split(/[\\/]/).pop() ?? receipt.outputPath
     : null;
   const activeRenderProgress =
-    (tm.isRendering || tm.isExporting) && tm.renderProgress
+    (tm.isRendering || anyExportRunning) && tm.renderProgress
       ? {
           percent: Math.round(
             Math.max(0, Math.min(1, tm.renderProgress.fraction)) * 100,
           ),
+          fraction: tm.renderProgress.fraction,
           label: `${tm.renderProgress.kind[0].toUpperCase()}${tm.renderProgress.kind.slice(
             1,
           )} render`,
@@ -490,24 +498,27 @@ function StandardRightRail({
           <div className="std-render-progress" role="status" aria-live="polite">
             <div className="std-render-progress-label">
               <span>
-                {activeRenderProgress.label} {activeRenderProgress.percent}%
+                {renderProgressText(activeRenderProgress.label, activeRenderProgress.fraction)}
               </span>
-              <button
-                type="button"
-                className="ghost-btn std-render-cancel"
-                disabled={
-                  !tm.renderProgress ||
+              {/* Repair R4: no Cancel once the file is written. */}
+              {!tm.renderProgress?.finishing && (
+                <button
+                  type="button"
+                  className="ghost-btn std-render-cancel"
+                  disabled={
+                    !tm.renderProgress ||
+                    tm.cancelRequestedJobId === tm.renderProgress.job_id
+                  }
+                  onClick={() => {
+                    void tm.cancelActiveRender();
+                  }}
+                >
+                  {tm.renderProgress &&
                   tm.cancelRequestedJobId === tm.renderProgress.job_id
-                }
-                onClick={() => {
-                  void tm.cancelActiveRender();
-                }}
-              >
-                {tm.renderProgress &&
-                tm.cancelRequestedJobId === tm.renderProgress.job_id
-                  ? "Cancelling..."
-                  : "Cancel"}
-              </button>
+                    ? "Cancelling..."
+                    : "Cancel"}
+                </button>
+              )}
             </div>
             <div
               className="std-render-progress-track"
@@ -597,6 +608,9 @@ export function StandardView({
   onEnterAdvanced: () => void;
 }) {
   const s = tm.selectedSettings;
+  // Beta-fix S3: the target Standard auditions and exports (stored settings
+  // snapped to Low/Medium/High), not the raw stored target.
+  const standardTarget = standardLoudnessTarget(s);
   const canUseMaster = tm.selectedAnalysis != null;
   const sourceLufs = tm.selectedAnalysis?.lufs_integrated ?? null;
   // Knob arc follows the active style's tone (Knob's red/gold/cyan are the
@@ -630,7 +644,7 @@ export function StandardView({
           <TrackIdentity name={tm.selectedTrack?.display_name ?? "No track"} standard />
           <p className="std-source">
             {sourceLufs != null
-              ? sourceLufsCopy(sourceLufs, effectiveLoudnessTarget(s))
+              ? sourceLufsCopy(sourceLufs, standardTarget)
               : tm.isAnalyzing
                 ? "Analyzing source…"
                 : "Source not analyzed yet"}
@@ -747,13 +761,13 @@ export function StandardView({
               3 · Loudness
               <PanelResetButton
                 label="Reset loudness to Low"
-                disabled={targetToLoudness(effectiveLoudnessTarget(s)) === "low"}
+                disabled={targetToLoudness(standardTarget) === "low"}
                 onClick={() => tm.setLoudnessTarget(-14)}
               />
             </span>
             <span className="std-step-hint">Choose your target loudness.</span>
             <LoudnessSegmented
-              targetLufs={effectiveLoudnessTarget(s)}
+              targetLufs={standardTarget}
               onSelect={tm.setLoudnessTarget}
             />
           </div>

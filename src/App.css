@@ -1396,24 +1396,28 @@ button.primary:disabled {
 }
 
 .wf-db-scale {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
+  /* Beta-fix S11: labels sit at the waveform's true level positions (set
+     inline as top %), centred on their line; the column is exactly as tall
+     as the waveform beside it. */
+  position: relative;
+  flex: none;
   width: 1.7rem;
   font-size: 0.62rem;
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
   text-align: right;
-  padding: 0.25rem 0;
   letter-spacing: 0.02em;
 }
 
 .wf-db-tick {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
   line-height: 1;
   font-weight: 600;
 }
 
-.wf-db-tick-center {
+.wf-db-tick-full {
   color: var(--text-1);
   font-weight: 700;
 }

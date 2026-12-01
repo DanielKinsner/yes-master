@@ -65,7 +65,12 @@ export class EngineWorker {
     if (this.active || this.queue.length === 0) return;
     const next = this.queue.shift()!;
     this.active = { id: ++this.serial, resolve: next.resolve, reject: next.reject };
-    this.timer = setTimeout(() => this.fail(new Error("Processing took too long. Please try a shorter track.")), TIMEOUT_MS);
+    this.timer = setTimeout(() => {
+      const timeout = new Error("Processing took too long. Please try a shorter track.");
+      // Beta-fix S13: lets analytics report "timeout" without reading the text.
+      timeout.name = "ProcessingTimeout";
+      this.fail(timeout);
+    }, TIMEOUT_MS);
     try { this.worker.postMessage({ ...next.job, id: this.active.id }, next.transfer); }
     catch (error) { this.fail(error instanceof Error ? error : new Error(String(error))); }
   }

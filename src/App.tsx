@@ -9,6 +9,8 @@ import { useTrackMaster } from "./hooks/useTrackMaster";
 import { useTrackReorder } from "./hooks/useTrackReorder";
 import { useNavigationMachine } from "./hooks/useNavigationMachine";
 import { useFirstRunGuide } from "./hooks/useFirstRunGuide";
+import { useModalDialogFocus } from "./hooks/useModalDialogFocus";
+import { renderProgressText } from "./lib/render-progress";
 import { StandardView } from "./components/StandardView";
 import { TrackIdentity } from "./components/TrackIdentity";
 import { FirstRunOverlay } from "./components/FirstRunOverlay";
@@ -586,7 +588,11 @@ function App() {
         }
         exportMode={tm.mode === "album" ? "album" : "track"}
         canExport={tm.mode === "album" ? tm.tracks.length > 0 : !!tm.selectedAnalysis}
-        isExporting={tm.mode === "album" ? tm.albumRendering : tm.isExporting}
+        // Repair R4: one export at a time across Track and Album. The rail is
+        // busy (and shows the running job's progress and Cancel) whichever
+        // mode is on screen; it used to read only the flag of the mode shown.
+        isExporting={tm.isExporting || tm.albumRendering}
+        runningExport={tm.isExporting ? "track" : tm.albumRendering ? "album" : null}
         isRendering={tm.isRendering}
         renderProgress={tm.renderProgress}
         renderFeedback={tm.renderFeedback}
@@ -720,10 +726,9 @@ function App() {
       )}
       {selectedExportReceipt && view === "advanced" && (
         <ExportReceiptCard
+          // Beta-fix S4: the receipt carries its own settings, track and
+          // analysis snapshot; the card is never handed the live controls.
           receipt={selectedExportReceipt}
-          track={tm.selectedTrack ?? null}
-          settings={tm.selectedSettings}
-          analysis={tm.selectedAnalysis ?? null}
           onClose={tm.clearExportReceipt}
           // Audit A-03: focus returns to the PERSISTENT rail Export button on
           // every close path — never to a conditional control.
@@ -757,10 +762,16 @@ function App() {
             completeReturnToStandard();
           }}
           onSaveAsPreset={async (name) => {
+            // Repair R9 (sweep): the reset is for the project this dialog was
+            // opened on. If another project was opened while the preset was
+            // saving, keep the preset, close the dialog, and change nothing.
+            const stillCurrent = tm.captureProject();
             // Only reset + switch if the save actually succeeded — the save
             // is async; never discard the user's edits when the write failed.
             const ok = await tm.saveUserPreset(name);
-            if (ok) {
+            if (ok && !stillCurrent()) {
+              nav.cancelReturn();
+            } else if (ok) {
               tm.resetForStandardReturn();
               completeReturnToStandard();
             }
@@ -1157,6 +1168,20 @@ function BackToStandardConfirm({
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const disabled = saving || busy;
+  // Beta-fix S6: the same focus behaviour as the app's other dialogs. Focus
+  // moves in, Tab stays inside, Escape takes the safe choice (stay in
+  // Advanced) and focus returns to the control that opened it. Before S6 focus
+  // stayed behind the dialog and Tab reached the controls under it.
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
+  const restoreFocus = useModalDialogFocus(dialogRef, () => {
+    if (!disabledRef.current) cancel();
+  });
+  const cancel = () => {
+    onCancel();
+    restoreFocus();
+  };
   const handleSave = async () => {
     const trimmed = name.trim();
     if (!trimmed || disabled) return;
@@ -1170,7 +1195,14 @@ function BackToStandardConfirm({
     }
   };
   return (
-    <div className="modal-scrim" role="dialog" aria-modal="true" aria-label="Back to Standard">
+    <div
+      ref={dialogRef}
+      tabIndex={-1}
+      className="modal-scrim"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Back to Standard"
+    >
       <div className="modal-card">
         <h2 className="modal-title">Back to Standard</h2>
         <p className="modal-body">
@@ -1199,7 +1231,7 @@ function BackToStandardConfirm({
           </button>
         </div>
         <div className="modal-actions">
-          <button type="button" className="ghost-btn" disabled={disabled} onClick={onCancel}>Cancel</button>
+          <button type="button" className="ghost-btn" disabled={disabled} onClick={cancel}>Cancel</button>
           <button type="button" className="danger-btn" disabled={disabled} onClick={onReset}>Reset & continue</button>
         </div>
       </div>
@@ -1555,6 +1587,7 @@ function TrackMaster({ tm }: { tm: ReturnType<typeof useTrackMaster> }) {
           onResetTone={tm.resetToneControls}
           onLoudnessTargetProfile={tm.setLoudnessTargetProfile}
           spectrumDb={tm.transport.spectrumDb}
+          sampleRate={tm.selectedTrack?.sample_rate ?? null}
         />
       </div>
     </div>
@@ -1758,7 +1791,7 @@ function SessionStatus({
     progressFraction !== null ? Math.round(progressFraction * 100) : null;
   const statusLabel =
     renderProgress !== null && progressPct !== null
-      ? `Rendering ${renderProgress?.kind ?? ""} ${progressPct}%`
+      ? renderProgressText(`Rendering ${renderProgress.kind}`, renderProgress.fraction)
       : isAnalyzing && analysisProgress
       ? analysisProgress.label
       : isRendering
@@ -2148,6 +2181,7 @@ export function Macros({
   onResetTone,
   onLoudnessTargetProfile,
   spectrumDb,
+  sampleRate = null,
 }: {
   settings: MasteringSettings;
   onIntensity: (v: number) => void;
@@ -2170,6 +2204,8 @@ export function Macros({
   // means no spectrum yet (idle / Original playback); VisualEqPanel
   // simply omits the spectrum layer in that case.
   spectrumDb: number[];
+  // Beta-fix S12: the selected track's rate; the EQ curve is drawn at it.
+  sampleRate?: number | null;
 }) {
   return (
     <section className="macros knobs-row">
@@ -2263,6 +2299,7 @@ export function Macros({
           onEqPoint={onEqPoint}
           compact
           spectrumDb={spectrumDb}
+          sampleRate={sampleRate}
         />
       </div>
       <LoudnessTarget

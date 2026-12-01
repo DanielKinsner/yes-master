@@ -1,0 +1,9 @@
+R11 AFTER the fix
+commit: b1073d2 + the R11 fix and control (committed as the R11 commit)
+command: python docs/reviews/evidence/2026-12-01-beta-fixes/check_comparator.py
+output:
+PASS  known match exits 0  (exit 0: compared 987 fields; 0 differences)
+PASS  one changed PCM checksum exits non-zero  (exit 1: compared 987 fields; 1 differences)
+PASS  a missing output exits non-zero  (exit 1: compared 975 fields; 1 differences)
+PASS  a missing report field exits non-zero  (exit 1: compared 987 fields; 1 differences)
+exit 0

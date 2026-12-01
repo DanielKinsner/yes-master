@@ -1,7 +1,6 @@
 use crate::analysis::{analyze_one_with_progress, nudge_role_by_position, sanitize_lufs};
 use crate::sample_rate::convert_interleaved;
 use crate::types::*;
-use crate::wav_writer::write_wav;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1177,6 +1176,21 @@ pub fn mastering_render_encoded_with_cancel(
     )
 }
 
+/// The points in a render where a cancel request is honoured (beta-fix S7).
+/// Production renders pass a no-op observer; the cancellation tests use it to
+/// raise the cancel flag at exactly one stage.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RenderStage {
+    Decode,
+    Dsp,
+    Tail,
+    SampleRate,
+    Verify,
+    Write,
+    AlbumAssembly,
+}
+
 pub fn mastering_render_format_with_cancel(
     track_id: TrackId,
     source_path: &Path,
@@ -1185,6 +1199,31 @@ pub fn mastering_render_format_with_cancel(
     kind: RenderKind,
     options: RenderJobOptions<'_>,
     encoding: crate::export_format::ExportEncoding,
+) -> CommandResult<RenderJob> {
+    mastering_render_format_staged(
+        track_id,
+        source_path,
+        settings,
+        out_dir,
+        kind,
+        options,
+        encoding,
+        &|_| {},
+    )
+}
+
+/// `mastering_render_format_with_cancel` with a stage observer (tests only).
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub fn mastering_render_format_staged(
+    track_id: TrackId,
+    source_path: &Path,
+    settings: &MasteringSettings,
+    out_dir: &Path,
+    kind: RenderKind,
+    options: RenderJobOptions<'_>,
+    encoding: crate::export_format::ExportEncoding,
+    on_stage: &dyn Fn(RenderStage),
 ) -> CommandResult<RenderJob> {
     encoding.validate()?;
     if encoding.needs_sidecar() && !matches!(settings.effective_bit_depth(), 16 | 24 | 32) {
@@ -1247,9 +1286,29 @@ pub fn mastering_render_format_with_cancel(
     let t_render_start = std::time::Instant::now();
     let stage_ms = |t: std::time::Instant| t.elapsed().as_millis();
 
+    // Beta-fix S7: publish the job before the source decode. The first
+    // progress event is what carries the job identity to the interface, and it
+    // used to come only after the decode, so Cancel could not reach a job that
+    // was still decoding a long source.
+    if let Some(cb) = options.on_progress {
+        cb(0.0);
+    }
+    let cancelled_at = |progress: f32| {
+        cancelled_render_job(
+            job_id.clone(),
+            kind,
+            vec![track_id.clone()],
+            progress,
+            started_at_iso.clone(),
+        )
+    };
     let t_stage = std::time::Instant::now();
+    on_stage(RenderStage::Decode);
     let pcm = crate::decode::decode_full(source_path)?;
     let decode_ms = stage_ms(t_stage);
+    if render_cancelled(options.cancel_flag) {
+        return Ok(cancelled_at(0.0));
+    }
     if pcm.samples.is_empty() {
         return Err(CommandError::Decode(
             "no samples decoded from source".to_string(),
@@ -1271,9 +1330,7 @@ pub fn mastering_render_format_with_cancel(
     let chunk_samples = CHUNK_FRAMES * channels_max;
     let total_samples = samples.len();
     let mut processed = 0;
-    if let Some(cb) = options.on_progress {
-        cb(0.0);
-    }
+    on_stage(RenderStage::Dsp);
     if render_cancelled(options.cancel_flag) {
         return Ok(cancelled_render_job(
             job_id,
@@ -1324,20 +1381,37 @@ pub fn mastering_render_format_with_cancel(
     // ~3 ms of the master isn't dropped and the output stays sample-aligned
     // with the source. Must run BEFORE sample-rate conversion/measurement.
     let t_stage = std::time::Instant::now();
+    on_stage(RenderStage::Tail);
     chain.flush_render_tail(&mut samples, channels_max);
+    // Beta-fix S7: the final DSP chunk reports 100%, but sample-rate
+    // conversion, verification and the write still follow. Each of them
+    // honours a cancel request now, not only the DSP loop.
+    if render_cancelled(options.cancel_flag) {
+        return Ok(cancelled_at(1.0));
+    }
 
     let requested_rate = render_settings.effective_sample_rate(pcm.sample_rate);
     let rendered_sample_rate = encoding.delivery_rate(requested_rate);
+    on_stage(RenderStage::SampleRate);
     if rendered_sample_rate != pcm.sample_rate {
-        samples = convert_interleaved(
+        samples = match crate::sample_rate::convert_interleaved_cancellable(
             &samples,
             pcm.sample_rate,
             rendered_sample_rate,
             pcm.channels,
-        )?;
+            || render_cancelled(options.cancel_flag),
+        ) {
+            Ok(converted) => converted,
+            Err(_) if render_cancelled(options.cancel_flag) => return Ok(cancelled_at(1.0)),
+            Err(error) => return Err(error),
+        };
+    }
+    if render_cancelled(options.cancel_flag) {
+        return Ok(cancelled_at(1.0));
     }
     let tail_and_src_ms = stage_ms(t_stage);
     let t_stage = std::time::Instant::now();
+    on_stage(RenderStage::Verify);
 
     // Final-rate qualified peak preparation, optional LUFS landing, then exact
     // deterministic delivery verification. Every delivered sample is scanned;
@@ -1418,6 +1492,7 @@ pub fn mastering_render_format_with_cancel(
     // export), the write diverts to a `__{n}` sibling — report where the
     // render actually landed.
     let t_stage = std::time::Instant::now();
+    on_stage(RenderStage::Write);
     let actual_out_path = if let Some(encoder) = encoder.as_ref() {
         crate::export_encoding::write(
             encoder,
@@ -1446,12 +1521,15 @@ pub fn mastering_render_format_with_cancel(
             options.cancel_flag,
         )
     } else {
-        write_wav(
+        // Beta-fix S7: the same writer with its cancel check, so a long WAV
+        // write stops (and removes its temporary file) when cancelled.
+        crate::wav_writer::write_wav_with_cancel(
             &out_path,
             &samples,
             rendered_sample_rate,
             pcm.channels,
             bit_depth,
+            options.cancel_flag,
         )
     };
     let actual_out_path = match actual_out_path {

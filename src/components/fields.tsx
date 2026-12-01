@@ -115,6 +115,14 @@ export function NumberField({
     }
   }, [value, draft]);
   const commitDraft = (raw: string) => {
+    // Repair R6: a cleared field means Auto, but only once the edit is
+    // committed; until then the empty draft is local, so Escape can still
+    // restore the value from before the edit.
+    if (raw.trim() === "") {
+      if (value !== null) onChange(null);
+      setDraft(null);
+      return;
+    }
     const parsed = parseFloat(raw);
     if (!Number.isFinite(parsed)) {
       setDraft(null);
@@ -123,6 +131,22 @@ export function NumberField({
     const clamped = Math.max(min, Math.min(max, parsed));
     if (clamped !== value) onChange(clamped);
     setDraft(null);
+  };
+  // Beta-fix S5: `blur()` fires the blur handler synchronously, while the
+  // input still shows the typed text (the cleared draft only renders after).
+  // So Escape used to commit what it meant to discard, and Enter committed
+  // twice. A key that has already settled the edit marks the blur it causes
+  // as handled. Tab and a pointer blur are not keyed here and commit once.
+  const blurSettledByKey = useRef(false);
+  const settleByKey = (input: HTMLInputElement, commit: boolean) => {
+    if (commit) commitDraft(input.value);
+    else setDraft(null);
+    blurSettledByKey.current = true;
+    try {
+      input.blur();
+    } finally {
+      blurSettledByKey.current = false;
+    }
   };
   return (
     <div
@@ -216,22 +240,15 @@ export function NumberField({
           value={draft !== null ? draft : value ?? ""}
           aria-label={`${label} value`}
           placeholder={autoLabel.toLowerCase()}
-          onChange={(e) => {
-            if (e.target.value === "") {
-              onChange(null);
-              setDraft(null);
-            } else {
-              setDraft(e.target.value);
-            }
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={(e) => {
+            if (!blurSettledByKey.current) commitDraft(e.target.value);
           }}
-          onBlur={(e) => commitDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
-              commitDraft((e.target as HTMLInputElement).value);
-              (e.target as HTMLInputElement).blur();
+              settleByKey(e.currentTarget, true);
             } else if (e.key === "Escape") {
-              setDraft(null);
-              (e.target as HTMLInputElement).blur();
+              settleByKey(e.currentTarget, false);
             }
           }}
           title={

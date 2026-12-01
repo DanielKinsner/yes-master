@@ -4,8 +4,10 @@ import { PresetIcon, PRESET_ACCENT } from "../components/PresetIcon";
 import { STANDARD_LOUDNESS, STANDARD_STYLES, type StandardStyleId } from "../lib/standard-mapping";
 import { CLIP_SECONDS, neighbours, PreviewEngine, type Analysis, type Excerpt, type Measurement, type RenderSettings, type Stage } from "./processing";
 import { auditionBuffer, ComparisonPlayer, type Side } from "./player";
+import { volumeMatchGains } from "./volume-match";
 import { decodeAtSourceRate, playbackContext } from "./decode";
 import { minutesBucket, trackTryIt } from "./analytics";
+import { DEMO_FILE_ACCEPT, fileFormatCategory, type LoadErrorReason } from "./analytics-props";
 import { AnalysisOrb } from "../components/AnalysisOrb";
 import { MORPH_MS } from "../lib/analysis-orb";
 import { prefersReducedMotion } from "../lib/motion";
@@ -19,19 +21,6 @@ const TARGETS = STANDARD_LOUDNESS.map(l => l.lufs);
 const SEEK_STEP = 5;
 const fmt = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 const kHz = (rate: number) => `${(rate / 1000).toString().replace(/\.0$/, "")} kHz`;
-
-/** Volume match: both sides play at ONE fixed reference level that does not move with the
- *  loudness target: the loudest the ORIGINAL can be lifted to without its true peak crossing
- *  −1 dBTP. The original always gets that lift; the master is trimmed (or lifted, capped by its
- *  own headroom) to meet it. Changing Low/Medium/High then changes the sound, not the volume.
- *  Returns [originalGain, masteredGain]. */
-export const level = (source: Measurement | null, output: Measurement | null, match: boolean): [number, number] => {
-  if (!match || !source || !output || source.lufs <= -70 || output.lufs <= -70) return [1, 1];
-  const liftDb = Math.max(0, -1 - source.tp);
-  const referenceLufs = source.lufs + liftDb;
-  const masterDb = Math.min(referenceLufs - output.lufs, Math.max(0, -1 - output.tp));
-  return [Math.pow(10, liftDb / 20), Math.pow(10, masterDb / 20)];
-};
 
 /** A small (i) that reveals text on hover or focus; the text is in the DOM for screen readers. */
 function Info({ label, children }: { label: string; children: React.ReactNode }) {
@@ -121,13 +110,23 @@ export default function TryItModal({ onClose }: { onClose: () => void }) {
     accepted.current = null; excerpt.current = null;
     setTrack(null); setResult(null); setPlaying(false); setPosition(0); setStage(null); setFileName(file.name);
     setError(null); setLoading(true); setUpdating(false);
-    trackTryIt("load_start", { format: file.name.split(".").pop()?.toLowerCase() ?? "" });
+    // Beta-fix S13: a supported extension or "unknown", never the name.
+    const format = fileFormatCategory(file.name);
+    trackTryIt("load_start", { format });
     const started = performance.now();
+    let failedAt: LoadErrorReason = "decode";
     try {
       const { audio: decoded, fileRate, decodedRate } = await decodeAtSourceRate(await file.arrayBuffer());
       if (current !== epoch.current) return;
-      if (decoded.numberOfChannels > 2) throw new Error("Please choose a mono or stereo mix.");
-      if (decoded.duration < 0.5) throw new Error("Please choose at least half a second of audio.");
+      if (decoded.numberOfChannels > 2) {
+        failedAt = "channels";
+        throw new Error("Please choose a mono or stereo mix.");
+      }
+      if (decoded.duration < 0.5) {
+        failedAt = "too_short";
+        throw new Error("Please choose at least half a second of audio.");
+      }
+      failedAt = "analysis";
       const audio = new ComparisonPlayer(playbackContext(decodedRate));
       player.current = audio;
       const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
@@ -143,14 +142,18 @@ export default function TryItModal({ onClose }: { onClose: () => void }) {
       setMorphing(motion.current);
       continuous.current = false;
       setStart(loaded.start);
-      trackTryIt("loaded", { format: file.name.split(".").pop()?.toLowerCase() ?? "", length: minutesBucket(loaded.duration), rate: decodedRate, channels: decoded.numberOfChannels, analysis_s: Math.round(loaded.seconds * 10) / 10, total_s: Math.round((performance.now() - started) / 100) / 10, workers: preview.workerCount });
+      trackTryIt("loaded", { format, length: minutesBucket(loaded.duration), rate: decodedRate, channels: decoded.numberOfChannels, analysis_s: Math.round(loaded.seconds * 10) / 10, total_s: Math.round((performance.now() - started) / 100) / 10, workers: preview.workerCount });
     } catch (reason) {
       if (current === epoch.current) {
         engine.current?.close(); engine.current = null;
         player.current?.close(); player.current = null;
         const message = reason instanceof Error && reason.message ? reason.message : "Couldn't read that file. Try a WAV, MP3, FLAC or M4A.";
         setError(message);
-        trackTryIt("load_error", { message: message.slice(0, 80) });
+        // Beta-fix S13: which step failed, never the message text (it can
+        // repeat a file name or a browser decoder's wording).
+        const category: LoadErrorReason =
+          reason instanceof Error && reason.name === "ProcessingTimeout" ? "timeout" : failedAt;
+        trackTryIt("load_error", { reason: category });
       }
     } finally { if (current === epoch.current) { setLoading(false); setStage(null); } }
   }, []);
@@ -179,7 +182,7 @@ export default function TryItModal({ onClose }: { onClose: () => void }) {
         if (!reply || obsolete || current !== epoch.current) return;
         const reset = !accepted.current || accepted.current.settings.start !== reply.settings.start;
         audio.setBuffers(excerpt.current.buffer, auditionBuffer(audio.context, reply.mastered, reply.channels, reply.sampleRate), reset,
-          selection.current.side, level(data.source, reply.output, selection.current.match));
+          selection.current.side, volumeMatchGains(data.source, reply.output, selection.current.match));
         accepted.current = { settings: reply.settings, output: reply.output, source: data.source };
         setResult(accepted.current); setUpdating(false); setPosition(audio.position);
         preview.prefetch(neighbours(settings, STYLE_KINDS, TARGETS));
@@ -199,7 +202,7 @@ export default function TryItModal({ onClose }: { onClose: () => void }) {
       catch { setError("Playback couldn't start. Press Play to try again."); }
     }
   }, []);
-  useEffect(() => { player.current?.select(side, level(result?.source ?? null, result?.output ?? null, match)); }, [side, match, result]);
+  useEffect(() => { player.current?.select(side, volumeMatchGains(result?.source ?? null, result?.output ?? null, match)); }, [side, match, result]);
   useEffect(() => {
     // Presentation only, like the app: the orb's particles fly into the real
     // waveform for one short window; any interaction cuts it early.
@@ -294,7 +297,7 @@ export default function TryItModal({ onClose }: { onClose: () => void }) {
           <div className="tryit-brand">YES Master <span>· Try it on your mix</span></div>
           <button ref={closeButton} type="button" className="tryit-close" onClick={onClose} aria-label="Close">×</button>
         </header>
-        <input ref={fileInput} type="file" hidden accept="audio/*,.wav,.mp3,.flac,.m4a,.aac,.ogg,.aif,.aiff" onChange={event => {
+        <input ref={fileInput} type="file" hidden accept={DEMO_FILE_ACCEPT} onChange={event => {
           const file = event.target.files?.[0]; event.target.value = ""; if (file) void loadFile(file);
         }} />
         {!track && !loading ? (
@@ -338,7 +341,7 @@ export default function TryItModal({ onClose }: { onClose: () => void }) {
               <button type="button" disabled={!ready} aria-pressed={side === "mastered"} onClick={() => { setSide("mastered"); trackTryIt("ab", { side: "mastered" }); }}>Mastered</button>
             </div>
             <label className="tryit-check"><input type="checkbox" checked={match} disabled={!ready} onChange={event => { setMatch(event.target.checked); trackTryIt("match", { on: event.target.checked }); }} /><span>Volume match</span>
-              <Info label="About volume match">Use volume match to preview your original and master at the same volume and compare with more accuracy. Both play at one fixed level, so changing the loudness target changes the sound, not the volume.</Info>
+              <Info label="About volume match">Use volume match to preview your original and master at the same volume and compare with more accuracy. Both play at one shared level, the loudest both can reach without clipping, so you hear the difference in sound, not volume.</Info>
             </label>
           </div>
         </div>

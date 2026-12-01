@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import {
   afterEach,
@@ -23,6 +23,7 @@ import type {
   WaveformPeaks,
 } from "../bindings";
 import { lastExportDirectory } from "../lib/export-location";
+import { NO_RECENT_SESSION, restoredSession } from "../lib/recent-session";
 import { SUPPORTED_FORMATS_COPY } from "../lib/supported-formats";
 import {
   playbackErrorMessage,
@@ -38,6 +39,7 @@ const mocks = vi.hoisted(() => {
     importTracks: vi.fn(),
     analyzeTracks: vi.fn(),
     renderTrackPreview: vi.fn(),
+    prepareDemoTrack: vi.fn(),
     renderTrackMaster: vi.fn(),
     prepareWaveform: vi.fn(),
     runExportChecks: vi.fn(),
@@ -360,7 +362,7 @@ function resetApiMocks() {
   mocks.onAnalysisProgress.mockReset();
 
   mocks.api.listUserPresets.mockResolvedValue([]);
-  mocks.api.loadRecentSession.mockResolvedValue(null);
+  mocks.api.loadRecentSession.mockResolvedValue(NO_RECENT_SESSION);
   mocks.api.importTracks.mockResolvedValue([]);
   mocks.api.analyzeTracks.mockImplementation(
     (tracks: Array<{ id: TrackId }>) =>
@@ -549,7 +551,7 @@ describe("useTrackMaster integration dispatches", () => {
 
   it("prewarms the auto-selected track when restoring the recent session", async () => {
     const track = makeTrack("restored-1", "C:/audio/restored.wav");
-    mocks.api.loadRecentSession.mockResolvedValue(makeProjectState(track));
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession(makeProjectState(track)));
 
     const harness = await renderHookHarness();
 
@@ -564,12 +566,12 @@ describe("useTrackMaster integration dispatches", () => {
   it("restores the persisted selected track instead of defaulting to the first (owner smoke F5)", async () => {
     const first = makeTrack("restored-first", "C:/audio/first.wav");
     const second = makeTrack("restored-second", "C:/audio/second.wav");
-    mocks.api.loadRecentSession.mockResolvedValue({
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession({
       ...makeProjectState(first),
       tracks: [first, second],
       track_order: [first.id, second.id],
       selected_track_id: second.id,
-    });
+    }));
 
     const harness = await renderHookHarness();
 
@@ -586,10 +588,10 @@ describe("useTrackMaster integration dispatches", () => {
 
   it("falls back to the first track when the persisted selection is stale", async () => {
     const track = makeTrack("restored-only", "C:/audio/only.wav");
-    mocks.api.loadRecentSession.mockResolvedValue({
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession({
       ...makeProjectState(track),
       selected_track_id: "gone-track-id",
-    });
+    }));
 
     const harness = await renderHookHarness();
 
@@ -4119,7 +4121,7 @@ describe("useTrackMaster integration dispatches", () => {
   });
 
   it("exposes hadPriorSession=false when there is no restorable session", async () => {
-    mocks.api.loadRecentSession.mockResolvedValue(null);
+    mocks.api.loadRecentSession.mockResolvedValue(NO_RECENT_SESSION);
     const harness = await renderHookHarness();
     await waitFor(() => {
       expect(harness.current().hadPriorSession).toBe(false);
@@ -4409,7 +4411,7 @@ describe("staged analysis progress", () => {
   it("merges a late session-restore analysis without evicting imported analysis", async () => {
     const restored = makeTrack("restore-late", "C:/audio/restore-late.wav");
     const imported = makeTrack("import-during-restore", "C:/audio/import-during-restore.wav");
-    mocks.api.loadRecentSession.mockResolvedValue(makeProjectState(restored));
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession(makeProjectState(restored)));
     mocks.api.importTracks.mockResolvedValue([imported]);
 
     const analyzeResolvers: Array<(value: AnalysisResult[]) => void> = [];
@@ -4463,7 +4465,7 @@ describe("staged analysis progress", () => {
 
   it("shows analyzing state while session restore analysis is pending", async () => {
     const restored = makeTrack("restore-pending", "C:/audio/restore-pending.wav");
-    mocks.api.loadRecentSession.mockResolvedValue(makeProjectState(restored));
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession(makeProjectState(restored)));
     let resolveRestore!: (value: AnalysisResult[]) => void;
     mocks.api.analyzeTracks.mockReturnValue(
       new Promise<AnalysisResult[]>((resolve) => {
@@ -4932,6 +4934,779 @@ describe("render progress timer", () => {
   });
 });
 
+describe("Cancel stays available until the render command settles (beta-fix S7)", () => {
+  type ProgressEvent = { job_id: string; fraction: number; kind: "preview" | "master" | "album" };
+  function captureProgress() {
+    let emit: ((evt: ProgressEvent) => void) | undefined;
+    mocks.onRenderProgress.mockImplementation((cb) => {
+      emit = cb;
+      return Promise.resolve(() => {});
+    });
+    return (evt: ProgressEvent) => emit!(evt);
+  }
+  function deferredJob() {
+    let resolve!: (job: RenderJob) => void;
+    const promise = new Promise<RenderJob>((res) => {
+      resolve = res;
+    });
+    return { promise, resolve };
+  }
+  function job(status: RenderJob["status"], paths: string[] = []): RenderJob {
+    return {
+      id: "job-7",
+      job_id: "job-7",
+      kind: "master",
+      target_tracks: ["s7"],
+      status,
+      progress: 1,
+      started_at_iso: "2026-12-01T00:00:00Z",
+      output_paths: paths,
+      measurements: null,
+    };
+  }
+  async function exportInFlight() {
+    const emit = captureProgress();
+    const track = makeTrack("s7", "C:/audio/s7.wav");
+    mocks.api.importTracks.mockResolvedValueOnce([track]);
+    mocks.save.mockResolvedValue("C:/exports/s7.wav");
+    mocks.api.runExportChecks.mockResolvedValue([]);
+    const reply = deferredJob();
+    mocks.api.renderTrackMaster.mockReturnValueOnce(reply.promise);
+    const harness = await renderHookHarness();
+    await act(async () => {
+      await harness.current().importFiles([track.path]);
+    });
+    let done!: Promise<void>;
+    await act(async () => {
+      done = harness.current().exportMaster();
+    });
+    await waitFor(() => {
+      expect(mocks.api.renderTrackMaster).toHaveBeenCalled();
+    });
+    return { harness, emit, reply, done: () => done };
+  }
+
+  it("keeps the job and Cancel through the work after 100%, and clears them when the command settles", async () => {
+    const { harness, emit, reply, done } = await exportInFlight();
+    try {
+      await act(async () => {
+        emit({ job_id: "job-7", fraction: 0.5, kind: "master" });
+        emit({ job_id: "job-7", fraction: 1, kind: "master" });
+      });
+      // Well past the old 600 ms clear: still converting, verifying, writing.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 800));
+      });
+      expect(harness.current().renderProgress).toEqual({
+        job_id: "job-7",
+        fraction: 1,
+        kind: "master",
+      });
+      expect(harness.current().isExporting).toBe(true);
+
+      await act(async () => {
+        await harness.current().cancelActiveRender();
+      });
+      expect(mocks.api.cancelRender).toHaveBeenCalledWith("job-7");
+      expect(harness.current().cancelRequestedJobId).toBe("job-7");
+
+      await act(async () => {
+        reply.resolve(job({ status: "cancelled" }));
+        await done();
+      });
+      expect(harness.current().renderProgress).toBeNull();
+      expect(harness.current().cancelRequestedJobId).toBeNull();
+      expect(harness.current().isExporting).toBe(false);
+      expect(harness.current().renderFeedback?.kind).toBe("master");
+      expect(harness.current().lastExportReceipt).toBeNull();
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  }, 10_000);
+
+  it("clears the bar the moment a finished export settles", async () => {
+    const { harness, emit, reply, done } = await exportInFlight();
+    try {
+      await act(async () => {
+        emit({ job_id: "job-7", fraction: 1, kind: "master" });
+      });
+      await act(async () => {
+        reply.resolve(job({ status: "done" }, ["C:/exports/s7.wav"]));
+        await done();
+      });
+      expect(harness.current().renderProgress).toBeNull();
+      expect(harness.current().lastExportReceipt?.outputPath).toBe("C:/exports/s7.wav");
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  });
+
+  it("leaves no stuck bar or Cancel when a project is opened while an export runs (with S2's guard)", async () => {
+    const { harness, emit, reply, done } = await exportInFlight();
+    try {
+      await act(async () => {
+        emit({ job_id: "job-7", fraction: 0.4, kind: "master" });
+      });
+      const next = makeTrack("s7-next", "C:/audio/s7-next.wav");
+      mocks.open.mockResolvedValueOnce("C:/projects/next.ams.json");
+      mocks.api.loadProject.mockResolvedValueOnce(makeProjectState(next));
+      await act(async () => {
+        await harness.current().openProjectFromDisk();
+      });
+      expect(harness.current().selectedTrackId).toBe(next.id);
+      // The old project's export keeps running and can still be cancelled.
+      expect(harness.current().renderProgress?.job_id).toBe("job-7");
+      await act(async () => {
+        emit({ job_id: "job-7", fraction: 1, kind: "master" });
+      });
+      await act(async () => {
+        reply.resolve(job({ status: "done" }, ["C:/exports/s7.wav"]));
+        await done();
+      });
+      expect(harness.current().renderProgress).toBeNull();
+      expect(harness.current().cancelRequestedJobId).toBeNull();
+      expect(harness.current().isExporting).toBe(false);
+      expect(harness.current().lastExportReceipt).toBeNull();
+      // And it stays that way: no late timer brings it back.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+      });
+      expect(harness.current().renderProgress).toBeNull();
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  }, 10_000);
+
+  it("keeps an album render's bar through its final assembly too", async () => {
+    const emit = captureProgress();
+    const tracks = [makeTrack("al-1", "C:/audio/al-1.wav"), makeTrack("al-2", "C:/audio/al-2.wav")];
+    mocks.api.importTracks.mockResolvedValueOnce(tracks);
+    mocks.open.mockResolvedValue("C:/exports/album");
+    mocks.api.planAlbum.mockResolvedValue({
+      title: "A",
+      tracks: tracks.map((t, i) => ({ track_id: t.id, position: i + 1 })),
+      transitions: [],
+    } as unknown as AlbumPlan);
+    let resolveAlbum!: (report: unknown) => void;
+    mocks.api.renderAlbumPlan.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveAlbum = resolve;
+      }),
+    );
+    const harness = await renderHookHarness();
+    try {
+      await act(async () => {
+        await harness.current().importFiles(tracks.map((t) => t.path));
+      });
+      await act(async () => {
+        harness.current().setMode("album");
+      });
+      let done!: Promise<void>;
+      await act(async () => {
+        done = harness.current().exportAlbumPlan();
+      });
+      await waitFor(() => {
+        expect(mocks.api.renderAlbumPlan).toHaveBeenCalled();
+      });
+      await act(async () => {
+        emit({ job_id: "album-7", fraction: 1, kind: "album" });
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 800));
+      });
+      expect(harness.current().renderProgress?.job_id).toBe("album-7");
+      expect(harness.current().albumRendering).toBe(true);
+      await act(async () => {
+        resolveAlbum({
+          job_id: "album-7",
+          status: { status: "done" },
+          album_wav_path: "C:/exports/album/A.wav",
+          manifest_path: "C:/exports/album/metadata/manifest.json",
+          tracks: [],
+        });
+        await done;
+      });
+      expect(harness.current().renderProgress).toBeNull();
+      expect(harness.current().albumRendering).toBe(false);
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  }, 10_000);
+});
+
+describe("Standard auditions the recipe it exports (beta-fix S3)", () => {
+  type Sent = MasteringSettings;
+  const recipe = (s: Sent) => ({
+    profile: s.delivery_profile,
+    target: s.advanced.lufs_offset_db,
+    ceiling: s.advanced.ceiling_dbtp,
+  });
+
+  for (const profile of ["broadcast-us", "apple-music"] as const) {
+    it(`${profile} chosen in Advanced: preparation, playback, live edits and export agree in Standard`, async () => {
+      let playbackHandler: ((tick: Record<string, unknown>) => void) | undefined;
+      mocks.onPlaybackTick.mockImplementation((handler) => {
+        playbackHandler = handler;
+        return Promise.resolve(() => {});
+      });
+      const track = makeTrack(`std-${profile}`, `C:/audio/${profile}.wav`);
+      mocks.api.importTracks.mockResolvedValueOnce([track]);
+      mocks.save.mockResolvedValue(`C:/exports/${profile}.wav`);
+      mocks.api.renderTrackMaster.mockResolvedValue({
+        id: "job",
+        job_id: "job",
+        kind: "master",
+        target_tracks: [track.id],
+        status: { status: "done" },
+        progress: 1,
+        started_at_iso: "2026-12-01T00:00:00Z",
+        output_paths: [`C:/exports/${profile}.wav`],
+        measurements: null,
+      } satisfies RenderJob);
+      mocks.api.runExportChecks.mockResolvedValue([]);
+      const harness = await renderHookHarness();
+      try {
+        await act(async () => {
+          await harness.current().importFiles([track.path]);
+        });
+        // Advanced: pick the profile.
+        await act(async () => {
+          harness.current().setDeliveryProfile(profile);
+        });
+        expect(harness.current().selectedSettings.delivery_profile).toBe(profile);
+
+        // Standard view.
+        await act(async () => {
+          harness.current().setForceWysiwyg(true);
+        });
+        await waitFor(() => {
+          expect(mocks.api.preparePreviewLevel).toHaveBeenCalled();
+        });
+        const prepared = (mocks.api.preparePreviewLevel as Mock).mock.calls.at(-1)![3] as Sent;
+        const expected = { profile: "custom", target: -14, ceiling: -1 };
+        expect(recipe(prepared)).toEqual(expected);
+        // The format stays what the stored profile resolves to (48 kHz / 24-bit).
+        expect(prepared.advanced.target_sample_rate).toBe(48_000);
+        expect(prepared.advanced.bit_depth).toBe(24);
+
+        // Playback.
+        await act(async () => {
+          await harness.current().setPlaybackKind("master");
+        });
+        await act(async () => {
+          await harness.current().togglePlay();
+        });
+        const played = (mocks.api.playMaster as Mock).mock.calls.at(-1)![2] as Sent;
+        expect(recipe(played)).toEqual(expected);
+        expect(played.advanced.target_sample_rate).toBe(48_000);
+
+        // A live edit while the master plays.
+        await act(async () => {
+          playbackHandler?.({
+            track_id: track.id,
+            position_sec: 1,
+            is_playing: true,
+            is_loaded: true,
+            peak_dbfs: -6,
+            gr_low_db: -120,
+            gr_mid_db: -120,
+            gr_high_db: -120,
+            lufs_momentary: -14,
+            lufs_integrated: -14,
+          });
+        });
+        (mocks.api.updateChain as Mock).mockClear();
+        await act(async () => {
+          harness.current().setIntensity(0.7);
+        });
+        await waitFor(() => {
+          expect(mocks.api.updateChain).toHaveBeenCalled();
+        });
+        const updated = (mocks.api.updateChain as Mock).mock.calls.at(-1)![0] as Sent;
+        expect(recipe(updated)).toEqual(expected);
+        expect(updated.intensity).toBe(0.7);
+
+        // Export (Standard's Create Master).
+        await act(async () => {
+          await harness.current().exportStandardMaster();
+        });
+        const rendered = (mocks.api.renderTrackMaster as Mock).mock.calls.at(-1)![2] as Sent;
+        expect(recipe(rendered)).toEqual(expected);
+
+        // Stored settings untouched; back in Advanced the profile is audible again.
+        expect(harness.current().selectedSettings.delivery_profile).toBe(profile);
+        (mocks.api.updateChain as Mock).mockClear();
+        await act(async () => {
+          harness.current().setForceWysiwyg(false);
+        });
+        await waitFor(() => {
+          expect(mocks.api.updateChain).toHaveBeenCalled();
+        });
+        const advanced = (mocks.api.updateChain as Mock).mock.calls.at(-1)![0] as Sent;
+        expect(advanced.delivery_profile).toBe(profile);
+        expect(harness.current().selectedSettings.delivery_profile).toBe(profile);
+      } finally {
+        await act(async () => {
+          harness.root.unmount();
+        });
+      }
+    });
+  }
+});
+
+describe("useTrackMaster project replacement (beta-fix S2)", () => {
+  function deferredValue<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (err: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  function projectWith(
+    track: ImportedTrack,
+    settings: Partial<MasteringSettings> = {},
+  ): ProjectState {
+    return {
+      ...makeProjectState(track),
+      track_settings: { [track.id]: { ...DEFAULT_SETTINGS, ...settings } },
+    };
+  }
+
+  async function openProject(
+    harness: Awaited<ReturnType<typeof renderHookHarness>>,
+    state: ProjectState,
+    path = "C:/projects/next.ams.json",
+  ) {
+    mocks.open.mockResolvedValueOnce(path);
+    mocks.api.loadProject.mockResolvedValueOnce(state);
+    await act(async () => {
+      await harness.current().openProjectFromDisk();
+    });
+  }
+
+  it("clears Undo: after opening B, Undo cannot bring back A's settings", async () => {
+    const a = makeTrack("project-a", "C:/audio/a.wav");
+    const b = makeTrack("project-b", "C:/audio/b.wav");
+    const harness = await renderHookHarness();
+    try {
+      await openProject(harness, projectWith(a, { intensity: 0.3 }));
+      await act(async () => {
+        harness.current().setIntensity(0.9);
+      });
+      expect(harness.current().canUndo).toBe(true);
+
+      await openProject(harness, projectWith(b, { intensity: 0.6 }));
+      expect(harness.current().canUndo).toBe(false);
+      expect(harness.current().canRedo).toBe(false);
+      await act(async () => {
+        harness.current().undo();
+      });
+      expect(harness.current().tracks.map((t) => t.id)).toEqual([b.id]);
+      expect(harness.current().selectedSettings.intensity).toBe(0.6);
+
+      // The first edit after the switch is its own undo step (the coalescing
+      // window was reset), and it undoes to B, never to A.
+      await act(async () => {
+        harness.current().setIntensity(0.2);
+      });
+      await act(async () => {
+        harness.current().undo();
+      });
+      expect(harness.current().selectedSettings.intensity).toBe(0.6);
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  });
+
+  it("stops the old project's playback when a project is opened mid-play", async () => {
+    let playbackHandler: ((tick: Record<string, unknown>) => void) | undefined;
+    mocks.onPlaybackTick.mockImplementation((handler) => {
+      playbackHandler = handler;
+      return Promise.resolve(() => {});
+    });
+    const a = makeTrack("playing-a", "C:/audio/playing-a.wav");
+    const b = makeTrack("playing-b", "C:/audio/playing-b.wav");
+    const harness = await renderHookHarness();
+    try {
+      await openProject(harness, projectWith(a));
+      await act(async () => {
+        await harness.current().togglePlay();
+      });
+      expect(mocks.api.playTrack).toHaveBeenCalledWith(a.id, a.path, 0);
+      await act(async () => {
+        playbackHandler?.({
+          track_id: a.id,
+          position_sec: 4,
+          is_playing: true,
+          is_loaded: true,
+          peak_dbfs: -6,
+          gr_low_db: -120,
+          gr_mid_db: -120,
+          gr_high_db: -120,
+          lufs_momentary: -14,
+          lufs_integrated: -14,
+        });
+      });
+      expect(harness.current().transport.isPlaying).toBe(true);
+      mocks.api.stopPlayback.mockClear();
+
+      await openProject(harness, projectWith(b));
+      expect(mocks.api.stopPlayback).toHaveBeenCalled();
+      expect(harness.current().transport.isPlaying).toBe(false);
+      expect(harness.current().transport.currentTimeSec).toBe(0);
+      expect(harness.current().selectedTrackId).toBe(b.id);
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  });
+
+  it("drops the old analysis, waveform and native profile when a repeated track id fails to re-analyse", async () => {
+    const shared = makeTrack("repeated-id", "C:/audio/repeated.wav");
+    const harness = await renderHookHarness();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      await openProject(harness, projectWith(shared));
+      expect(harness.current().selectedAnalysis?.track_id).toBe(shared.id);
+      expect(harness.current().selectedWaveform?.track_id).toBe(shared.id);
+
+      mocks.api.analyzeTracks.mockRejectedValueOnce(new Error("source moved"));
+      mocks.api.prepareWaveform.mockRejectedValueOnce(new Error("source moved"));
+      await openProject(harness, projectWith({ ...shared, path: "C:/moved/repeated.wav" }));
+
+      expect(harness.current().selectedTrackId).toBe(shared.id);
+      expect(harness.current().selectedAnalysis).toBeUndefined();
+      expect(harness.current().selectedWaveform).toBeUndefined();
+      expect(harness.current().analysisByTrackId).toEqual({});
+      expect(mocks.api.evictSourceProfile).toHaveBeenCalledWith(shared.id);
+      // The eviction lands before the new project's analysis starts.
+      const evictOrder = (mocks.api.evictSourceProfile as Mock).mock.invocationCallOrder.at(-1)!;
+      const analyzeOrder = (mocks.api.analyzeTracks as Mock).mock.invocationCallOrder.at(-1)!;
+      expect(evictOrder).toBeLessThan(analyzeOrder);
+    } finally {
+      warn.mockRestore();
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  });
+
+  it("clears the old project's receipt and loop region", async () => {
+    const a = makeTrack("receipt-a", "C:/audio/receipt-a.wav");
+    const b = makeTrack("receipt-b", "C:/audio/receipt-b.wav");
+    mocks.save.mockResolvedValue("C:/exports/receipt-a.wav");
+    mocks.api.renderTrackMaster.mockResolvedValue({
+      id: "job-a",
+      job_id: "job-a",
+      kind: "master",
+      target_tracks: [a.id],
+      status: { status: "done" },
+      progress: 1,
+      started_at_iso: "2026-12-01T00:00:00Z",
+      output_paths: ["C:/exports/receipt-a.wav"],
+      measurements: null,
+    } satisfies RenderJob);
+    mocks.api.runExportChecks.mockResolvedValue([]);
+    const harness = await renderHookHarness();
+    try {
+      await openProject(harness, projectWith(a));
+      await act(async () => {
+        await harness.current().exportMaster();
+      });
+      expect(harness.current().lastExportReceipt?.trackId).toBe(a.id);
+      await act(async () => {
+        await harness.current().setRegion({ start_sec: 1, end_sec: 2 });
+      });
+      expect(harness.current().selectedRegion).not.toBeNull();
+
+      await openProject(harness, projectWith(b));
+      expect(harness.current().lastExportReceipt).toBeNull();
+      expect(harness.current().selectedRegion).toBeNull();
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  });
+
+  it("keeps late completions from the old project out of the new one", async () => {
+    const a = makeTrack("late-a", "C:/audio/late-a.wav");
+    const b = makeTrack("late-b", "C:/audio/late-b.wav");
+    const lateImport = makeTrack("late-import", "C:/audio/late-import.wav");
+    const harness = await renderHookHarness();
+    try {
+      await openProject(harness, projectWith(a));
+
+      // An import and an export of project A are still in flight...
+      const importReply = deferredValue<ImportedTrack[]>();
+      mocks.api.importTracks.mockReturnValueOnce(importReply.promise);
+      let importDone!: Promise<void>;
+      await act(async () => {
+        importDone = harness.current().importFiles([lateImport.path]);
+      });
+      const renderReply = deferredValue<RenderJob>();
+      mocks.save.mockResolvedValueOnce("C:/exports/late-a.wav");
+      mocks.api.renderTrackMaster.mockReturnValueOnce(renderReply.promise);
+      let exportDone!: Promise<void>;
+      await act(async () => {
+        exportDone = harness.current().exportMaster();
+      });
+
+      // ...when project B is opened.
+      await openProject(harness, projectWith(b));
+      expect(harness.current().tracks.map((t) => t.id)).toEqual([b.id]);
+
+      await act(async () => {
+        importReply.resolve([lateImport]);
+        renderReply.resolve({
+          id: "job-late",
+          job_id: "job-late",
+          kind: "master",
+          target_tracks: [a.id],
+          status: { status: "done" },
+          progress: 1,
+          started_at_iso: "2026-12-01T00:00:00Z",
+          output_paths: ["C:/exports/late-a.wav"],
+          measurements: null,
+        });
+        await importDone;
+        await exportDone;
+      });
+
+      expect(harness.current().tracks.map((t) => t.id)).toEqual([b.id]);
+      expect(harness.current().selectedTrackId).toBe(b.id);
+      expect(Object.keys(harness.current().analysisByTrackId)).toEqual([b.id]);
+      expect(harness.current().lastExportReceipt).toBeNull();
+      expect(mocks.api.runExportChecks).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  });
+
+  it("lets only the newest of two overlapping opens report and populate", async () => {
+    const a = makeTrack("overlap-a", "C:/audio/overlap-a.wav");
+    const b = makeTrack("overlap-b", "C:/audio/overlap-b.wav");
+    const harness = await renderHookHarness();
+    const slowAnalysis = deferredValue<AnalysisResult[]>();
+    try {
+      mocks.api.analyzeTracks.mockReturnValueOnce(slowAnalysis.promise);
+      mocks.open.mockResolvedValueOnce("C:/projects/a.ams.json");
+      mocks.api.loadProject.mockResolvedValueOnce(projectWith(a));
+      let firstOpen!: Promise<void>;
+      await act(async () => {
+        firstOpen = harness.current().openProjectFromDisk();
+      });
+      await openProject(harness, projectWith(b), "C:/projects/b.ams.json");
+      await act(async () => {
+        slowAnalysis.resolve([makeAnalysis(a.id)]);
+        await firstOpen;
+      });
+      expect(harness.current().tracks.map((t) => t.id)).toEqual([b.id]);
+      expect(Object.keys(harness.current().analysisByTrackId)).toEqual([b.id]);
+      expect(harness.current().projectFeedback).toEqual({
+        tone: "ok",
+        message: "Project opened from b.ams.json.",
+      });
+      expect(harness.current().isAnyAnalyzing).toBe(false);
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  });
+
+  it("still restores the startup session, with nothing to undo", async () => {
+    const restored = makeTrack("startup", "C:/audio/startup.wav");
+    mocks.api.loadRecentSession.mockResolvedValue(
+      restoredSession(projectWith(restored, { intensity: 0.7 })),
+    );
+    const harness = await renderHookHarness();
+    try {
+      await waitFor(() => {
+        expect(harness.current().selectedAnalysis?.track_id).toBe(restored.id);
+      });
+      expect(harness.current().selectedSettings.intensity).toBe(0.7);
+      expect(harness.current().hadPriorSession).toBe(true);
+      expect(harness.current().canUndo).toBe(false);
+      expect(mocks.api.prewarmDecode).toHaveBeenCalledWith(restored.path);
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  });
+});
+
+describe("useTrackMaster unreadable autosave (beta-fix S1)", () => {
+  // The native side has already moved an unreadable autosave aside (or failed
+  // to) before `load_recent_session` returns; these pin what the hook does
+  // with that answer.
+  async function importAndIdle(harness: Awaited<ReturnType<typeof renderHookHarness>>) {
+    const track = makeTrack("after-unreadable", "C:/audio/after.wav");
+    mocks.api.importTracks.mockResolvedValue([track]);
+    await act(async () => {
+      await harness.current().importFiles([track.path]);
+    });
+    await waitFor(() => {
+      expect(harness.current().isAnalyzing).toBe(false);
+    });
+    await act(async () => {
+      harness.current().setIntensity(0.8);
+    });
+    // Well past the 1.5 s autosave debounce.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1800));
+    });
+  }
+
+  it("keeps autosave off for the run when no copy could be made, and says so once", async () => {
+    mocks.api.loadRecentSession.mockResolvedValue({
+      status: "unreadable",
+      state: null,
+      kept_as: null,
+      autosave_enabled: false,
+    });
+    const harness = await renderHookHarness();
+    try {
+      await waitFor(() => {
+        expect(harness.current().projectFeedback).toEqual({
+          tone: "warn",
+          message:
+            "Your last session could not be reopened, and a copy could not be made. Autosave is off until you restart the app, so the file is not overwritten.",
+        });
+      });
+      expect(harness.current().tracks).toEqual([]);
+      await importAndIdle(harness);
+      expect(mocks.api.autosaveSession).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  }, 10_000);
+
+  it("says a copy was kept and keeps autosaving (the copy is a different file)", async () => {
+    mocks.api.loadRecentSession.mockResolvedValue({
+      status: "unreadable",
+      state: null,
+      kept_as: "session.unreadable-20261201T120000Z.json",
+      autosave_enabled: true,
+    });
+    const harness = await renderHookHarness();
+    try {
+      await waitFor(() => {
+        expect(harness.current().projectFeedback).toEqual({
+          tone: "warn",
+          message:
+            "Your last session could not be reopened. A copy was kept so it is not lost.",
+        });
+      });
+      expect(harness.current().tracks).toEqual([]);
+      await importAndIdle(harness);
+      expect(mocks.api.autosaveSession).toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  }, 10_000);
+
+  it("treats an unsupported schema the same way and restores nothing from it", async () => {
+    mocks.api.loadRecentSession.mockResolvedValue({
+      status: "unsupported_schema",
+      state: null,
+      kept_as: "session.unreadable-20261201T120000Z.json",
+      autosave_enabled: true,
+    });
+    const harness = await renderHookHarness();
+    try {
+      await waitFor(() => {
+        expect(harness.current().projectFeedback?.message).toBe(
+          "Your last session could not be reopened. A copy was kept so it is not lost.",
+        );
+      });
+      expect(harness.current().tracks).toEqual([]);
+      expect(harness.current().hadPriorSession).toBe(false);
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  });
+
+  it("shows no notice for a first run or a restored session", async () => {
+    const harness = await renderHookHarness();
+    try {
+      await waitFor(() => {
+        expect(harness.current().hadPriorSession).toBe(false);
+      });
+      expect(harness.current().projectFeedback).toBeNull();
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  });
+
+  it("keeps the notice and the autosave stop under StrictMode's double start", async () => {
+    // StrictMode runs the mount effect twice. The native side moves the file
+    // on the first call, so the second call honestly reports "none": the
+    // first (cancelled) run is the only one that knows what happened.
+    mocks.api.loadRecentSession
+      .mockResolvedValueOnce({
+        status: "unreadable",
+        state: null,
+        kept_as: null,
+        autosave_enabled: false,
+      })
+      .mockResolvedValue(NO_RECENT_SESSION);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    let current: ReturnType<typeof useTrackMaster> | null = null;
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <StrictMode>
+          <HookHarness onRender={(value) => { current = value; }} />
+        </StrictMode>,
+      );
+    });
+    const harness = {
+      current: () => current!,
+      root,
+      container,
+    };
+    try {
+      expect(mocks.api.loadRecentSession).toHaveBeenCalledTimes(2);
+      await waitFor(() => {
+        expect(harness.current().projectFeedback?.tone).toBe("warn");
+      });
+      await importAndIdle(harness);
+      expect(mocks.api.autosaveSession).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+    }
+  }, 10_000);
+});
+
 describe("useTrackMaster analysis-complete autosave (Q29)", () => {
   it("fires an explicit autosave on the analysis-complete edge, not just via the debounce", async () => {
     const track = makeTrack("analyzed-1", "C:/audio/analyzed.wav");
@@ -5113,5 +5888,1096 @@ describe("listening follow-through", () => {
     expect(mocks.api.playTrack).not.toHaveBeenCalled();
     await act(async()=>{pending.resolve();});
     await act(async()=>harness.root.unmount());
+  });
+});
+
+// Repair R3: the user's latest action wins, and old work never lands in the
+// new project. These began as the independent re-audit's six ordering probes
+// (test-output/reaudit-probes-86cef198/probes.txt), which asserted the faulty
+// behaviour and passed; here each asserts the correct behaviour.
+describe("project replacement: the user's latest action wins (repair R3)", () => {
+  const a = makeTrack("old", "C:/a.wav");
+  const b = makeTrack("new", "C:/b.wav");
+
+  async function open(
+    h: Awaited<ReturnType<typeof renderHookHarness>>,
+    track: ImportedTrack,
+    state: ProjectState = makeProjectState(track),
+  ) {
+    mocks.open.mockResolvedValueOnce(`${track.id}.ams.json`);
+    mocks.api.loadProject.mockResolvedValueOnce(state);
+    await act(async () => {
+      await h.current().openProjectFromDisk();
+    });
+  }
+
+  async function clean(h: Awaited<ReturnType<typeof renderHookHarness>>) {
+    await act(async () => {
+      h.root.unmount();
+    });
+  }
+
+
+  it("review regression: a failed open during startup cannot erase a healthy autosave", async () => {
+    const restore = deferred<ReturnType<typeof restoredSession>>();
+    mocks.api.loadRecentSession.mockReturnValueOnce(restore.promise);
+    const h = await renderHookHarness();
+    try {
+      mocks.open.mockResolvedValueOnce("B.ams.json");
+      mocks.api.loadProject.mockRejectedValueOnce(new Error("B is no longer on disk"));
+      await act(async () => { await h.current().openProjectFromDisk(); });
+      await act(async () => { restore.resolve(restoredSession(makeProjectState(a))); });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 1650)); });
+      const writes = mocks.api.autosaveSession.mock.calls.map(([state]) =>
+        state.tracks.map((track: ImportedTrack) => track.id));
+      expect(writes).not.toContainEqual([]);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("repair R8: a failed open after the startup restore resolved leaves the restored session, and nothing empty is autosaved", async () => {
+    const restore = deferred<ReturnType<typeof restoredSession>>();
+    mocks.api.loadRecentSession.mockReturnValueOnce(restore.promise);
+    const h = await renderHookHarness();
+    try {
+      const readingB = deferred<ProjectState>();
+      mocks.open.mockResolvedValueOnce("B.ams.json");
+      mocks.api.loadProject.mockReturnValueOnce(readingB.promise);
+      let openB!: Promise<void>;
+      await act(async () => {
+        openB = h.current().openProjectFromDisk();
+      });
+      // The restore lands while B's read is still pending; then B fails.
+      await act(async () => {
+        restore.resolve(restoredSession(makeProjectState(a)));
+      });
+      await act(async () => {
+        readingB.promise.catch(() => {});
+        (readingB as unknown as { resolve: (v: unknown) => void }).resolve(Promise.reject(new Error("B is gone")));
+        await openB;
+      });
+      expect(h.current().tracks.map((t) => t.id)).toEqual([a.id]);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1650));
+      });
+      const writes = mocks.api.autosaveSession.mock.calls.map(([state]) =>
+        state.tracks.map((track: ImportedTrack) => track.id),
+      );
+      expect(writes).not.toContainEqual([]);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("repair R8: Open A pending, Open B fails before A resolves: A loads", async () => {
+    const h = await renderHookHarness();
+    try {
+      const slowA = deferred<ProjectState>();
+      mocks.open.mockResolvedValueOnce("old.ams.json");
+      mocks.api.loadProject.mockReturnValueOnce(slowA.promise);
+      let openA!: Promise<void>;
+      await act(async () => {
+        openA = h.current().openProjectFromDisk();
+      });
+      mocks.open.mockResolvedValueOnce("new.ams.json");
+      mocks.api.loadProject.mockRejectedValueOnce(new Error("B is gone"));
+      await act(async () => {
+        await h.current().openProjectFromDisk();
+      });
+      await act(async () => {
+        slowA.resolve(makeProjectState(a));
+        await openA;
+      });
+      expect(h.current().tracks.map((t) => t.id)).toEqual([a.id]);
+      expect(h.current().selectedTrackId).toBe(a.id);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("repair R8: Open A resolves while Open B is pending, then B succeeds: B is the final project", async () => {
+    const h = await renderHookHarness();
+    try {
+      const readingA = deferred<ProjectState>();
+      const readingB = deferred<ProjectState>();
+      mocks.open.mockResolvedValueOnce("old.ams.json");
+      mocks.api.loadProject.mockReturnValueOnce(readingA.promise);
+      let openA!: Promise<void>;
+      await act(async () => {
+        openA = h.current().openProjectFromDisk();
+      });
+      mocks.open.mockResolvedValueOnce("new.ams.json");
+      mocks.api.loadProject.mockReturnValueOnce(readingB.promise);
+      let openB!: Promise<void>;
+      await act(async () => {
+        openB = h.current().openProjectFromDisk();
+      });
+      await act(async () => {
+        readingA.resolve(makeProjectState(a));
+        await openA;
+      });
+      await act(async () => {
+        readingB.resolve(makeProjectState(b));
+        await openB;
+      });
+      expect(h.current().tracks.map((t) => t.id)).toEqual([b.id]);
+      expect(h.current().projectFeedback?.message).toContain("new.ams.json");
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("repair R8: Open A resolves while Open B is pending, then B fails: A stays and nothing empty is autosaved", async () => {
+    const h = await renderHookHarness();
+    try {
+      const readingA = deferred<ProjectState>();
+      const readingB = deferred<ProjectState>();
+      mocks.open.mockResolvedValueOnce("old.ams.json");
+      mocks.api.loadProject.mockReturnValueOnce(readingA.promise);
+      let openA!: Promise<void>;
+      await act(async () => {
+        openA = h.current().openProjectFromDisk();
+      });
+      mocks.open.mockResolvedValueOnce("new.ams.json");
+      mocks.api.loadProject.mockReturnValueOnce(readingB.promise);
+      let openB!: Promise<void>;
+      await act(async () => {
+        openB = h.current().openProjectFromDisk();
+      });
+      await act(async () => {
+        readingA.resolve(makeProjectState(a));
+        await openA;
+      });
+      await act(async () => {
+        readingB.promise.catch(() => {});
+        (readingB as unknown as { resolve: (v: unknown) => void }).resolve(Promise.reject(new Error("B is gone")));
+        await openB;
+      });
+      expect(h.current().tracks.map((t) => t.id)).toEqual([a.id]);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1650));
+      });
+      const writes = mocks.api.autosaveSession.mock.calls.map(([state]) =>
+        state.tracks.map((track: ImportedTrack) => track.id),
+      );
+      expect(writes).not.toContainEqual([]);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("repair R8: an Open with an unsupported schema does not supersede an earlier pending Open", async () => {
+    const h = await renderHookHarness();
+    try {
+      const slowA = deferred<ProjectState>();
+      mocks.open.mockResolvedValueOnce("old.ams.json");
+      mocks.api.loadProject.mockReturnValueOnce(slowA.promise);
+      let openA!: Promise<void>;
+      await act(async () => {
+        openA = h.current().openProjectFromDisk();
+      });
+      mocks.open.mockResolvedValueOnce("new.ams.json");
+      mocks.api.loadProject.mockResolvedValueOnce({ ...makeProjectState(b), schema_version: 99 });
+      await act(async () => {
+        await h.current().openProjectFromDisk();
+      });
+      await act(async () => {
+        slowA.resolve(makeProjectState(a));
+        await openA;
+      });
+      expect(h.current().tracks.map((t) => t.id)).toEqual([a.id]);
+    } finally {
+      await clean(h);
+    }
+  });
+
+
+  it("review regression: a file picked for A cannot be appended to B", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      const loadingB = deferred<ProjectState>();
+      mocks.open.mockResolvedValueOnce("new.ams.json");
+      mocks.api.loadProject.mockReturnValueOnce(loadingB.promise);
+      let openB!: Promise<void>;
+      await act(async () => { openB = h.current().openProjectFromDisk(); });
+
+      const picker = deferred<string[]>();
+      const extra = makeTrack("from-A-picker", "C:/from-A.wav");
+      mocks.open.mockReturnValueOnce(picker.promise);
+      mocks.api.importTracks.mockResolvedValueOnce([extra]);
+      let importing!: Promise<void>;
+      await act(async () => { importing = h.current().openImportDialog(); });
+      await act(async () => { loadingB.resolve(makeProjectState(b)); await openB; });
+      expect(h.current().tracks.map(track => track.id)).toEqual([b.id]);
+      await act(async () => { picker.resolve([extra.path]); await importing; });
+      expect(h.current().tracks.map(track => track.id)).toEqual([b.id]);
+    } finally {
+      await clean(h);
+    }
+  });
+
+
+  it("review regression: a late playback failure from A cannot set B's error", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      const reply = deferred<void>();
+      mocks.api.playTrack.mockReturnValueOnce(reply.promise.then(() => {
+        throw new Error("could not play A");
+      }));
+      let play!: Promise<void>;
+      await act(async () => { play = h.current().togglePlay(); });
+      expect(mocks.api.playTrack).toHaveBeenCalledWith(a.id, a.path, 0);
+      await open(h, b);
+      expect(h.current().error).toBeNull();
+      await act(async () => { reply.resolve(); await play; });
+      expect(h.current().error).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("repair R9: an import dropped because another project opened says so in one info line", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      const picker = deferred<string[]>();
+      mocks.open.mockReturnValueOnce(picker.promise);
+      let importing!: Promise<void>;
+      await act(async () => {
+        importing = h.current().openImportDialog();
+      });
+      await open(h, b);
+      await act(async () => {
+        picker.resolve(["C:/from-A.wav"]);
+        await importing;
+      });
+      expect(mocks.api.importTracks).not.toHaveBeenCalled();
+      expect(h.current().projectFeedback).toEqual({
+        tone: "info",
+        message: "Import canceled: a different project was opened.",
+      });
+      expect(h.current().error).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a project opened later is never replaced by one requested earlier", async () => {
+    const h = await renderHookHarness();
+    try {
+      const slowA = deferred<ProjectState>();
+      mocks.open.mockResolvedValueOnce("old.ams.json");
+      mocks.api.loadProject.mockReturnValueOnce(slowA.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().openProjectFromDisk();
+      });
+      await open(h, b);
+      expect(h.current().selectedTrackId).toBe("new");
+      await act(async () => {
+        slowA.resolve(makeProjectState(a));
+        await job;
+      });
+      expect(h.current().selectedTrackId).toBe("new");
+      expect(h.current().tracks.map((t) => t.id)).toEqual(["new"]);
+      expect(h.current().projectFeedback?.message).toContain("new.ams.json");
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("owner's case: open A, open B, A's load finishes last: B stays, with its own settings", async () => {
+    const h = await renderHookHarness();
+    try {
+      const aState: ProjectState = {
+        ...makeProjectState(a),
+        mode: "album",
+        track_settings: { [a.id]: { ...DEFAULT_SETTINGS, intensity: 0.9 } },
+        album_title: "Project A",
+      };
+      const bState: ProjectState = {
+        ...makeProjectState(b),
+        track_settings: { [b.id]: { ...DEFAULT_SETTINGS, intensity: 0.3 } },
+        selected_track_id: b.id,
+      };
+      const slowA = deferred<ProjectState>();
+      mocks.open.mockResolvedValueOnce("project-a.ams.json");
+      mocks.api.loadProject.mockReturnValueOnce(slowA.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().openProjectFromDisk();
+      });
+      mocks.open.mockResolvedValueOnce("project-b.ams.json");
+      mocks.api.loadProject.mockResolvedValueOnce(bState);
+      await act(async () => {
+        await h.current().openProjectFromDisk();
+      });
+      // Force A's read to finish last.
+      await act(async () => {
+        slowA.resolve(aState);
+        await job;
+      });
+      const now = h.current();
+      expect(now.selectedTrackId).toBe(b.id);
+      expect(now.selectedSettings.intensity).toBe(0.3);
+      expect(now.mode).toBe("track");
+      expect(now.albumTitle).toBe("");
+      expect(now.projectFeedback?.message).toContain("project-b.ams.json");
+      expect(now.projectFeedback?.message).not.toContain("project-a");
+      expect(now.tracks.map((t) => t.id)).toEqual([b.id]);
+      expect(Object.keys(now.analysisByTrackId)).not.toContain(a.id);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a slow startup restore never replaces a project the user opened", async () => {
+    const restore = deferred<ReturnType<typeof restoredSession>>();
+    mocks.api.loadRecentSession.mockReturnValueOnce(restore.promise);
+    const h = await renderHookHarness();
+    try {
+      await open(h, b);
+      await act(async () => {
+        restore.resolve(restoredSession(makeProjectState(a)));
+      });
+      expect(h.current().selectedTrackId).toBe("new");
+      expect(h.current().tracks.map((t) => t.id)).toEqual(["new"]);
+      expect(h.current().projectFeedback?.message).toContain("new.ams.json");
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a dismissed Open dialog does not invalidate work in the current project", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      const render = deferred<RenderJob>();
+      mocks.save.mockResolvedValueOnce("C:/out/old.wav");
+      mocks.api.renderTrackMaster.mockReturnValueOnce(render.promise);
+      mocks.api.runExportChecks.mockResolvedValueOnce([]);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().exportMaster();
+      });
+      mocks.open.mockResolvedValueOnce(null);
+      await act(async () => {
+        await h.current().openProjectFromDisk();
+      });
+      await act(async () => {
+        render.resolve(makeRenderJob("C:/out/old.wav"));
+        await job;
+      });
+      expect(h.current().lastExportReceipt?.trackId).toBe("old");
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("an Album export whose plan returns after a replacement is not rendered or reported", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      const plan = deferred<AlbumPlan>();
+      mocks.open.mockResolvedValueOnce("C:/out");
+      mocks.api.planAlbum.mockReturnValueOnce(plan.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().exportAlbumPlan();
+      });
+      expect(mocks.api.planAlbum).toHaveBeenCalled();
+      await open(h, b);
+      await act(async () => {
+        plan.resolve(makeAlbumPlan([a.id]));
+        await job;
+      });
+      expect(h.current().selectedTrackId).toBe("new");
+      expect(mocks.api.renderAlbumPlan).not.toHaveBeenCalled();
+      expect(h.current().albumExportReport).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a Track export whose save dialog returns after a replacement is not rendered or reported", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      const picked = deferred<string | null>();
+      mocks.save.mockReturnValueOnce(picked.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().exportMaster();
+      });
+      expect(mocks.save).toHaveBeenCalled();
+      await open(h, b);
+      await act(async () => {
+        picked.resolve("C:/out/old.wav");
+        await job;
+      });
+      expect(h.current().selectedTrackId).toBe("new");
+      expect(mocks.api.renderTrackMaster).not.toHaveBeenCalled();
+      expect(h.current().lastExportReceipt).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a late play acknowledgement from the old project does not stop the new project", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      const ack = deferred<null>();
+      mocks.api.playTrack.mockReturnValueOnce(ack.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().togglePlay();
+      });
+      await open(h, b);
+      await act(async () => {
+        await h.current().togglePlay();
+      });
+      expect(mocks.api.playTrack).toHaveBeenCalledWith(b.id, b.path, 0);
+      mocks.api.stopPlayback.mockClear();
+      await act(async () => {
+        ack.resolve(null);
+        await job;
+      });
+      expect(mocks.api.stopPlayback).not.toHaveBeenCalled();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("an old re-analysis never draws its waveform under a reused id in the new project", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      const analysis = deferred<AnalysisResult[]>();
+      mocks.api.analyzeTracks.mockReturnValueOnce(analysis.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().reanalyzeAll();
+      });
+      mocks.api.analyzeTracks.mockRejectedValueOnce(new Error("missing B"));
+      mocks.api.prepareWaveform.mockRejectedValueOnce(new Error("missing B"));
+      await open(h, { ...a, path: "C:/missing.wav" });
+      expect(h.current().selectedWaveform).toBeUndefined();
+      mocks.api.prepareWaveform.mockClear();
+      mocks.api.prepareWaveform.mockResolvedValueOnce({ ...makeWaveform(a.id), samples_per_pixel: 222 });
+      await act(async () => {
+        analysis.resolve([makeAnalysis(a.id)]);
+        await job;
+      });
+      expect(h.current().selectedTrack?.path).toBe("C:/missing.wav");
+      expect(h.current().selectedWaveform).toBeUndefined();
+      expect(mocks.api.prepareWaveform).not.toHaveBeenCalledWith(a.id, a.path, 1200);
+    } finally {
+      await clean(h);
+    }
+  });
+});
+
+// Repair R4: one export at a time, owned from the click until its render
+// command settles (owner decision: one active job across Track and Album).
+// The first two began as the planning session's probes
+// (test-output/planning-recheck-20261201/export-ownership-probes.txt), which
+// asserted the faulty behaviour; here they assert the correct one.
+describe("one export owner from click to settle (repair R4)", () => {
+  const a = makeTrack("old", "C:/a.wav");
+  type ProgressEvent = { job_id: string; fraction: number; kind: "preview" | "master" | "album" };
+
+  async function open(h: Awaited<ReturnType<typeof renderHookHarness>>) {
+    mocks.open.mockResolvedValueOnce("old.ams.json");
+    mocks.api.loadProject.mockResolvedValueOnce(makeProjectState(a));
+    await act(async () => {
+      await h.current().openProjectFromDisk();
+    });
+  }
+
+  async function clean(h: Awaited<ReturnType<typeof renderHookHarness>>) {
+    await act(async () => {
+      h.root.unmount();
+    });
+  }
+
+  it("a double click opens one save dialog, and only the owning export clears the busy state", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h);
+      const first = deferred<string | null>();
+      const render = deferred<RenderJob>();
+      mocks.save.mockReturnValueOnce(first.promise);
+      mocks.api.renderTrackMaster.mockReturnValueOnce(render.promise);
+      mocks.api.runExportChecks.mockResolvedValueOnce([]);
+      let j1!: Promise<void>;
+      let j2!: Promise<void>;
+      await act(async () => {
+        j1 = h.current().exportMaster();
+        j2 = h.current().exportMaster();
+      });
+      expect(mocks.save).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        first.resolve("C:/out/old.wav");
+      });
+      expect(mocks.api.renderTrackMaster).toHaveBeenCalledTimes(1);
+      expect(h.current().isExporting).toBe(true);
+      await act(async () => {
+        await j2;
+      });
+      // The first render has not settled, so the app still says it is exporting.
+      expect(h.current().isExporting).toBe(true);
+      await act(async () => {
+        render.resolve(makeRenderJob("C:/out/old.wav"));
+        await j1;
+      });
+      expect(h.current().isExporting).toBe(false);
+      expect(mocks.api.renderTrackMaster).toHaveBeenCalledTimes(1);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("an Album export cannot start while a Track export is still running", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h);
+      const render = deferred<RenderJob>();
+      mocks.save.mockResolvedValueOnce("C:/out/old.wav");
+      mocks.api.renderTrackMaster.mockReturnValueOnce(render.promise);
+      mocks.api.runExportChecks.mockResolvedValueOnce([]);
+      let j1!: Promise<void>;
+      await act(async () => {
+        j1 = h.current().exportMaster();
+      });
+      expect(mocks.api.renderTrackMaster).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        h.current().setMode("album");
+      });
+      mocks.open.mockClear();
+      mocks.open.mockResolvedValueOnce("C:/out");
+      mocks.api.planAlbum.mockResolvedValueOnce(makeAlbumPlan([a.id]));
+      await act(async () => {
+        await h.current().exportAlbumPlan();
+      });
+      expect(mocks.open).not.toHaveBeenCalled();
+      expect(mocks.api.planAlbum).not.toHaveBeenCalled();
+      expect(mocks.api.renderAlbumPlan).not.toHaveBeenCalled();
+      expect(h.current().albumRendering).toBe(false);
+      expect(h.current().isExporting).toBe(true);
+      await act(async () => {
+        render.resolve(makeRenderJob("C:/out/old.wav"));
+        await j1;
+      });
+      expect(h.current().isExporting).toBe(false);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a Track export cannot start while an Album export is still running", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h);
+      await act(async () => {
+        h.current().setMode("album");
+      });
+      const albumRender = deferred<Awaited<ReturnType<typeof mocks.api.renderAlbumPlan>>>();
+      mocks.open.mockResolvedValueOnce("C:/out");
+      mocks.api.planAlbum.mockResolvedValueOnce(makeAlbumPlan([a.id]));
+      mocks.api.renderAlbumPlan.mockReturnValueOnce(albumRender.promise);
+      let j1!: Promise<void>;
+      await act(async () => {
+        j1 = h.current().exportAlbumPlan();
+      });
+      expect(mocks.api.renderAlbumPlan).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        h.current().setMode("track");
+      });
+      await act(async () => {
+        await h.current().exportMaster();
+      });
+      expect(mocks.save).not.toHaveBeenCalled();
+      expect(mocks.api.renderTrackMaster).not.toHaveBeenCalled();
+      expect(h.current().albumRendering).toBe(true);
+      await act(async () => {
+        albumRender.resolve({
+          status: { status: "done" },
+          job_id: "album",
+          album_wav_path: "C:/out/album.wav",
+          tracks: [{ track_id: a.id }],
+        } as never);
+        await j1;
+      });
+      expect(h.current().albumRendering).toBe(false);
+    } finally {
+      await clean(h);
+    }
+  });
+
+
+  it("review regression: a delayed 100 percent event cannot reopen cancellation for a written file", async () => {
+    let emit!: (evt: ProgressEvent) => void;
+    mocks.onRenderProgress.mockImplementation((cb: typeof emit) => {
+      emit = cb;
+      return Promise.resolve(() => {});
+    });
+    const h = await renderHookHarness();
+    try {
+      await open(h);
+      const render = deferred<RenderJob>();
+      const checks = deferred<unknown[]>();
+      mocks.save.mockResolvedValueOnce("C:/out/old.wav");
+      mocks.api.renderTrackMaster.mockReturnValueOnce(render.promise);
+      mocks.api.runExportChecks.mockReturnValueOnce(checks.promise as never);
+      let job!: Promise<void>;
+      await act(async () => { job = h.current().exportMaster(); });
+      await act(async () => { emit({ job_id: "render-1", fraction: 0.8, kind: "master" }); });
+      await act(async () => { render.resolve(makeRenderJob("C:/out/old.wav")); });
+      expect(h.current().renderProgress?.finishing).toBe(true);
+      await act(async () => { emit({ job_id: "render-1", fraction: 1, kind: "master" }); });
+      await act(async () => { await h.current().cancelActiveRender(); });
+      await act(async () => { checks.resolve([]); await job; });
+      expect(mocks.api.cancelRender).not.toHaveBeenCalled();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("repair R10: a late progress event for a returned render never brings back a bar or Cancel, even as its first event", async () => {
+    let emit!: (evt: ProgressEvent) => void;
+    mocks.onRenderProgress.mockImplementation((cb: typeof emit) => {
+      emit = cb;
+      return Promise.resolve(() => {});
+    });
+    const h = await renderHookHarness();
+    try {
+      await open(h);
+      const render = deferred<RenderJob>();
+      const checks = deferred<unknown[]>();
+      mocks.save.mockResolvedValueOnce("C:/out/old.wav");
+      mocks.api.renderTrackMaster.mockReturnValueOnce(render.promise);
+      mocks.api.runExportChecks.mockReturnValueOnce(checks.promise as never);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().exportMaster();
+      });
+      // The command returns before any progress message was delivered.
+      await act(async () => {
+        render.resolve(makeRenderJob("C:/out/old.wav"));
+      });
+      await act(async () => {
+        emit({ job_id: "render-1", fraction: 1, kind: "master" });
+      });
+      expect(h.current().renderProgress).toBeNull();
+      await act(async () => {
+        await h.current().cancelActiveRender();
+      });
+      expect(mocks.api.cancelRender).not.toHaveBeenCalled();
+      await act(async () => {
+        checks.resolve([]);
+        await job;
+      });
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("repair R10: a new export after a finished one shows progress and Cancel normally", async () => {
+    let emit!: (evt: ProgressEvent) => void;
+    mocks.onRenderProgress.mockImplementation((cb: typeof emit) => {
+      emit = cb;
+      return Promise.resolve(() => {});
+    });
+    const h = await renderHookHarness();
+    try {
+      await open(h);
+      mocks.save.mockResolvedValueOnce("C:/out/old.wav");
+      mocks.api.renderTrackMaster.mockResolvedValueOnce(makeRenderJob("C:/out/old.wav"));
+      mocks.api.runExportChecks.mockResolvedValueOnce([]);
+      await act(async () => {
+        await h.current().exportMaster();
+      });
+      const second = deferred<RenderJob>();
+      mocks.save.mockResolvedValueOnce("C:/out/old-2.wav");
+      mocks.api.renderTrackMaster.mockReturnValueOnce(second.promise);
+      mocks.api.runExportChecks.mockResolvedValueOnce([]);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().exportMaster();
+      });
+      await act(async () => {
+        emit({ job_id: "render-2", fraction: 0.5, kind: "master" });
+      });
+      expect(h.current().renderProgress).toEqual({ job_id: "render-2", fraction: 0.5, kind: "master" });
+      await act(async () => {
+        await h.current().cancelActiveRender();
+      });
+      expect(mocks.api.cancelRender).toHaveBeenCalledWith("render-2");
+      await act(async () => {
+        second.resolve({ ...makeRenderJob("C:/out/old-2.wav"), id: "render-2", job_id: "render-2", status: { status: "cancelled" } });
+        await job;
+      });
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("once the file is written and only the report checks remain, Cancel is no longer offered", async () => {
+    let emit: ((evt: ProgressEvent) => void) | undefined;
+    mocks.onRenderProgress.mockImplementation((cb: (evt: ProgressEvent) => void) => {
+      emit = cb;
+      return Promise.resolve(() => {});
+    });
+    const h = await renderHookHarness();
+    try {
+      await open(h);
+      const render = deferred<RenderJob>();
+      const checks = deferred<unknown[]>();
+      mocks.save.mockResolvedValueOnce("C:/out/old.wav");
+      mocks.api.renderTrackMaster.mockReturnValueOnce(render.promise);
+      mocks.api.runExportChecks.mockReturnValueOnce(checks.promise as never);
+      let j1!: Promise<void>;
+      await act(async () => {
+        j1 = h.current().exportMaster();
+      });
+      await act(async () => {
+        emit!({ job_id: "render-1", fraction: 1, kind: "master" });
+      });
+      // Still writing: Cancel can still stop the file.
+      expect(h.current().renderProgress?.finishing).toBeFalsy();
+      await act(async () => {
+        render.resolve(makeRenderJob("C:/out/old.wav"));
+      });
+      // Written; only the report checks remain.
+      expect(h.current().renderProgress?.finishing).toBe(true);
+      expect(h.current().isExporting).toBe(true);
+      await act(async () => {
+        await h.current().cancelActiveRender();
+      });
+      expect(mocks.api.cancelRender).not.toHaveBeenCalled();
+      expect(h.current().cancelRequestedJobId).toBeNull();
+      await act(async () => {
+        checks.resolve([]);
+        await j1;
+      });
+      expect(h.current().renderProgress).toBeNull();
+      expect(h.current().lastExportReceipt?.outputPath).toBe("C:/out/old.wav");
+    } finally {
+      await clean(h);
+    }
+  });
+});
+
+// Repair R9 (the sweep): every wait in the hook is followed by a guarded
+// write. Each test below is one wait that, before the sweep, wrote into a
+// project that replaced the one the action belonged to. The full list of
+// waits and their guards is the table in docs/reviews/2026-12-01-beta-fixes.md.
+describe("every wait is followed by a guarded write (repair R9 sweep)", () => {
+  const a = makeTrack("old", "C:/a.wav");
+  const b = makeTrack("new", "C:/b.wav");
+  const region = { start_sec: 1, end_sec: 3 };
+
+  async function open(h: Awaited<ReturnType<typeof renderHookHarness>>, track: ImportedTrack) {
+    mocks.open.mockResolvedValueOnce(`${track.id}.ams.json`);
+    mocks.api.loadProject.mockResolvedValueOnce(makeProjectState(track));
+    await act(async () => {
+      await h.current().openProjectFromDisk();
+    });
+  }
+
+  async function clean(h: Awaited<ReturnType<typeof renderHookHarness>>) {
+    await act(async () => {
+      h.root.unmount();
+    });
+  }
+
+  /** A native call that fails later, after the test has opened B. */
+  function lateFailure() {
+    let fail!: () => void;
+    const promise = new Promise<never>((_, reject) => {
+      fail = () => reject(new Error("late failure from A"));
+    });
+    promise.catch(() => {});
+    return { promise, fail };
+  }
+
+  async function armLoop(h: Awaited<ReturnType<typeof renderHookHarness>>) {
+    await act(async () => {
+      await h.current().setRegion(region);
+    });
+    await act(async () => {
+      await h.current().toggleLoop();
+    });
+    expect(h.current().transport.loop).toBe(true);
+  }
+
+  it("the demo track prepared for A is not imported into B", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      const demo = deferred<string>();
+      mocks.api.prepareDemoTrack.mockReturnValueOnce(demo.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().importDemoTrack();
+      });
+      await open(h, b);
+      mocks.api.importTracks.mockClear();
+      await act(async () => {
+        demo.resolve("C:/demo.wav");
+        await job;
+      });
+      expect(mocks.api.importTracks).not.toHaveBeenCalled();
+      expect(h.current().tracks.map((t) => t.id)).toEqual([b.id]);
+      expect(h.current().projectFeedback).toEqual({
+        tone: "info",
+        message: "Import canceled: a different project was opened.",
+      });
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a preview render of A that fails late sets no error in B", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      const render = lateFailure();
+      mocks.api.renderTrackPreview.mockReturnValueOnce(render.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().updatePreview();
+      });
+      expect(mocks.api.renderTrackPreview).toHaveBeenCalled();
+      await open(h, b);
+      await act(async () => {
+        render.fail();
+        await job;
+      });
+      expect(h.current().error).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a Cancel for A's render that fails late sets no error in B", async () => {
+    let emit!: (evt: { job_id: string; fraction: number; kind: "preview" | "master" | "album" }) => void;
+    mocks.onRenderProgress.mockImplementation((cb: typeof emit) => {
+      emit = cb;
+      return Promise.resolve(() => {});
+    });
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      const render = deferred<RenderJob>();
+      mocks.save.mockResolvedValueOnce("C:/out/old.wav");
+      mocks.api.renderTrackMaster.mockReturnValueOnce(render.promise);
+      mocks.api.runExportChecks.mockResolvedValue([]);
+      let exporting!: Promise<void>;
+      await act(async () => {
+        exporting = h.current().exportMaster();
+      });
+      await act(async () => {
+        emit({ job_id: "render-1", fraction: 0.4, kind: "master" });
+      });
+      const cancel = lateFailure();
+      mocks.api.cancelRender.mockReturnValueOnce(cancel.promise);
+      let cancelling!: Promise<void>;
+      await act(async () => {
+        cancelling = h.current().cancelActiveRender();
+      });
+      await open(h, b);
+      await act(async () => {
+        cancel.fail();
+        await cancelling;
+      });
+      expect(h.current().error).toBeNull();
+      await act(async () => {
+        render.resolve(makeRenderJob("C:/out/old.wav"));
+        await exporting;
+      });
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a seek in A that fails late sets no error in B", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      await act(async () => {
+        await h.current().togglePlay();
+      });
+      await act(async () => {
+        mocks.onPlaybackTick.mock.calls.at(-1)?.[0]?.({
+          track_id: a.id, is_loaded: true, is_playing: true, position_sec: 1, peak_dbfs: -120,
+          gr_low_db: -120, gr_mid_db: -120, gr_high_db: -120, lufs_momentary: -120,
+          lufs_integrated: -120, spectrum_db: [],
+        });
+      });
+      const seek = lateFailure();
+      mocks.api.seekPlayback.mockReturnValueOnce(seek.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().seek(4);
+      });
+      expect(mocks.api.seekPlayback).toHaveBeenCalledWith(4);
+      await open(h, b);
+      await act(async () => {
+        seek.fail();
+        await job;
+      });
+      expect(h.current().error).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("Return to start in A that fails late sets no error in B", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      await armLoop(h);
+      const disarm = lateFailure();
+      mocks.api.setLoopRegion.mockReturnValueOnce(disarm.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().returnToStart();
+      });
+      await open(h, b);
+      await act(async () => {
+        disarm.fail();
+        await job;
+      });
+      expect(h.current().error).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a Loop toggle in A that fails late does not flip B's loop or set an error", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      await armLoop(h);
+      const disarm = lateFailure();
+      mocks.api.setLoopRegion.mockReturnValueOnce(disarm.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().toggleLoop();
+      });
+      await open(h, b);
+      expect(h.current().transport.loop).toBe(false);
+      await act(async () => {
+        disarm.fail();
+        await job;
+      });
+      expect(h.current().transport.loop).toBe(false);
+      expect(h.current().error).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("disarming A's loop, failing late, sets no error in B", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      const disarm = lateFailure();
+      mocks.api.setLoopRegion.mockReturnValueOnce(disarm.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().disarmLoop();
+      });
+      await open(h, b);
+      await act(async () => {
+        disarm.fail();
+        await job;
+      });
+      expect(h.current().error).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("moving A's loop region, failing late, sets no error in B", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      await armLoop(h);
+      const move = lateFailure();
+      mocks.api.setLoopRegion.mockReturnValueOnce(move.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().setRegion({ start_sec: 2, end_sec: 5 });
+      });
+      await open(h, b);
+      await act(async () => {
+        move.fail();
+        await job;
+      });
+      expect(h.current().error).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("clearing A's loop region, failing late, sets no error in B", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      await armLoop(h);
+      const clear = lateFailure();
+      mocks.api.setLoopRegion.mockReturnValueOnce(clear.promise);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().clearRegion();
+      });
+      await open(h, b);
+      await act(async () => {
+        clear.fail();
+        await job;
+      });
+      expect(h.current().error).toBeNull();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a live-chain update for A that fails late sets no error in B", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h, a);
+      await act(async () => {
+        await h.current().setPlaybackKind("master");
+      });
+      await act(async () => {
+        await h.current().togglePlay();
+      });
+      await waitFor(() => {
+        expect(mocks.api.playMaster).toHaveBeenCalled();
+      });
+      const update = lateFailure();
+      mocks.api.updateChain.mockClear();
+      mocks.api.updateChain.mockReturnValueOnce(update.promise);
+      await act(async () => {
+        h.current().setIntensity(0.66);
+      });
+      await waitFor(() => {
+        expect(mocks.api.updateChain).toHaveBeenCalled();
+      });
+      await open(h, b);
+      await act(async () => {
+        update.fail();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(h.current().error).toBeNull();
+    } finally {
+      await clean(h);
+    }
   });
 });

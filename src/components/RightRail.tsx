@@ -2,7 +2,9 @@
 // telemetry only; QualityCheckPanel owns source/export analysis.
 
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { renderProgressText } from "../lib/render-progress";
 import { useMeterBallistics } from "../hooks/useMeterBallistics";
+import { useModalDialogFocus } from "../hooks/useModalDialogFocus";
 import type { AnalysisResult, QualityCheck } from "../bindings";
 import type { RenderFeedback, RenderProgressState } from "../hooks/useTrackMaster";
 import { friendlyCheckLabel } from "../lib/source-insight";
@@ -29,6 +31,10 @@ type RightRailProps = {
   renderProgress?: RenderProgressState | null;
   renderFeedback?: RenderFeedback | null;
   cancelRenderPending?: boolean;
+  /** Repair R4: which export is running, when one is. The busy label is
+   *  shown only on the running export's own button; the other mode's
+   *  button stays disabled with the "already running" reason. */
+  runningExport?: "track" | "album" | null;
   onExport: () => void;
   onCancelRender?: () => void;
   // Audit A-03: App holds this ref and hands it to ExportReceiptCard as the
@@ -64,10 +70,13 @@ export function RightRail({
   renderProgress,
   renderFeedback,
   cancelRenderPending = false,
+  runningExport,
   onExport,
   onCancelRender,
   exportButtonRef,
 }: RightRailProps) {
+  const thisModeExporting =
+    runningExport === undefined ? isExporting : runningExport === exportMode;
   const qualityRows = qualityRowsFor(lastChecks, analysis);
 
   // U10 — disabled-action reasons computed once, then used for BOTH the
@@ -90,6 +99,7 @@ export function RightRail({
     (isExporting || isRendering) && renderProgress
       ? {
           percent: Math.round(Math.max(0, Math.min(1, renderProgress.fraction)) * 100),
+          fraction: renderProgress.fraction,
           label: `${renderProgress.kind[0].toUpperCase()}${renderProgress.kind.slice(
             1,
           )} render`,
@@ -109,10 +119,10 @@ export function RightRail({
 
   const exportLabel =
     exportMode === "album"
-      ? isExporting
+      ? thisModeExporting
         ? "Rendering Album..."
         : "Export Album"
-      : isExporting
+      : thisModeExporting
         ? "Exporting..."
         : needsReview
           ? "Export With Review"
@@ -174,16 +184,19 @@ export function RightRail({
             <div className="right-rail-render-progress" role="status" aria-live="polite">
               <div className="right-rail-render-progress-head">
                 <span>
-                  {activeRenderProgress.label} {activeRenderProgress.percent}%
+                  {renderProgressText(activeRenderProgress.label, activeRenderProgress.fraction)}
                 </span>
-                <button
-                  type="button"
-                  className="ghost-btn right-rail-cancel-render"
-                  onClick={onCancelRender}
-                  disabled={cancelRenderPending || !onCancelRender}
-                >
-                  {cancelRenderPending ? "Cancelling..." : "Cancel"}
-                </button>
+                {/* Repair R4: no Cancel once the file is written. */}
+                {!renderProgress?.finishing && (
+                  <button
+                    type="button"
+                    className="ghost-btn right-rail-cancel-render"
+                    onClick={onCancelRender}
+                    disabled={cancelRenderPending || !onCancelRender}
+                  >
+                    {cancelRenderPending ? "Cancelling..." : "Cancel"}
+                  </button>
+                )}
               </div>
               <div
                 className="right-rail-render-progress-track"
@@ -246,18 +259,18 @@ function ExportReviewDialog({
   onExportAnyway: () => void;
 }) {
   const dialogRef = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    dialogRef.current?.focus();
-    const onKeyDown = (e: KeyboardEvent) => {
-      // Escape is "Adjust Settings", never "Export Anyway" — dismissing a
-      // warning gate must not become a route to the flagged export.
-      if (e.key === "Escape") onAdjust();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onAdjust]);
+  // Repair R7: the same modal focus handling as the app's other dialogs
+  // (S6): focus moves in, Tab and Shift+Tab stay inside, and focus goes back
+  // to the control that opened it. Escape is "Adjust Settings", never
+  // "Export Anyway" — dismissing a warning gate must not become a route to
+  // the flagged export.
+  const restoreFocus = useModalDialogFocus(dialogRef, () => adjust());
+  const adjust = () => {
+    onAdjust();
+    restoreFocus();
+  };
   return (
-    <div className="export-review-backdrop" role="presentation" onClick={onAdjust}>
+    <div className="export-review-backdrop" role="presentation" onClick={adjust}>
       <section
         ref={dialogRef}
         tabIndex={-1}
@@ -297,7 +310,7 @@ function ExportReviewDialog({
           ))}
         </ul>
         <div className="export-review-actions">
-          <button type="button" className="ghost-btn" onClick={onAdjust}>
+          <button type="button" className="ghost-btn" onClick={adjust}>
             Adjust Settings
           </button>
           <button type="button" className="primary" onClick={onExportAnyway}>

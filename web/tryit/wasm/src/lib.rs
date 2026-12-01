@@ -179,10 +179,11 @@ pub fn measure_loudness(samples: &[f32], channels: u32, sample_rate: u32) -> Res
 // Rendering
 // ---------------------------------------------------------------------------
 
-/// One mastered excerpt plus the measurement of what was delivered. The
-/// landing stage already measured the chain output once; the post-landing
-/// numbers are that measurement shifted by the applied gain, so the caller
-/// never needs a second loudness pass.
+/// One mastered excerpt plus the measurement of what was delivered. When the
+/// landing stage applies gain, the returned samples are measured again: the
+/// loudness gate is absolute (-70 LUFS), so quiet passages it skipped before
+/// the gain can count after it, and the first reading plus the gain is not
+/// the loudness of what is returned (beta-fix S15).
 #[wasm_bindgen]
 pub struct Render {
     samples: Vec<f32>,
@@ -265,13 +266,17 @@ pub fn master_standard(
     chain.flush_render_tail(&mut out, ch);
     let (lufs, tp) = measure(&out, channels, sample_rate).map_err(js)?;
     let d = landing_delta_db(lufs, tp, target_lufs, settings.effective_ceiling_dbtp());
-    if d != 0.0 {
-        let g = 10f32.powf(d / 20.0);
-        for s in out.iter_mut() {
-            *s *= g;
-        }
+    if d == 0.0 {
+        return Ok(Render { samples: out, lufs, tp });
     }
-    Ok(Render { samples: out, lufs: lufs + d, tp: tp + d })
+    let g = 10f32.powf(d / 20.0);
+    for s in out.iter_mut() {
+        *s *= g;
+    }
+    // Report the loudness of the samples handed back, not the pre-gain
+    // reading shifted by the gain (beta-fix S15).
+    let (lufs, tp) = measure(&out, channels, sample_rate).map_err(js)?;
+    Ok(Render { samples: out, lufs, tp })
 }
 
 #[wasm_bindgen]

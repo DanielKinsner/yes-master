@@ -1,0 +1,27 @@
+R1 supplementary probe: the audit's ffmpeg-muxed files (test-output/audit-beta-codec-20261201-1031, git-ignored, not committed) plus a 2 s + 3 s ffmpeg chain made here.
+A temporary, uncommitted integration test called decode::decode_full, decode::decode_to_peaks and files::import_tracks on each file.
+
+ffmpeg's own decode (frames; ffmpeg trims Vorbis encoder padding, Symphonia does not, for ordinary files too):
+  short-two 19072, short-long 105600, twelve-short 115072, long-short 105600, packet-two 19328, two-plus-three 240128
+
+BEFORE (commit d875799, decode.rs as of S9):
+  short-two.ogg: decoded 9792 frames (0.204 s); waveform frames Ok(9792); import Ok(Some(0.408))
+  short-long.ogg: decoded 96832 frames (2.017 s); waveform frames Ok(96832); import Ok(Some(2.2213333333333334))
+  twelve-short.ogg: decoded 9792 frames (0.204 s); waveform frames Ok(9792); import Ok(Some(2.448))
+  long-short.ogg: decoded 106624 frames (2.221 s); waveform frames Ok(106624); import Ok(Some(2.2213333333333334))
+  packet-two.ogg: decoded 19584 frames (0.408 s); waveform frames Ok(19584); import Ok(Some(0.408))
+  two-plus-three.ogg: decoded 241792 frames (5.037 s); waveform frames Ok(241792); import Ok(Some(5.037333333333334))
+  chained-three-short.ogg: decode error io error: The system cannot find the path specified. (os error 3); import Err(Io("The system cannot find the path specified. (os error 3)"))
+  synthetic-1s.ogg: decode error io error: The system cannot find the path specified. (os error 3); import Err(Io("The system cannot find the path specified. (os error 3)"))
+
+AFTER (the R1 change):
+  short-two.ogg: decoded 19584 frames (0.408 s); waveform frames Ok(19584); import Ok(Some(0.408))
+  short-long.ogg: decoded 106624 frames (2.221 s); waveform frames Ok(106624); import Ok(Some(2.2213333333333334))
+  twelve-short.ogg: decoded 117504 frames (2.448 s); waveform frames Ok(117504); import Ok(Some(2.448))
+  long-short.ogg: decoded 106624 frames (2.221 s); waveform frames Ok(106624); import Ok(Some(2.2213333333333334))
+  packet-two.ogg: decoded 19584 frames (0.408 s); waveform frames Ok(19584); import Ok(Some(0.408))
+  different-rate-chain.ogg: decode error decode error: This file joins audio sections in different formats (48000 Hz mono then 44100 Hz mono), so it can't be imported as one track. Convert it to a single format and import it again.; import Err(Decode("This file joins audio sections in different formats (48000 Hz mono then 44100 Hz mono), so it can't be imported as one track. Convert it to a single format and import it again."))
+  different-count-chain.ogg: decode error decode error: This file joins audio sections in different formats (48000 Hz mono then 48000 Hz stereo), so it can't be imported as one track. Convert it to a single format and import it again.; import Err(Decode("This file joins audio sections in different formats (48000 Hz mono then 48000 Hz stereo), so it can't be imported as one track. Convert it to a single format and import it again."))
+  two-plus-three.ogg: decoded 241792 frames (5.037 s); waveform frames Ok(241792); import Ok(Some(5.037333333333334))
+  chained-three-short.ogg: decoded 29376 frames (0.612 s); waveform frames Ok(29376); import Ok(Some(0.612))
+  synthetic-1s.ogg: decoded 16256 frames (1.016 s); waveform frames Ok(16256); import Ok(Some(1.016))
