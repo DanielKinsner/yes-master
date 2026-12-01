@@ -28,7 +28,7 @@ function steppedSine(rate: number, seconds: number, firstDb: number, secondDb: n
 /// reports and a fresh measurement of the samples it returned.
 function reportedVsMeasured(source: Float32Array, channels: number, rate: number) {
   const [sourceLufs] = measure_loudness(source, channels, rate);
-  const render = master_standard(source, channels, rate, "balanced", 0.5, -14, sourceLufs, "");
+  const render = master_standard(source, channels, rate, "universal", 0.5, -14, sourceLufs, "");
   const reported = { lufs: render.lufs, tp: render.tp };
   const [lufs, tp] = measure_loudness(render.samples(), channels, rate);
   return { reported, measured: { lufs, tp } };
