@@ -31,6 +31,10 @@ type RightRailProps = {
   renderProgress?: RenderProgressState | null;
   renderFeedback?: RenderFeedback | null;
   cancelRenderPending?: boolean;
+  /** Repair R4: which export is running, when one is. The busy label is
+   *  shown only on the running export's own button; the other mode's
+   *  button stays disabled with the "already running" reason. */
+  runningExport?: "track" | "album" | null;
   onExport: () => void;
   onCancelRender?: () => void;
   // Audit A-03: App holds this ref and hands it to ExportReceiptCard as the
@@ -66,10 +70,13 @@ export function RightRail({
   renderProgress,
   renderFeedback,
   cancelRenderPending = false,
+  runningExport,
   onExport,
   onCancelRender,
   exportButtonRef,
 }: RightRailProps) {
+  const thisModeExporting =
+    runningExport === undefined ? isExporting : runningExport === exportMode;
   const qualityRows = qualityRowsFor(lastChecks, analysis);
 
   // U10 — disabled-action reasons computed once, then used for BOTH the
@@ -112,10 +119,10 @@ export function RightRail({
 
   const exportLabel =
     exportMode === "album"
-      ? isExporting
+      ? thisModeExporting
         ? "Rendering Album..."
         : "Export Album"
-      : isExporting
+      : thisModeExporting
         ? "Exporting..."
         : needsReview
           ? "Export With Review"
@@ -179,14 +186,17 @@ export function RightRail({
                 <span>
                   {renderProgressText(activeRenderProgress.label, activeRenderProgress.fraction)}
                 </span>
-                <button
-                  type="button"
-                  className="ghost-btn right-rail-cancel-render"
-                  onClick={onCancelRender}
-                  disabled={cancelRenderPending || !onCancelRender}
-                >
-                  {cancelRenderPending ? "Cancelling..." : "Cancel"}
-                </button>
+                {/* Repair R4: no Cancel once the file is written. */}
+                {!renderProgress?.finishing && (
+                  <button
+                    type="button"
+                    className="ghost-btn right-rail-cancel-render"
+                    onClick={onCancelRender}
+                    disabled={cancelRenderPending || !onCancelRender}
+                  >
+                    {cancelRenderPending ? "Cancelling..." : "Cancel"}
+                  </button>
+                )}
               </div>
               <div
                 className="right-rail-render-progress-track"

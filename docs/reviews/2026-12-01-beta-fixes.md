@@ -953,6 +953,58 @@ short clips exported from a DAW or converted with ffmpeg). Import it. **Expect:*
 the duration is both clips together, and playing to the end plays the first
 clip and then the second.
 
+### R4: one export at a time, owned from the click until it settles
+
+**Owner decision:** one active export job across Track and Album; an album
+export is one job; switching views mid-export still shows that job's progress
+and its Cancel.
+
+**Reproduced** (`repairs/R4-before.txt`): 5 of 6 new tests failed on the old
+code. Two quick Create Master clicks opened two save dialogs, and the second
+call's dismissed dialog cleared the busy state of the first export while it
+was still rendering (the `finally` of a call that never began). With a Track
+export running, switching to Album hid its progress and Cancel and enabled
+Export Album, which started a second native render (also true in released
+0.9.2: `App.tsx` chose the busy flag by the mode on screen). After the file was
+written, Cancel was still offered during the report checks, where it could
+only produce "Cancelling…" followed by a success report. The sixth test (an
+Album export still reads "Rendering Album...") is a control and passed
+throughout.
+
+**Changed.**
+- `useTrackMaster.ts`: an export owner (`claimExport`/`releaseExport`), taken
+  synchronously at the click by the Track and the Album export and released
+  only when that call ends. Any second export (a double click included)
+  returns before opening a dialog, so only the owning call ever clears the
+  busy state. Once the Track render command returns with the file written,
+  the progress is marked `finishing`: it reads "Master render · Finishing…"
+  and `cancelActiveRender` does nothing.
+- `App.tsx`: the rail is busy whenever either export runs, and is told which
+  one (`runningExport`) so only that button reads "Exporting..." or
+  "Rendering Album..."; the other mode's button is disabled with the existing
+  "An export is already running" reason, and the running job's progress and
+  Cancel show in both modes.
+- `RightRail.tsx`, `StandardView.tsx`: no Cancel while `finishing`; Standard's
+  Create Master also counts a running Album export.
+- No new wording: existing strings only.
+
+**Tests (ran):** hook: a double click opens one dialog and the busy state lasts
+until the owning render settles; Album cannot start during a Track export
+(no folder dialog, no plan, no render) and Track cannot start during an Album
+export; once the file is written Cancel sends nothing and the bar clears when
+the call ends. Rendered (App with a mocked hook): in Album mode during a Track
+export, "Master render" progress and an enabled Cancel show, Export Album is
+disabled with the "already running" reason, and Cancel reaches the hook. Before
+1 of 6, after 6 of 6. S7's Cancel tests and the Checkpoint 1 point D test stay
+green; full frontend suite 1,037 passed. Landing captures re-taken
+(pixel-identical).
+
+**Hand test:** export a long track (Create Master or Export Master). While the
+bar is moving, switch to **Album Master**. **Expect:** the bar ("Master
+render") and **Cancel** are still there, and **Export Album** is greyed with
+"An export is already running". Switch back and let it finish. **Expect:** at
+the very end the bar reads "Finishing…" with no Cancel, then the report opens.
+
 ## Final verification (on `5ded177`, all sixteen slices)
 
 **Ran (this PC, this worktree):**

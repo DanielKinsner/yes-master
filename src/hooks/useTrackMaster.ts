@@ -265,6 +265,10 @@ export interface RenderProgressState {
   job_id: string;
   fraction: number;
   kind: RenderProgressKind;
+  /** Repair R4: the file is written and only the report checks remain, so
+   *  there is nothing left for Cancel to stop. Show the finishing state, no
+   *  Cancel. */
+  finishing?: boolean;
 }
 
 export interface RenderFeedback {
@@ -486,6 +490,30 @@ export function useTrackMaster() {
     map.delete(kind);
     setRenderProgress((prev) => (prev?.kind === kind ? null : prev));
     setCancelRequestedJobId(null);
+  }, []);
+  // Repair R4: the render command returned with the file written; the bar
+  // stays on "Finishing…" until the export call ends, without Cancel.
+  const markRenderFinishing = useCallback((kind: RenderProgressKind) => {
+    setRenderProgress((prev) =>
+      prev?.kind === kind ? { ...prev, fraction: 1, finishing: true } : prev,
+    );
+    setCancelRequestedJobId(null);
+  }, []);
+  // Repair R4 (owner decision: one active export across Track and Album; an
+  // album export is one job). The export is owned from the click until its
+  // call ends: a second Track or Album export, a double click included,
+  // returns before opening any dialog, and only the owning call clears the
+  // busy state. A ref, because the click and a double click land before any
+  // re-render.
+  const exportOwner = useRef<number | null>(null);
+  const exportOwnerSeq = useRef(0);
+  const claimExport = useCallback((): number | null => {
+    if (exportOwner.current !== null) return null;
+    exportOwner.current = ++exportOwnerSeq.current;
+    return exportOwner.current;
+  }, []);
+  const releaseExport = useCallback((token: number) => {
+    if (exportOwner.current === token) exportOwner.current = null;
   }, []);
   // Requested preview landing or Volume Match is being measured in the
   // background. Edge-triggered from the backend, including while paused.
@@ -2270,6 +2298,10 @@ export function useTrackMaster() {
   /// after the UI converged on AlbumPlan export.
   const exportAlbumPlan = useCallback(async () => {
     if (tracks.length === 0) return;
+    // Repair R4: one export at a time across Track and Album; the album
+    // render is one job. A click while any export runs starts nothing.
+    const owner = claimExport();
+    if (owner === null) return;
     // Repair R3: this export belongs to the project open at the click.
     const stillCurrent = captureProject();
     setAlbumRendering(true);
@@ -2345,9 +2377,12 @@ export function useTrackMaster() {
       else clearIncompleteRenderProgress("album");
       setCancelRequestedJobId(null);
       setAlbumRendering(false);
+      releaseExport(owner);
     }
   }, [
     captureProject,
+    claimExport,
+    releaseExport,
     exportFormat,mp3Bitrate,aacBitrate,vorbisQuality,
     tracks,
     analysisMap,
@@ -2474,6 +2509,10 @@ export function useTrackMaster() {
   const runExport = useCallback(
     async (exportSettings: MasteringSettings) => {
       if (!selectedTrackId || !selectedAnalysis) return;
+      // Repair R4: one export at a time, from this click until this call
+      // ends; a second click returns here without opening a dialog.
+      const owner = claimExport();
+      if (owner === null) return;
       // Repair R3: this export belongs to the project open at the click,
       // captured before the filename lookup and the save dialog.
       const stillCurrent = captureProject();
@@ -2529,6 +2568,9 @@ export function useTrackMaster() {
           });
           return;
         }
+        // Repair R4: the file is written; only the report checks remain, and
+        // Cancel cannot affect them.
+        markRenderFinishing("master");
         const outputPath = job.output_paths[0] ?? "";
         // S6.4: the engine diverts to a `__{n}` sibling when the chosen file
         // already exists (never-overwrite, engine.rs explicit_output_path /
@@ -2567,10 +2609,12 @@ export function useTrackMaster() {
         if (began) settleRenderCommand("master");
         else clearIncompleteRenderProgress("master");
         setCancelRequestedJobId(null);
+        // Only the owning call reaches here, so only it clears the busy state.
         setIsExporting(false);
+        releaseExport(owner);
       }
     },
-    [selectedTrackId, selectedAnalysis, selectedTrack, clearIncompleteRenderProgress, beginRenderCommand, settleRenderCommand,exportFormat,mp3Bitrate,aacBitrate,vorbisQuality,captureProject],
+    [selectedTrackId, selectedAnalysis, selectedTrack, clearIncompleteRenderProgress, beginRenderCommand, settleRenderCommand,exportFormat,mp3Bitrate,aacBitrate,vorbisQuality,captureProject,claimExport,releaseExport,markRenderFinishing],
   );
 
   const exportMaster = useCallback(
@@ -2585,7 +2629,8 @@ export function useTrackMaster() {
 
   const cancelActiveRender = useCallback(async () => {
     const jobId = renderProgress?.job_id;
-    if (!jobId || cancelRequestedJobId === jobId) return;
+    // Repair R4: a written file's report checks cannot be cancelled.
+    if (!jobId || renderProgress?.finishing || cancelRequestedJobId === jobId) return;
     setCancelRequestedJobId(jobId);
     try {
       await api.cancelRender(jobId);
@@ -2593,7 +2638,7 @@ export function useTrackMaster() {
       setCancelRequestedJobId(null);
       setError(messageOf(err));
     }
-  }, [renderProgress?.job_id, cancelRequestedJobId]);
+  }, [renderProgress?.job_id, renderProgress?.finishing, cancelRequestedJobId]);
 
   const playWithKind = useCallback(
     async (kind: PlaybackKindUI, positionSec: number) => {

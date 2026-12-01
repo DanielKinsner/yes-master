@@ -730,3 +730,10 @@ exactly). A chained Ogg is split by page headers and each section decoded as a
 standalone file; each section must deliver its declared length (padding
 allowed) or the import fails clearly. Before 0/3, after 3/3 on a committed
 12.5 KB synthetic fixture; S8 tests green; D4 baseline 0 differences.
+
+**R4 (2026-12-01).** Reproduced (double click cleared a running export's busy
+state; a Track export's progress and Cancel vanished in Album mode and Export
+Album started a second render; Cancel offered during report checks). One
+export owner from click to end, across Track and Album; the running job's
+progress and Cancel shown in both modes; no Cancel once the file is written.
+Before 1/6, after 6/6; frontend 1,037 passed; captures re-taken.

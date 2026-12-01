@@ -645,3 +645,66 @@ describe("updater actions during busy renders (review #4)", () => {
     });
   });
 });
+
+// Repair R4 (owner decision: one active export across Track and Album). With
+// a Track export running, the Album view must still show that job's progress
+// and Cancel, and must not offer a second export. Before the repair App chose
+// the busy flag by the mode on screen, so in Album mode the running Track
+// job's progress and Cancel vanished and Export Album was enabled.
+describe("one export across views (repair R4)", () => {
+  it("in Album mode during a Track export, its progress and Cancel show and Export Album is disabled", async () => {
+    const cancelActiveRender = vi.fn();
+    const exportAlbumPlan = vi.fn();
+    mocks.tm = {
+      ...baseTrackMasterState(),
+      mode: "album",
+      isExporting: true,
+      albumRendering: false,
+      renderProgress: { job_id: "job-track", fraction: 0.4, kind: "master" },
+      cancelRequestedJobId: null,
+      cancelActiveRender,
+      exportAlbumPlan,
+    };
+    const { container, root } = await renderApp();
+
+    const exportAlbum = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Export Album",
+    ) as HTMLButtonElement | undefined;
+    expect(exportAlbum).toBeTruthy();
+    expect(exportAlbum!.disabled).toBe(true);
+    expect(container.textContent).toContain("An export is already running");
+
+    const progress = container.querySelector(".right-rail-render-progress");
+    expect(progress?.textContent).toContain("Master render");
+    const cancel = container.querySelector<HTMLButtonElement>(".right-rail-cancel-render");
+    expect(cancel).toBeTruthy();
+    expect(cancel!.disabled).toBe(false);
+    await act(async () => {
+      cancel!.click();
+    });
+    expect(cancelActiveRender).toHaveBeenCalledTimes(1);
+    expect(exportAlbumPlan).not.toHaveBeenCalled();
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
+  it("in Album mode during an Album export, it still reads Rendering Album", async () => {
+    mocks.tm = {
+      ...baseTrackMasterState(),
+      mode: "album",
+      isExporting: false,
+      albumRendering: true,
+      renderProgress: { job_id: "job-album", fraction: 0.4, kind: "album" },
+      cancelRequestedJobId: null,
+      cancelActiveRender: vi.fn(),
+    };
+    const { container, root } = await renderApp();
+    expect(container.textContent).toContain("Rendering Album...");
+    expect(container.querySelector(".right-rail-cancel-render")).toBeTruthy();
+    await act(async () => {
+      root.unmount();
+    });
+  });
+});

@@ -6131,3 +6131,186 @@ describe("project replacement: the user's latest action wins (repair R3)", () =>
     }
   });
 });
+
+// Repair R4: one export at a time, owned from the click until its render
+// command settles (owner decision: one active job across Track and Album).
+// The first two began as the planning session's probes
+// (test-output/planning-recheck-20261201/export-ownership-probes.txt), which
+// asserted the faulty behaviour; here they assert the correct one.
+describe("one export owner from click to settle (repair R4)", () => {
+  const a = makeTrack("old", "C:/a.wav");
+  type ProgressEvent = { job_id: string; fraction: number; kind: "preview" | "master" | "album" };
+
+  async function open(h: Awaited<ReturnType<typeof renderHookHarness>>) {
+    mocks.open.mockResolvedValueOnce("old.ams.json");
+    mocks.api.loadProject.mockResolvedValueOnce(makeProjectState(a));
+    await act(async () => {
+      await h.current().openProjectFromDisk();
+    });
+  }
+
+  async function clean(h: Awaited<ReturnType<typeof renderHookHarness>>) {
+    await act(async () => {
+      h.root.unmount();
+    });
+  }
+
+  it("a double click opens one save dialog, and only the owning export clears the busy state", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h);
+      const first = deferred<string | null>();
+      const render = deferred<RenderJob>();
+      mocks.save.mockReturnValueOnce(first.promise);
+      mocks.api.renderTrackMaster.mockReturnValueOnce(render.promise);
+      mocks.api.runExportChecks.mockResolvedValueOnce([]);
+      let j1!: Promise<void>;
+      let j2!: Promise<void>;
+      await act(async () => {
+        j1 = h.current().exportMaster();
+        j2 = h.current().exportMaster();
+      });
+      expect(mocks.save).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        first.resolve("C:/out/old.wav");
+      });
+      expect(mocks.api.renderTrackMaster).toHaveBeenCalledTimes(1);
+      expect(h.current().isExporting).toBe(true);
+      await act(async () => {
+        await j2;
+      });
+      // The first render has not settled, so the app still says it is exporting.
+      expect(h.current().isExporting).toBe(true);
+      await act(async () => {
+        render.resolve(makeRenderJob("C:/out/old.wav"));
+        await j1;
+      });
+      expect(h.current().isExporting).toBe(false);
+      expect(mocks.api.renderTrackMaster).toHaveBeenCalledTimes(1);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("an Album export cannot start while a Track export is still running", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h);
+      const render = deferred<RenderJob>();
+      mocks.save.mockResolvedValueOnce("C:/out/old.wav");
+      mocks.api.renderTrackMaster.mockReturnValueOnce(render.promise);
+      mocks.api.runExportChecks.mockResolvedValueOnce([]);
+      let j1!: Promise<void>;
+      await act(async () => {
+        j1 = h.current().exportMaster();
+      });
+      expect(mocks.api.renderTrackMaster).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        h.current().setMode("album");
+      });
+      mocks.open.mockClear();
+      mocks.open.mockResolvedValueOnce("C:/out");
+      mocks.api.planAlbum.mockResolvedValueOnce(makeAlbumPlan([a.id]));
+      await act(async () => {
+        await h.current().exportAlbumPlan();
+      });
+      expect(mocks.open).not.toHaveBeenCalled();
+      expect(mocks.api.planAlbum).not.toHaveBeenCalled();
+      expect(mocks.api.renderAlbumPlan).not.toHaveBeenCalled();
+      expect(h.current().albumRendering).toBe(false);
+      expect(h.current().isExporting).toBe(true);
+      await act(async () => {
+        render.resolve(makeRenderJob("C:/out/old.wav"));
+        await j1;
+      });
+      expect(h.current().isExporting).toBe(false);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a Track export cannot start while an Album export is still running", async () => {
+    const h = await renderHookHarness();
+    try {
+      await open(h);
+      await act(async () => {
+        h.current().setMode("album");
+      });
+      const albumRender = deferred<Awaited<ReturnType<typeof mocks.api.renderAlbumPlan>>>();
+      mocks.open.mockResolvedValueOnce("C:/out");
+      mocks.api.planAlbum.mockResolvedValueOnce(makeAlbumPlan([a.id]));
+      mocks.api.renderAlbumPlan.mockReturnValueOnce(albumRender.promise);
+      let j1!: Promise<void>;
+      await act(async () => {
+        j1 = h.current().exportAlbumPlan();
+      });
+      expect(mocks.api.renderAlbumPlan).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        h.current().setMode("track");
+      });
+      await act(async () => {
+        await h.current().exportMaster();
+      });
+      expect(mocks.save).not.toHaveBeenCalled();
+      expect(mocks.api.renderTrackMaster).not.toHaveBeenCalled();
+      expect(h.current().albumRendering).toBe(true);
+      await act(async () => {
+        albumRender.resolve({
+          status: { status: "done" },
+          job_id: "album",
+          album_wav_path: "C:/out/album.wav",
+          tracks: [{ track_id: a.id }],
+        } as never);
+        await j1;
+      });
+      expect(h.current().albumRendering).toBe(false);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("once the file is written and only the report checks remain, Cancel is no longer offered", async () => {
+    let emit: ((evt: ProgressEvent) => void) | undefined;
+    mocks.onRenderProgress.mockImplementation((cb: (evt: ProgressEvent) => void) => {
+      emit = cb;
+      return Promise.resolve(() => {});
+    });
+    const h = await renderHookHarness();
+    try {
+      await open(h);
+      const render = deferred<RenderJob>();
+      const checks = deferred<unknown[]>();
+      mocks.save.mockResolvedValueOnce("C:/out/old.wav");
+      mocks.api.renderTrackMaster.mockReturnValueOnce(render.promise);
+      mocks.api.runExportChecks.mockReturnValueOnce(checks.promise as never);
+      let j1!: Promise<void>;
+      await act(async () => {
+        j1 = h.current().exportMaster();
+      });
+      await act(async () => {
+        emit!({ job_id: "render-1", fraction: 1, kind: "master" });
+      });
+      // Still writing: Cancel can still stop the file.
+      expect(h.current().renderProgress?.finishing).toBeFalsy();
+      await act(async () => {
+        render.resolve(makeRenderJob("C:/out/old.wav"));
+      });
+      // Written; only the report checks remain.
+      expect(h.current().renderProgress?.finishing).toBe(true);
+      expect(h.current().isExporting).toBe(true);
+      await act(async () => {
+        await h.current().cancelActiveRender();
+      });
+      expect(mocks.api.cancelRender).not.toHaveBeenCalled();
+      expect(h.current().cancelRequestedJobId).toBeNull();
+      await act(async () => {
+        checks.resolve([]);
+        await j1;
+      });
+      expect(h.current().renderProgress).toBeNull();
+      expect(h.current().lastExportReceipt?.outputPath).toBe("C:/out/old.wav");
+    } finally {
+      await clean(h);
+    }
+  });
+});

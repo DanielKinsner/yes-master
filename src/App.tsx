@@ -588,7 +588,11 @@ function App() {
         }
         exportMode={tm.mode === "album" ? "album" : "track"}
         canExport={tm.mode === "album" ? tm.tracks.length > 0 : !!tm.selectedAnalysis}
-        isExporting={tm.mode === "album" ? tm.albumRendering : tm.isExporting}
+        // Repair R4: one export at a time across Track and Album. The rail is
+        // busy (and shows the running job's progress and Cancel) whichever
+        // mode is on screen; it used to read only the flag of the mode shown.
+        isExporting={tm.isExporting || tm.albumRendering}
+        runningExport={tm.isExporting ? "track" : tm.albumRendering ? "album" : null}
         isRendering={tm.isRendering}
         renderProgress={tm.renderProgress}
         renderFeedback={tm.renderFeedback}
