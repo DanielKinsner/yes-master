@@ -1086,9 +1086,10 @@ pub struct RenderedMeasurements {
     /// every phone receipt) keeps its exact shape.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_gain_staging_digest: Option<String>,
-    /// The loudness target, present only when the clean limit stopped the
-    /// drive short of it, so the receipt can show the delivered loudness
-    /// against the target.
+    /// The loudness target, present only when the render fell short of it
+    /// (stopped at the clean limit or by the peak check, or delivered further
+    /// below it than the `target_not_reached` check allows), so the receipt
+    /// can show the delivered loudness against the target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_gain_staging_target_lufs: Option<f32>,
 }

@@ -1,0 +1,285 @@
+{
+ "measure": "V1 (2026-11-30 verification): every pass of the export's drive search, and the pass delivered",
+ "code": "80297ec (the V1 fix), against the F1 exact resolutions recorded at 5d80431",
+ "material": "development phase only: 75 songs; every Standard Style x -14/-11/-9 LUFS with Clean, plus Reach target where Clean stopped at the clean limit (the F1 case set); holdout not used",
+ "cases": {
+  "Clean": 900,
+  "ReachTarget": 136
+ },
+ "stops": {
+  "Clean": {
+   "Reached": 764,
+   "CleanLimit": 136
+  },
+  "ReachTarget": {
+   "Reached": 129,
+   "PeakCheck": 7
+  }
+ },
+ "unchanged_from_f1": 1029,
+ "changed": 7,
+ "changed_are_all_reach_target_peak_check_stops": true,
+ "reach_target_minus_clean_lu": {
+  "cases": 136,
+  "lowest": 0.03,
+  "below_clean_by_more_than_0_1": 0
+ },
+ "delivered_pass_against_earlier_passes": {
+  "Clean CleanLimit": {
+   "cases": 136,
+   "delivered_pass_more_than_0_1_lu_below_another": 0,
+   "largest_gap_lu": 0.0
+  },
+  "Clean Reached": {
+   "cases": 764,
+   "delivered_pass_more_than_0_1_lu_below_another": 0,
+   "largest_gap_lu": 0.0
+  },
+  "ReachTarget PeakCheck": {
+   "cases": 7,
+   "delivered_pass_more_than_0_1_lu_below_another": 0,
+   "largest_gap_lu": 0.08
+  },
+  "ReachTarget Reached": {
+   "cases": 129,
+   "delivered_pass_more_than_0_1_lu_below_another": 0,
+   "largest_gap_lu": 0.0
+  }
+ },
+ "peak_check_stops": [
+  {
+   "song": "Funkorama",
+   "style": "Universal",
+   "target": -11.0,
+   "before_delivered_lufs": -11.81,
+   "before_limiting_db": 16.52,
+   "now_delivered_lufs": -11.55,
+   "now_limiting_db": 12.04,
+   "delivered_pass": 4,
+   "passes": [
+    {
+     "drive_db": 1.02,
+     "limiting_db": 2.79,
+     "delivered_lufs": -13.3
+    },
+    {
+     "drive_db": 3.32,
+     "limiting_db": 5.08,
+     "delivered_lufs": -12.5
+    },
+    {
+     "drive_db": 7.33,
+     "limiting_db": 9.1,
+     "delivered_lufs": -11.69
+    },
+    {
+     "drive_db": 10.27,
+     "limiting_db": 12.04,
+     "delivered_lufs": -11.55
+    },
+    {
+     "drive_db": 14.75,
+     "limiting_db": 16.52,
+     "delivered_lufs": -11.81
+    }
+   ]
+  },
+  {
+   "song": "Funkorama",
+   "style": "Universal",
+   "target": -9.0,
+   "before_delivered_lufs": -11.79,
+   "before_limiting_db": 20.35,
+   "now_delivered_lufs": -11.65,
+   "now_limiting_db": 14.35,
+   "delivered_pass": 3,
+   "passes": [
+    {
+     "drive_db": 3.02,
+     "limiting_db": 4.79,
+     "delivered_lufs": -12.56
+    },
+    {
+     "drive_db": 6.58,
+     "limiting_db": 8.35,
+     "delivered_lufs": -11.77
+    },
+    {
+     "drive_db": 12.58,
+     "limiting_db": 14.35,
+     "delivered_lufs": -11.65
+    },
+    {
+     "drive_db": 18.58,
+     "limiting_db": 20.35,
+     "delivered_lufs": -11.79
+    }
+   ]
+  },
+  {
+   "song": "Funkorama",
+   "style": "Clarity",
+   "target": -11.0,
+   "before_delivered_lufs": -12.0,
+   "before_limiting_db": 15.6,
+   "now_delivered_lufs": -11.94,
+   "now_limiting_db": 10.35,
+   "delivered_pass": 3,
+   "passes": [
+    {
+     "drive_db": 1.64,
+     "limiting_db": 3.25,
+     "delivered_lufs": -13.55
+    },
+    {
+     "drive_db": 4.19,
+     "limiting_db": 5.8,
+     "delivered_lufs": -12.67
+    },
+    {
+     "drive_db": 8.74,
+     "limiting_db": 10.35,
+     "delivered_lufs": -11.94
+    },
+    {
+     "drive_db": 13.99,
+     "limiting_db": 15.6,
+     "delivered_lufs": -12.0
+    }
+   ]
+  },
+  {
+   "song": "Funkorama",
+   "style": "Clarity",
+   "target": -9.0,
+   "before_delivered_lufs": -11.97,
+   "before_limiting_db": 15.06,
+   "now_delivered_lufs": -12.04,
+   "now_limiting_db": 9.06,
+   "delivered_pass": 2,
+   "passes": [
+    {
+     "drive_db": 3.64,
+     "limiting_db": 5.25,
+     "delivered_lufs": -12.81
+    },
+    {
+     "drive_db": 7.46,
+     "limiting_db": 9.06,
+     "delivered_lufs": -12.04
+    },
+    {
+     "drive_db": 13.46,
+     "limiting_db": 15.06,
+     "delivered_lufs": -11.97
+    }
+   ]
+  },
+  {
+   "song": "Funkorama",
+   "style": "Tape",
+   "target": -11.0,
+   "before_delivered_lufs": -11.43,
+   "before_limiting_db": 9.93,
+   "now_delivered_lufs": -11.5,
+   "now_limiting_db": 7.83,
+   "delivered_pass": 3,
+   "passes": [
+    {
+     "drive_db": -0.12,
+     "limiting_db": 1.54,
+     "delivered_lufs": -12.85
+    },
+    {
+     "drive_db": 1.73,
+     "limiting_db": 3.4,
+     "delivered_lufs": -12.34
+    },
+    {
+     "drive_db": 6.17,
+     "limiting_db": 7.83,
+     "delivered_lufs": -11.5
+    },
+    {
+     "drive_db": 8.27,
+     "limiting_db": 9.93,
+     "delivered_lufs": -11.43
+    }
+   ]
+  },
+  {
+   "song": "Funkorama",
+   "style": "Tape",
+   "target": -9.0,
+   "before_delivered_lufs": -11.74,
+   "before_limiting_db": 18.82,
+   "now_delivered_lufs": -11.45,
+   "now_limiting_db": 12.82,
+   "delivered_pass": 3,
+   "passes": [
+    {
+     "drive_db": 1.88,
+     "limiting_db": 3.54,
+     "delivered_lufs": -12.27
+    },
+    {
+     "drive_db": 5.15,
+     "limiting_db": 6.82,
+     "delivered_lufs": -11.67
+    },
+    {
+     "drive_db": 11.15,
+     "limiting_db": 12.82,
+     "delivered_lufs": -11.45
+    },
+    {
+     "drive_db": 17.15,
+     "limiting_db": 18.82,
+     "delivered_lufs": -11.74
+    }
+   ]
+  },
+  {
+   "song": "Funkorama",
+   "style": "Oomph",
+   "target": -9.0,
+   "before_delivered_lufs": -10.12,
+   "before_limiting_db": 26.12,
+   "now_delivered_lufs": -10.16,
+   "now_limiting_db": 24.04,
+   "delivered_pass": 5,
+   "passes": [
+    {
+     "drive_db": 1.45,
+     "limiting_db": 3.57,
+     "delivered_lufs": -11.47
+    },
+    {
+     "drive_db": 3.92,
+     "limiting_db": 6.04,
+     "delivered_lufs": -11.15
+    },
+    {
+     "drive_db": 9.92,
+     "limiting_db": 12.04,
+     "delivered_lufs": -10.91
+    },
+    {
+     "drive_db": 15.92,
+     "limiting_db": 18.04,
+     "delivered_lufs": -10.45
+    },
+    {
+     "drive_db": 21.92,
+     "limiting_db": 24.04,
+     "delivered_lufs": -10.16
+    },
+    {
+     "drive_db": 24.0,
+     "limiting_db": 26.12,
+     "delivered_lufs": -10.12
+    }
+   ]
+  }
+ ]
+}

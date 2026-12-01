@@ -657,6 +657,12 @@ finally { Remove-Item Env:\AMS_RUN_REAL_FIXTURE }
 
 `AMS_REAL_FIXTURE_PATH` selects the existing source for the four real-fixture
 contract tests. An explicitly missing file fails; it cannot silently skip.
+`AMS_BRIGHT_FIXTURE_PATH` names the bright song for auto gain staging's
+Reach target pin (`reach_target_delivers_its_best_pass_on_the_bright_song`):
+the 2026-11-30 verification's Funkorama source,
+`test-output/mastering-quality-20260915/sources/funk.wav` in the main
+checkout. Unset, that test skips; set to a missing file, it fails. It takes
+about two minutes.
 Without this override, the directory lookup remains compatible with prior runs.
 Record the selected file and actual test output; the environment flag alone does
 not prove private audio was found. Remove the path environment variable after use.
@@ -951,6 +957,13 @@ cargo run --release --example auto_gain_staging_research -- --library "<free-cc 
   - `--export-hashes <json> --pack "1 Name=<path>|…"` (Slice 8, F4) writes
     the SHA-256 of every switch-off, Clean and Reach target export of each
     song, for comparing two commits byte for byte.
+  - `--path production --pass-history 1` (2026-11-30, V1) records every pass
+    of the export's search and the pass delivered, Clean and Reach target,
+    on F1's case set.
+  - `--path production --landing-check 1 --exact-from <estimate-check.json>`
+    (2026-11-30, V2) compares the estimate's predicted landing with its
+    chain's real preview landing on every Clean case, and the level audition
+    then plays with the settled level.
   - `--path production --timing-reach 1 --only "…"` times real exports with
     Reach target against the switch off, three runs each, and records the
     export's progress trace (updates, monotonic, longest gap).
@@ -969,7 +982,27 @@ cargo run --release --example auto_gain_staging_research -- --library "<free-cc 
     export does; Reach target never produces an estimate (wrapper and
     worker); refining changes nothing below 0.3 dB; and why Reach target has
     none (`reach_target_on_bright_material_has_no_estimate`, a bright signal
-    where the research readings overshoot by about 10 dB).
+    where the cheap research readings miss the exact drive by more than
+    1.5 dB, restated after V1).
+  - The 2026-11-30 verification fixes: `gain_staging::tests` pin a clean cap
+    below −24 dB (V6), the pass delivered on a peak-check stop, the peak
+    check waiting for the clean cap, and Reach target never ending below
+    Clean on curves with dips (V1);
+    `a_peak_check_stop_delivers_its_best_pass` pins V1 end to end (rule 9
+    and audition); the worker test pins V2's messages (the estimate with
+    its own Volume Match and predicted landing, then its chain's real
+    landing, then the exact result, with no step at settle);
+    `audio::tests::a_predicted_landing_applies_only_to_its_own_settings`
+    pins the prediction's scope. `tests/auto_gain_staging.rs` pins V6
+    through the export and the estimate, and V7 against the export's own
+    `target_not_reached` check and on a real export.
+  - Slow lane: `reach_target_delivers_its_best_pass_on_the_bright_song`
+    (`AMS_BRIGHT_FIXTURE_PATH`) and
+    `the_reference_song_switches_on_without_a_level_step`
+    (`AMS_REAL_FIXTURE_PATH` set to the reference song).
+  - Timing probes, opt-in with `YES_MASTER_BENCH_FILE`:
+    `v2_real_landing_alongside_the_exact_search` and `v2_worker_timeline`
+    (written to run on the code before V2 as well).
     `gain_staging::tests::a_clean_search_never_drives_past_its_cap` pins
     the search's cap by construction;
   - `sources::render_alignment_tests::auto_gain_staging_drive_updates_crossfade_without_allocating`

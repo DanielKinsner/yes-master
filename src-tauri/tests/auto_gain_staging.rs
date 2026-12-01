@@ -416,6 +416,104 @@ fn clean_never_exceeds_the_clean_limit_or_lands_above_the_target() {
     }
 }
 
+/// V1 on the real bright song, in the slow fixture lane:
+/// `AMS_RUN_REAL_FIXTURE` set and `AMS_BRIGHT_FIXTURE_PATH` naming the
+/// 2026-11-30 verification's Funkorama source (`funk.wav`, 44.1 kHz stereo).
+/// Universal, Custom, ceiling -1, 24-bit, Reach target:
+///
+/// - full song at -11 and -9: the peak check stops the search and the export
+///   delivers its best pass, the tester's -11.51 LUFS at 11.6 dB of limiting
+///   and -11.59 LUFS at 14.2 dB, not the last (-11.70 at 15.6 dB, -11.77 at
+///   20.2 dB);
+/// - the tester's 60 s clip at -11: no stop at the dip below the clean cap,
+///   so Reach target ends at least as loud as Clean (A4), which once
+///   stopped it at -12.89 against Clean's -12.59.
+///
+/// In every case the delivered pass is within 0.1 LU of the loudest pass
+/// rendered, Reach target ends no more than 0.1 LU below Clean, and a
+/// peak-check stop only ever comes past the clean limit.
+#[test]
+fn reach_target_delivers_its_best_pass_on_the_bright_song() {
+    use yes_master_lib::gain_staging::{DriveStop, NO_PROGRESS_LOUDNESS_LU};
+    let enabled = std::env::var("AMS_RUN_REAL_FIXTURE").is_ok_and(|v| !v.is_empty());
+    let Some(path) = std::env::var_os("AMS_BRIGHT_FIXTURE_PATH").map(std::path::PathBuf::from)
+    else {
+        eprintln!("skipping: set AMS_RUN_REAL_FIXTURE and AMS_BRIGHT_FIXTURE_PATH");
+        return;
+    };
+    if !enabled {
+        eprintln!("skipping: AMS_RUN_REAL_FIXTURE is not set");
+        return;
+    }
+    assert!(
+        path.is_file(),
+        "AMS_BRIGHT_FIXTURE_PATH is missing: {path:?}"
+    );
+    let pcm = yes_master_lib::decode::decode_full(&path).unwrap();
+    assert_eq!((pcm.sample_rate, pcm.channels), (44_100, 2));
+    let clip = &pcm.samples[3_119_112 * 2..5_765_112 * 2];
+    // (case, samples, target, the tester's better pass: delivered, limiting)
+    type Case<'a> = (&'a str, &'a [f32], f32, Option<(f32, f32)>);
+    let cases: [Case; 3] = [
+        ("full song", &pcm.samples, -11.0, Some((-11.51, 11.58))),
+        ("full song", &pcm.samples, -9.0, Some((-11.59, 14.22))),
+        ("60 s clip", clip, -11.0, None),
+    ];
+    for (name, x, target, expected) in cases {
+        let case = format!("{name} at {target}");
+        let mut reach = switched(
+            settings(Preset::Universal, Some(target)),
+            LoudnessPriority::ReachTarget,
+        );
+        let out = export(x, 44_100, &mut reach).expect("active");
+        let r = reach.advanced.gain_staging_resolved.unwrap();
+        let mut clean = switched(
+            settings(Preset::Universal, Some(target)),
+            LoudnessPriority::Clean,
+        );
+        let clean_out = export(x, 44_100, &mut clean).expect("active");
+        for (i, p) in out.history.iter().enumerate() {
+            eprintln!(
+                "{case}: pass {} drive {:+.2} dB, limiting {:.2} dB, {:.2} LUFS{}",
+                i + 1,
+                p.drive_db,
+                p.load_db,
+                p.delivered_lufs,
+                if i == out.delivered_pass {
+                    " (delivered)"
+                } else {
+                    ""
+                }
+            );
+        }
+        eprintln!(
+            "{case}: {:?}, delivered {:.2} LUFS; Clean {:.2} LUFS ({:?})",
+            out.stop, out.measured.lufs, clean_out.measured.lufs, clean_out.stop
+        );
+        for p in &out.history {
+            assert!(
+                out.measured.lufs > p.delivered_lufs - NO_PROGRESS_LOUDNESS_LU,
+                "{case}: a louder pass was rendered"
+            );
+        }
+        assert!(
+            out.measured.lufs > clean_out.measured.lufs - NO_PROGRESS_LOUDNESS_LU,
+            "{case}: Reach target {} below Clean {}",
+            out.measured.lufs,
+            clean_out.measured.lufs
+        );
+        if r.stopped_by_peak_check {
+            assert!(r.limiter_load_db > CLEAN_LIMIT_DB, "{case}: {r:?}");
+        }
+        if let Some((lufs, load)) = expected {
+            assert_eq!(out.stop, DriveStop::PeakCheck, "{case}");
+            assert!(out.delivered_pass + 1 < out.history.len(), "{case}");
+            assert!((out.measured.lufs - lufs).abs() < 0.01, "{case}: {r:?}");
+            assert!((r.limiter_load_db - load).abs() < 0.01, "{case}: {r:?}");
+        }
+    }
+}
+
 /// A4: Reach target goes past the clean limit where Clean stops at it.
 #[test]
 fn reach_target_goes_past_the_clean_limit() {
@@ -496,6 +594,74 @@ fn hostile_sources_are_inert_or_bounded() {
     }
 }
 
+/// V6 (2026-11-30 verification): a `Custom` preset with no saturation and
+/// very high input gain puts the clean cap below the drive's −24 dB bound.
+/// That once panicked in the first drive, in export and in audition's
+/// estimate. Now the export succeeds as it does with the switch off, the
+/// drive stops at −24 dB, the label is one of the existing ones and true,
+/// and the audio is still exactly the chain built from the reported gains.
+#[test]
+fn a_clean_cap_below_the_drive_range_never_panics() {
+    let x = music(44_100, 3.0, 0.8);
+    let cases = [
+        (-1.0_f32, 24.0_f32, 6.0_f32),
+        (-6.0, 24.0, 0.0),
+        (-6.0, 18.0, 6.0),
+    ];
+    for (ceiling, input_gain, eq) in cases {
+        let mut base = settings(
+            Preset::Custom {
+                id: "neutral".into(),
+            },
+            Some(-9.0),
+        );
+        base.intensity = 1.0;
+        base.input_gain_db = input_gain;
+        base.eq_sub_db = eq;
+        base.eq_low_db = eq;
+        base.advanced.ceiling_dbtp = Some(ceiling);
+        // The switch off renders, so the switch on must too.
+        let off = render(&x, 44_100, &base);
+        assert!(off.iter().all(|v| v.is_finite()));
+        let mut s = switched(base.clone(), LoudnessPriority::Clean);
+        let outcome = render_export(&x, 44_100, 2, &mut s, 44_100, 24, None, &|_| {})
+            .unwrap()
+            .expect("active");
+        let r = s.advanced.gain_staging_resolved.expect("resolved");
+        let case = format!("ceiling {ceiling}, input {input_gain}, eq {eq}: {r:?}");
+        assert_eq!(r.limiter_drive_db, -GAIN_STAGING_RANGE_DB, "{case}");
+        assert!(r.limiter_load_db > CLEAN_LIMIT_DB, "{case}");
+        assert!(!r.stopped_by_peak_check, "{case}");
+        let reached = outcome.measured.lufs >= -9.0 - TARGET_TOLERANCE_LU;
+        assert_eq!(r.stopped_at_clean_limit, !reached, "{case}");
+        assert!(outcome.samples.iter().all(|v| v.is_finite()), "{case}");
+        let mut built = s.clone();
+        built.advanced.gain_staging_resolved = Some(r);
+        let mut expected = render(&x, 44_100, &built);
+        let p = yes_master_lib::output_protection::finalize(
+            &mut expected,
+            44_100,
+            2,
+            24,
+            Some(-9.0),
+            ceiling,
+            None,
+        )
+        .unwrap();
+        assert!(bits_equal(&outcome.samples, &expected), "{case}");
+        assert_eq!(outcome.measured.lufs, p.lufs, "{case}");
+        // Audition's fast estimate shares the search.
+        let estimate =
+            yes_master_lib::gain_staging::estimate_preview(&x, 44_100, 2, &s, None, None)
+                .unwrap()
+                .expect("Clean has an estimate");
+        assert_eq!(
+            estimate.resolution.gains.limiter_drive_db, -GAIN_STAGING_RANGE_DB,
+            "{case}"
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Receipt (locked copy, rule 9)
 // ---------------------------------------------------------------------------
@@ -526,7 +692,10 @@ fn receipt_lines_follow_the_locked_copy() {
         receipt_digest(&on).as_deref(),
         Some("Auto gain staging: level in \u{2212}3.3 dB \u{b7} limiter drive 0.0 dB \u{b7} limiting 0.0 dB")
     );
-    assert_eq!(yes_master_lib::gain_staging::receipt_target_lufs(&on), None);
+    assert_eq!(
+        yes_master_lib::gain_staging::receipt_target_lufs(&on, -9.05),
+        None
+    );
     on.advanced.gain_staging_resolved = Some(ResolvedGainStaging {
         level_in_db: 2.1,
         limiter_drive_db: 4.5,
@@ -538,9 +707,86 @@ fn receipt_lines_follow_the_locked_copy() {
         receipt_digest(&on).as_deref(),
         Some("Auto gain staging: level in +2.1 dB \u{b7} limiter drive +4.5 dB \u{b7} limiting 6.0 dB \u{b7} stopped at the clean limit")
     );
+    // A stop that explains the shortfall carries the target however close
+    // the delivered loudness came.
+    for delivered in [-9.1, -12.2] {
+        assert_eq!(
+            yes_master_lib::gain_staging::receipt_target_lufs(&on, delivered),
+            Some(-9.0)
+        );
+    }
+}
+
+/// V7 (2026-11-30 verification): a search that ran out of passes, or reached
+/// its ±24 dB drive bound, short of the target sets neither stop flag. The
+/// receipt's target is still present whenever the delivered loudness is
+/// further below the target than the export's own `target_not_reached` check
+/// allows, and exactly then. No sentence changes: the line stays as it is.
+#[test]
+fn the_receipt_carries_the_target_whenever_the_export_says_it_was_not_reached() {
+    use yes_master_lib::exports::{export_checks_for_report, TARGET_NOT_REACHED_LU};
+    let mut on = switched(
+        settings(Preset::Universal, Some(-9.0)),
+        LoudnessPriority::Clean,
+    );
+    on.advanced.gain_staging_resolved = Some(ResolvedGainStaging {
+        level_in_db: -1.9,
+        limiter_drive_db: 24.0,
+        limiter_load_db: 25.8,
+        stopped_at_clean_limit: false,
+        stopped_by_peak_check: false,
+    });
+    let line = receipt_digest(&on).unwrap();
     assert_eq!(
-        yes_master_lib::gain_staging::receipt_target_lufs(&on),
-        Some(-9.0)
+        line,
+        "Auto gain staging: level in \u{2212}1.9 dB \u{b7} limiter drive +24.0 dB \u{b7} limiting 25.8 dB"
+    );
+    for delivered in [-9.0_f32, -9.1, -9.25, -9.26, -10.24, -70.0] {
+        let target = yes_master_lib::gain_staging::receipt_target_lufs(&on, delivered);
+        let report = types::ExportReport {
+            delivered_format: None,
+            track_id: yes_master_lib::TrackId("t".into()),
+            output_path: "out.wav".into(),
+            measured_lufs: delivered,
+            measured_true_peak_dbtp: -1.0,
+            measured_dynamic_range_lu: 6.0,
+            source_format: "wav".into(),
+            destination_format: "wav".into(),
+            sample_rate: 44_100,
+            bit_depth: 24,
+            effective_adaptive_strength: 0.0,
+            source_profile_digest: None,
+            smart_match_digest: None,
+            auto_gain_staging_digest: Some(line.clone()),
+            auto_gain_staging_target_lufs: target,
+            confidence_digest: None,
+            compression_digest: None,
+            measurements_are_rendered: true,
+            checks: Vec::new(),
+        };
+        let not_reached = export_checks_for_report(&report, None, Some(&on))
+            .iter()
+            .any(|c| c.code == "target_not_reached");
+        assert_eq!(target.is_some(), not_reached, "delivered {delivered}");
+        assert_eq!(
+            target.is_some(),
+            -9.0 - delivered > TARGET_NOT_REACHED_LU,
+            "delivered {delivered}"
+        );
+        if let Some(t) = target {
+            assert_eq!(t, -9.0);
+        }
+    }
+    // Off, or inert, the receipt has no target however short it falls.
+    let plain = settings(Preset::Universal, Some(-9.0));
+    assert_eq!(
+        yes_master_lib::gain_staging::receipt_target_lufs(&plain, -12.0),
+        None
+    );
+    let pending = switched(plain, LoudnessPriority::Clean);
+    assert_eq!(
+        yes_master_lib::gain_staging::receipt_target_lufs(&pending, -12.0),
+        None
     );
 }
 
@@ -569,6 +815,45 @@ fn a_real_export_carries_the_receipt_line() {
     let dir = std::env::temp_dir().join(format!("ym-ags-receipt-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    // V7, end to end: a signal the limiter never touches (a Nyquist-rate
+    // alternation) runs Clean out of passes short of -6 with no stop flag.
+    // The receipt line keeps its shape and the target is present.
+    let nyquist: Vec<f32> = (0..44_100 * 4)
+        .flat_map(|i| {
+            let v = if i % 2 == 0 { 0.3 } else { -0.3 };
+            [v, v]
+        })
+        .collect();
+    let mut probe = switched(
+        settings(Preset::Universal, Some(-6.0)),
+        LoudnessPriority::Clean,
+    );
+    let outcome = export(&nyquist, 44_100, &mut probe).expect("active");
+    let r = probe.advanced.gain_staging_resolved.unwrap();
+    assert_eq!(
+        outcome.stop,
+        yes_master_lib::gain_staging::DriveStop::Exhausted,
+        "{r:?}"
+    );
+    assert!(
+        -6.0 - outcome.measured.lufs > yes_master_lib::exports::TARGET_NOT_REACHED_LU,
+        "{}",
+        outcome.measured.lufs
+    );
+    let exhausted = dir.join("nyquist.wav");
+    write_wav(&exhausted, 44_100, &nyquist);
+    let job = yes_master_lib::engine::mastering_render(
+        yes_master_lib::TrackId("nyquist".into()),
+        &exhausted,
+        &probe,
+        &dir,
+        yes_master_lib::RenderKind::Master,
+    )
+    .unwrap();
+    let m = job.measurements.unwrap();
+    let line = m.auto_gain_staging_digest.clone().unwrap();
+    assert!(line.ends_with(" dB"), "no stop sentence: {line}");
+    assert_eq!(m.auto_gain_staging_target_lufs, Some(-6.0), "{m:?}");
     let source = dir.join("quiet.wav");
     write_wav(&source, 44_100, &music(44_100, 4.0, 0.08));
     let out = dir.join("out");

@@ -318,6 +318,184 @@ Seconds from a settings change (the backend command; the interface adds its
 `docs/reviews/evidence/2026-11-27-auto-gain-staging-slice-8/` has the
 numbers: `f1-development.json`, `f1-holdout.json`, `f2-audition.json`.
 
+## Verification fixes (2026-11-30)
+
+The 2026-11-30 verification of everything since the 0.9.2 beta
+(`docs/reviews/2026-11-30-since-beta-verification.md`, on the layout branch)
+confirmed four engine defects in auto gain staging. All four are fixed on
+this branch, as ruled by the planning session.
+
+| Fix | Commit | In plain words |
+| --- | --- | --- |
+| V6 | `2cbded9` | A hand-made `Custom` preset with very high input gain no longer crashes the export or audition's estimate. |
+| V7 | `9e003f4` | The receipt carries the target whenever the export says it fell short, whatever stopped the search. |
+| V1 | `80297ec` | Reach target keeps its best pass when the song's peaks stop it, and never stops short of where Clean would go. |
+| V2 | `2a1e9c6` | With `Preview LUFS` or `Volume Match` on, the fast estimate plays at the right level instead of 2–4 dB quiet. |
+| Review | `1db6ff9` | The planning session's early review: Reach target's progress bar keeps a share for V1's extra render; two comments made truthful. |
+
+### V1: Reach target's peak-check stop
+
+- **Before:** the search delivered the pass that had just failed its
+  no-progress test: the most limiting of its passes, sometimes quieter than
+  one it had already rendered. On a 60 s clip the test fired at a dip below
+  the clean cap, so Reach target ended quieter than Clean while the line
+  blamed the song's peaks.
+- **Now:** on that stop the export delivers the loudest pass it rendered, or
+  among the passes less than 0.1 LU quieter than that, the one with the
+  least drive (ruling 1). The peak check cannot fire while the drive is
+  below the material's clean cap (ruling 2, the planning session's
+  mechanism). The gains, line and receipt describe the delivered pass, and
+  its audio is still exactly the chain built from them (rule 9).
+
+| Funkorama (`funk.wav`), Universal, Reach target | Before | Now | Clean |
+| --- | --- | --- | --- |
+| Full song, −11 | −11.70 LUFS at 15.6 dB of limiting | −11.51 LUFS at 11.6 dB | −12.19 |
+| Full song, −9 | −11.77 LUFS at 20.2 dB | −11.59 LUFS at 14.2 dB | −12.19 |
+| 60 s clip, −11 | −12.89 LUFS at 4.5 dB, stopped at the dip | −12.12 LUFS at 10.5 dB | −12.59 |
+
+**Development set, every pass recorded** (1036 cases at `80297ec`,
+`v1-pass-history.json`):
+
+- Only the 7 Funkorama Reach target cases that stop by the peak check
+  changed. All 1029 others are identical to F1's exact results, Clean
+  included.
+- The 7 now carry 2.1–6.0 dB less limiting. Three are 0.04–0.07 LU quieter
+  than before, because the old last pass was louder by less than 0.1 LU: the
+  rule's own trade.
+- Reach target is never more than 0.1 LU below Clean (136 of 136; lowest
+  +0.035 LU).
+- **Clean and the other stops are unchanged, and none needs it:** no Clean
+  case, and no Reach target case that reached its target, delivers a pass
+  more than 0.1 LU quieter than an earlier one (largest gap 0.000 LU). No
+  development case stopped `Exhausted`.
+- The holdout had no peak-check stops; it was not run. Its results are
+  unchanged by construction: the floor only withholds a peak-check stop, and
+  every other stop still delivers its last pass.
+- **Cost:** a peak-check stop renders its delivered pass once more (about a
+  fifth of such an export's time); audition skips that render. Reach
+  target's progress bar keeps a share for that render, so it does not sit
+  at 100% while it runs.
+- **Every pass is a pure function of its drive**, so the render equals the
+  recorded pass. Debug builds (`cargo test` and `tauri dev`, the dev profile)
+  assert it bit for bit: the slow-lane Funkorama pin exercised it on three
+  real songs' renders (full song at −11 and −9, the clip) and the synthetic
+  peak-check test on one more. In the release-build development run all 7
+  renders equalled their recorded pass bit for bit.
+
+### V2: the fast estimate's level
+
+- **Before:** the estimate reached the audio thread with no landing or
+  Volume Match gain, so audition kept the previous chain's attenuation until
+  the exact result and its measurements arrived. On the reference song at −9
+  it played 2.05 dB quiet (4.05 dB at −11) for about 16 s, then stepped up.
+- **Now (option A, as ruled):**
+  - The estimate plays at once with the preview level it predicts for
+    itself: the export's landing rule on its own lowpass reading, for these
+    settings only, and never a boost.
+  - Volume Match is measured for the estimate's own chain at once.
+  - Then the worker measures the estimate chain's real preview level and
+    applies it, before the exact search (sequential, as ruled).
+  - When the exact result keeps the estimate's gains, settle measures the
+    same chain again: no step.
+  - With no preview level in use, none of this extra measurement runs.
+
+**Reference song, through the worker** (slow lane,
+`the_reference_song_switches_on_without_a_level_step`; Universal 0.75,
+Custom, ceiling −1, Clean):
+
+| Target | Before switching on | Estimate, predicted level | Real level applied | Settled | Step at settle | Volume Match: estimate / settled |
+| --- | --- | --- | --- | --- | --- | --- |
+| −9 | −9.00 | −9.00 | −9.00 | −9.00 | +0.000 dB | −12.42 / −12.42 |
+| −11 | −11.00 | −11.00 | −11.00 | −11.00 | +0.000 dB | −12.42 / −12.42 |
+
+**Development set, 900 Clean cases** (`v2-landing.json`):
+
+- The predicted landing was within 0.1 dB of the real one on 867, within
+  0.3 dB on 883 and within 0.5 dB on 892.
+- The outliers are bright songs, the prediction too loud: Funkorama up to
+  +1.71 dB (8 cases, 0.94–1.71 dB) and Komiku up to +0.43 dB. They are the
+  cases where the export's final check reads the finite-sinc half.
+- **By song:** of 75 development songs, 66 are within 0.1 dB in every case.
+  Three are 0.3 dB or more loud before the real level lands: Funkorama up to
+  1.71 dB, Komiku up to 0.43 dB and Titus 12 up to 0.34 dB. Only Funkorama is
+  more than 0.5 dB loud.
+- **Which figure to quote:** these, from comparing the shipped prediction
+  with the real preview landing of the estimate's own chain. An earlier
+  "891 of 900 development and 228 of 228 holdout within 0.3 dB" compared
+  the estimate's predicted delivered loudness with the exact result's, from
+  the F1 runs: a proxy. The holdout was not used for V2.
+- Uncapped, the rule boosted (at most +0.066 dB) on 117 cases where the real
+  landing did not, so the prediction is capped at 0 dB. The real landing
+  never boosted by more than 0.065 dB, so the distribution above is the
+  same with the cap.
+- Once the real level is applied: within 0.3 dB of settled on 892 of 900. It
+  is identical on all 885 where audition keeps the estimate's gains.
+- **The 8 others** are cases where the exact result replaces the estimate
+  (drives 0.3 dB or more apart), so the chain itself changes at settle, by
+  0.31–1.00 dB (3 Funkorama and 3 Komiku at −11, 2 Titus 12 at −9). Before
+  V2 the same cases stepped at settle as well, after the dip.
+
+**Timing**, release build, office PC in use, offline through the worker
+(`v2-timing.json`; spread about 1 s on the 4-minute song and up to 7 s on
+the 7-minute song):
+
+| Song, `Preview LUFS` on | Estimate playing | Real level applied | Exact numbers | Settled |
+| --- | --- | --- | --- | --- |
+| 2 min (Sideways City), before V2 | 0.8 s | — | 4.9 s | 8.8 s |
+| 2 min, V2 | 0.9 s | 4.5 s | 9.0 s | 9.6 s |
+| 4 min (reference), before V2 | 1.2–1.8 s | — | 6.5–8.6 s | 13.5–15.2 s |
+| 4 min, V2 | 1.1–1.2 s | 7.7–7.8 s | 13.1–13.3 s | 13.9–14.6 s |
+| 7 min (Unraveling), before V2 | 3.4–3.8 s | — | 19.1–23.9 s | 29.4–37.1 s |
+| 7 min, V2 | 3.4–3.8 s | 15.7–18.0 s | 34.4–42.6 s | 36.4–44.9 s |
+
+- **With the preview level off** (condition 2), V2 runs the same code as
+  before, and the settled times overlap: 5.5 against 5.5 s, 7.0–7.2 against
+  6.8–7.6 s, and 19.3–26.2 against 23.2–25.3 s. With Volume Match on, V2
+  adds one eight-second-window measurement.
+- **Side by side** (condition 2), the real landing slowed the exact search
+  from 4.4 to 7.4 s on the reference song, so it runs first, as ruled.
+- In the dev profile (the worker test), the reference song's real level
+  came at 9.5 s and the exact numbers at 16.9 s.
+
+### V6 and V7
+
+- **V6:** the search holds its cap inside the drive's ±24 dB range and the
+  first drive cannot panic. The tester's three repro settings now export,
+  stop at −24 dB of drive with an existing label, and still equal the chain
+  built from the reported gains bit for bit; the estimate shares the search.
+- **V7:** `receipt_target_lufs` takes the receipt's delivered loudness. The
+  target is present when either stop flag is set, or whenever the delivered
+  loudness is further below the target than the export's own
+  `target_not_reached` check allows (one shared constant, 0.25 LU). Pinned
+  against that check at the boundary, and on a real export where Clean runs
+  out of passes. No sentence or line changed.
+
+### Lanes (this PC)
+
+| Lane | Result |
+| --- | --- |
+| `cargo fmt --check`; `cargo clippy --all-targets -- -D warnings`, without and with `--features gain-staging-research` | Pass at `1db6ff9` |
+| `cargo test` with the slow lane (`AMS_REAL_FIXTURE_PATH` the reference song, `AMS_BRIGHT_FIXTURE_PATH` Funkorama) | 878 passed, 0 failed, 42 ignored at `2a1e9c6`; golden byte-identity, the fingerprint suites and the three slow-lane tests ran. After `1db6ff9`'s progress change, the `gain_staging` unit tests (24) and `tests/auto_gain_staging.rs` (32) pass again |
+| Exports, the F4 pack (10 songs × 4 Styles × 3 loudnesses × off, Clean, Reach target) at `1db6ff9` against `5d80431` | 353 of 360 byte-identical: off 120 of 120, Clean 120 of 120, Reach target 113 of 120. The 7 that differ are exactly Funkorama's Reach target peak-check stops, now with 2.1–6.0 dB less limiting (`export-hashes.json`) |
+| Development runs (`--pass-history 1`, `--landing-check 1`) | As above (`v1-pass-history.json`, `v2-landing.json`) |
+| Mobile bridges | iOS `cargo check --all-targets` and 46 tests; Android 26 tests and the arm64 NDK check: pass |
+| Try-it | Rebuilt: the stamp changed for `types.rs` (V7's doc comment), committed as `e356341`; its tests pass (32) |
+| `npm test`, `npm run build` | 1006 passed; build passes |
+| Not run | The callback bench and the native live probes (they open an audio device; the owner's app was running), as agreed. `verify:headless` and `verify:landing-assets`: no interface or landing change |
+
+### Not established
+
+- **Native, with an audio device:** the callback allocation and deadline
+  bench and the native live probe were not run, because the owner's app was
+  running. V2 changes the worker's order and adds work there: one Volume
+  Match window, and the estimate chain's landing, measured once per new
+  combination of settings. The audio callback itself is untouched.
+- **The 7-minute timings** are single runs on a busy machine.
+- **Bright songs beyond Funkorama** were not checked for V1 beyond the
+  development set (Funkorama is its only peak-check song).
+- **The hand test's "What to expect"** is left to the planning session, as
+  asked.
+
 ## Hand test for the owner
 
 To be run from this plan's worktree with `npm run tauri dev`.

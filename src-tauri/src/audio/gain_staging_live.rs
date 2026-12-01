@@ -179,7 +179,7 @@ pub(super) fn estimate(
     settings: &MasteringSettings,
     analysis: Option<SourceLevel>,
     cancel: &AtomicBool,
-) -> CommandResult<Option<Resolution>> {
+) -> CommandResult<Option<crate::gain_staging::Estimate>> {
     if !crate::gain_staging::has_estimate(settings) {
         return Ok(None);
     }

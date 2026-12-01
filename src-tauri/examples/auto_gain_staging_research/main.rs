@@ -99,6 +99,12 @@ struct Args {
     /// Checkpoint B (E4): re-run Reach target on the cases a prior
     /// production ledger shows stopped at the clean limit.
     reach_check: Option<PathBuf>,
+    /// V1 (2026-11-30): every pass of the export's search, Clean and Reach
+    /// target, on the F1 case set (`--pass-history 1`).
+    pass_history: bool,
+    /// V2 (2026-11-30): the estimate's predicted landing against its chain's
+    /// real one, on Clean, with `--exact-from` (`--landing-check 1`).
+    landing_check: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -152,6 +158,8 @@ fn parse_args() -> Result<Args, String> {
         frozen_commit: map.get("frozen-commit").cloned(),
         quiet: map.get("quiet").map(PathBuf::from),
         reach_check: map.get("reach-check").map(PathBuf::from),
+        pass_history: map.get("pass-history").is_some_and(|v| v == "1"),
+        landing_check: map.get("landing-check").is_some_and(|v| v == "1"),
         g_on_delivered: match map.get("g-resolve").map(String::as_str) {
             None | Some("delivered") => true,
             Some("chain-output") => false,
@@ -1320,6 +1328,39 @@ fn run() -> Result<(), String> {
             all.extend(r?);
         }
         return write_json(&args.output.join("reach-check.json"), &all);
+    }
+    if args.landing_check {
+        let path = args
+            .exact_from
+            .as_ref()
+            .ok_or("--landing-check needs --exact-from")?;
+        let cached: Vec<serde_json::Value> =
+            serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        println!("landing check: {} songs", songs.len());
+        let rows = parallel_map(&songs, args.workers, |song| {
+            let r = production::landing_check_song(song, &cached);
+            println!("done {}", song.label);
+            r
+        });
+        let mut all = Vec::new();
+        for r in rows {
+            all.extend(r?);
+        }
+        return write_json(&args.output.join("landing-check.json"), &all);
+    }
+    if args.pass_history {
+        println!("pass history: {} songs", songs.len());
+        let rows = parallel_map(&songs, args.workers, |song| {
+            let r = production::pass_history_song(song);
+            println!("done {}", song.label);
+            r
+        });
+        let mut all = Vec::new();
+        for r in rows {
+            all.extend(r?);
+        }
+        return write_json(&args.output.join("pass-history.json"), &all);
     }
     if let Some(margins) = &args.estimate_check {
         // "shipped" is the estimate audition plays (Clean only). With the
