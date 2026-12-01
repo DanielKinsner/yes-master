@@ -4,13 +4,14 @@ Branch `claude/beta-fixes-90f815`, cut from local `main` at `5a18eaf` (release
 line `ebee875` plus one docs commit). Plan:
 [2026-12-01-beta-fixes-execution-plan.md](../plans/2026-12-01-beta-fixes-execution-plan.md).
 Evidence: [evidence/2026-12-01-beta-fixes/](evidence/2026-12-01-beta-fixes/).
-Nothing merged to `main`, no tag, no release, no version change, no deploy.
+Merged into `main` on the owner's word (`6b482fd`, after round 3); no tag,
+no release, no version change, no deploy from this branch.
 
-**Status: round 3 graded PASSED by the planning session at `de8e325` (code
-final at `8584f35`; see "Round 3 grade"). The local unsigned Windows installer
-was rebuilt from `de8e325` (see "Local installer (rebuilt)"); next is the
-owner's short hand test and his decision on a 0.9.3. The merge into the
-feature stack and any release stay parked by the owner's decision.**
+**Status: merged into `main` at `ad76e46` on the owner's word, after his hand
+test of the `de8e325` installer. Since then one owner-requested change on this
+branch: Ctrl+S saves the project (code final at `2052309`; see "Ctrl+S: save
+over the current project file"), awaiting the planning session's grade. No
+installer built for it; it goes to `main` after the grade.**
 
 ## Bottom line
 
@@ -66,6 +67,11 @@ Tiers 2 and 3 and the website demo, all reproduced first and fixed:
   the live chain, and App's Back to Standard preset save), with a structural
   pin; "Finishing" stays final when a late progress message arrives; the
   comparator treats an absent field as a difference.
+- **Ctrl+S (owner request after the merge).** Ctrl+S had no effect and the
+  app did not know which project file was open. Now it remembers the file a
+  project was opened from or saved to (this run only); Ctrl+S saves over it
+  with no dialog, or asks like the floppy button when there is none;
+  Ctrl+Shift+S always asks. A number still being typed is committed first.
 
 ## Commits
 
@@ -112,6 +118,11 @@ Tiers 2 and 3 and the website demo, all reproduced first and fixed:
 | `384d8e5` | R8: a failed Open supersedes nothing |
 | `d05db60` | R9 (cases): the import picker and a late play failure stay with their project |
 | `8584f35` | R9 (sweep): every wait is followed by a guarded write |
+| `5e5bfb7`, `de8e325`, `292b77f` | Round 3 note, owner decisions, the grade and the rebuilt installer |
+| `ad76e46` | `main` after the merge (`6b482fd` plus the planning session's docs); this branch fast-forwarded to it |
+| `2270786` | Ctrl+S saves over the current project file; Ctrl+Shift+S asks |
+| `cda6ed0` | The `?` list shows both save keys (landing captures re-taken) |
+| `2052309` | Ctrl+S saves the number still being typed in a box |
 
 Each fix commit body has the plain-English root cause.
 
@@ -361,6 +372,15 @@ shared helper and recaptured file:
   command's reply must be noted (track, album and preview already are).
 - **R11:** `compare_baseline.py` compares field presence.
 - **Landing captures** re-taken at R9 (App.tsx; noise only).
+- **Ctrl+S (hook):** `adoptProject(state, isCurrent, file)` takes the project
+  file as a third argument and sets the current file when adoption begins
+  (Open passes the file it read; the startup restore passes none). A
+  feature-stack flow that adopts a project from a file passes it. Save and
+  Save As share `writeProject(chooseFile)`, which captures the project;
+  `saveProjectAs` is now `writeProject(true)` and left the R9 pin's
+  exemption list. The key handler lives in the hook next to Undo/Redo. The
+  wait counts are unchanged (55 hook, 12 App).
+- **Landing captures** re-taken for the `?` list note (App.tsx; noise only).
 - **From the planning session's merge simulation** (information for the
   merge): merging this branch into `claude/advanced-layout-06d0cc` at
   `11ceeb9` conflicted in 10 files (`engine.rs`, `wire_shape.rs`, `App.tsx`,
@@ -402,6 +422,13 @@ shared helper and recaptured file:
 - R9, when files picked (or the demo track prepared) for one project would
   land in another that was opened meanwhile: "Import canceled: a different
   project was opened." (info line; the sentence the planning session gave).
+- Ctrl+S, the `?` list: "Save project" (Ctrl+S) and "Save project as"
+  (Ctrl+Shift+S), the floppy button's own words. The list's note was
+  "Shortcuts yield to text fields, and seek / A / L also yield while a knob,
+  number field or select has focus." and is now "Shortcuts yield to text
+  fields (except Save), and seek / A / L also yield while a knob, number
+  field or select has focus." Saving reuses "Project saved to <file>.",
+  "Save project canceled." and the error line.
 
 ## Known limits
 
@@ -423,6 +450,20 @@ shared helper and recaptured file:
 - R8: when Open A finishes while a later Open B is still loading, A is shown
   until B finishes (then B replaces it; if B fails, A stays). A was the
   user's own request and had finished, so it is shown rather than held back.
+- Ctrl+S: the current project file is remembered for this run only (not
+  saved in the session), so after a restart the first Ctrl+S asks again.
+- Ctrl+S: the file stays with the project until another project is opened;
+  removing every track and importing others still saves over it, as
+  clearing a document and typing does.
+- Ctrl+S: a press while a save is still in its dialog or write does nothing
+  (a write takes milliseconds); the "saved" message shows when it is done.
+- Ctrl+S leaves the focused text or number box so what was typed is
+  committed; focus is not put back.
+- Ctrl+S: if a slow Open finishes while the Save As dialog is up, the chosen
+  file still receives the project from the key press, and nothing about it
+  is shown in the newly opened project.
+- Ctrl+S: nothing on screen shows the current file except the success
+  message, which names it every time.
 - Parked by the planning session (plan section 7): analysis is stored per
   track id with no check that the file changed on disk (a mix bounced over
   the same path keeps its old analysis until re-analysed); Cancel is checked
@@ -1366,8 +1407,8 @@ adoption). Line numbers are at the sweep commit.
 | 48 | 3105 | clearRegion | clear loop region | error | **fixed: C** |
 | 49 | 3290 | saveUserPreset | preset save | preset list (app-wide) | none needed |
 | 50 | 3305 | deleteUserPreset | preset delete | preset list (app-wide) | none needed |
-| 51 | 3376 | saveProjectAs | save dialog | (write) | none needed: saves the project as it was at the click, the user's request |
-| 52 | 3403 | saveProjectAs | project write | feedback naming the real file, error | none needed (true for the user's own save) |
+| 51 | 3376 | saveProjectAs (now `writeProject`, Ctrl+S addendum) | save dialog | "Save project canceled." | was none needed; **now C** (a save now sets the project's file) |
+| 52 | 3403 | saveProjectAs (now `writeProject`, Ctrl+S addendum) | project write | **current project file**, feedback naming the file, error | was none needed; **now C** |
 | 53 | 3431 | openProjectFromDisk | open dialog | "Open project canceled." | none needed (claims no request; the note is the user's answer) |
 | 54 | 3455 | openProjectFromDisk | project read | adoption or error | R (R3, R8) |
 | 55 | 3471 | openProjectFromDisk | adoption | feedback | A (`recovery.superseded`) |
@@ -1384,6 +1425,13 @@ compression-plan fetches and the album plan preview (E); the startup restore
 (row 8); the free-name lookup (row 28); the user preset list, the adaptive
 gate, the updater and build-info reads (app-wide, none needed); the listener
 registrations (no state).
+
+**Ctrl+S update.** Save and Save As now share `writeProject`, which takes
+`captureProject()`: a save that finishes after another project was opened
+sets neither the current file nor any message there (rows 51 and 52 moved
+from "none needed" to C). The waits moved into the shared writer, so the
+counts are unchanged: 55 in the hook, 12 in App; the key handler waits on
+nothing itself.
 
 **Totals.** Waits listed: 67 (`await`: 55 in the hook, 12 in App) plus the
 promise callbacks above. Already guarded: 28 in the hook. Fixed: 19 in the
@@ -1411,6 +1459,88 @@ callback (the live-chain update) is pinned by its test, not by this check.
 choosing files, open another project (for example with a keyboard shortcut,
 or let a slow Open finish). Choose files. **Expect:** they are not added, and
 the message "Import canceled: a different project was opened." appears.
+
+## Ctrl+S: save over the current project file (owner request, after the merge)
+
+**The request.** After the merge the owner asked: "ctrl s should definitely
+save and i dont think it does". The behaviour below is the planning
+session's recommendation, shown to him before he said to go ahead: an
+owner-delegated decision.
+
+**Root cause.** There was no save key at all: the hook's key handlers knew
+Space, the arrows, Home, A, L, Undo and Redo. The floppy button is Save As
+(it always asks for a file), and nothing remembered which project file was
+open, so there was nothing for a plain "Save" to write over.
+
+**What it does now (commits `2270786`, `cda6ed0`, `2052309`).**
+
+- The app remembers the current project file for this run: Open Project sets
+  it to the file read (when the project is adopted), a successful save sets
+  it to the file written, and the startup restore sets none. It is not
+  persisted, so the project file and session format are unchanged.
+- Ctrl+S (Cmd+S on a Mac): with a current file, writes over it with no
+  dialog and shows "Project saved to <file>." every time; with none, behaves
+  exactly like the floppy button, and the chosen file becomes the current
+  one.
+- Ctrl+Shift+S (Cmd+Shift+S): always asks; the chosen file becomes the
+  current one. The floppy button stays Save As.
+- Works while a text or number box has focus (a number still being typed is
+  committed first, so the value on screen is the value saved); ignored while
+  a modal dialog is open (as Undo/Redo are); the webview's own Ctrl+S is
+  always prevented; a held key's repeats save nothing more.
+- One save at a time: a second press during a save's dialog or write does
+  nothing, so two writes never overlap on one file.
+- A save belongs to the project open at the key press: if another project is
+  opened meanwhile, the save does not become that project's file and nothing
+  from it (success, cancel or error) shows there. A failed save reports
+  through the error line and keeps the current file.
+- The `?` list shows both keys.
+
+**Tests (ran; `repairs/CtrlS-before.txt`, `CtrlS-after.txt`,
+`CtrlS-draft-before.txt`, `CtrlS-draft-after.txt`).** Ten tests, 0 of 10
+before (on `main` with only the tests added), 10 of 10 after (`cda6ed0`):
+first Ctrl+S asks once and the second saves to the same file with no dialog,
+naming it each time; after Open Project, Ctrl+S (and Cmd+S) saves to the
+opened file; a restored session asks; Ctrl+Shift+S always asks and changes
+the current file, and the floppy button stays Save As; a number box and a
+text box with focus still save, and a modal dialog stops both keys (the
+keys are still prevented); opening B while A's save is in flight leaves B's
+file and B's message (and A's late failure sets no error in B); two quick
+presses make one write and open one dialog; a failed save shows the error
+and keeps the file; the `?` list shows both rows and the new note. Then the
+typed-number case: 0 of 1 before (`cda6ed0`: the file had 0 while the box
+showed -3.5), 1 of 1 after (`2052309`). The R9 pin passes with `saveProjectAs`
+off its exemption list.
+
+**Hand test** (any build or `npm run tauri dev` from `2052309` or later):
+
+1. Open a project with the folder button. Change something (Intensity, for
+   example). Press **Ctrl+S**. Expect: no dialog, and the message "Project
+   saved to <its name>.ams.json." Press Ctrl+S again: the same message, no
+   dialog.
+2. Press **Ctrl+Shift+S**. Expect the save dialog; choose a new name. Then
+   press Ctrl+S: no dialog, and the message names the new file.
+3. In Advanced, click into a number box (a loudness or gain value), type a
+   new number **without pressing Enter**, and press Ctrl+S. Expect the
+   saved message. Open that file again with the folder button: the number
+   you typed is there.
+4. Restart the app (the last session comes back). Press Ctrl+S. Expect the
+   save dialog, since this run has not opened or saved a file yet.
+5. Press **?**. Expect the rows "Ctrl S, Save project" and "Ctrl Shift S,
+   Save project as". With that list open, Ctrl+S does nothing.
+
+## Final verification after Ctrl+S (on `2052309`)
+
+All on `2052309` (the only untracked file was this round's last evidence
+file); the later commit changes only this note, the plan and evidence.
+
+- `npm test`: 97 files, 1,074 tests passed (1,063 before plus the 11 new ones).
+- `npm run build`: passed.
+- `npm run verify:landing-assets`: passed (captures bound to `2270786`'s
+  inputs; the later commits change no capture input).
+- `npm run verify:headless`: passed (landing suite, then the app suite's 44 scenario/viewport checks), run once.
+- Rust: not run; no Rust or web-engine file changed since `c24746c`
+  (`git diff c24746c 2052309 -- src-tauri apps web` is empty).
 
 ## Final verification after round 3 (on `8584f35`)
 
@@ -1530,6 +1660,9 @@ S12 curve matches the engine at sample rates other than 44.1, 48 and 96 kHz
 - R2 against a real clock change (unit tests use fixed dates).
 - R8 to R10 in the running app: proved by hook tests (R9's App case by a
   real-hook App render). Nobody has run this branch as an app.
+- Ctrl+S in the running app: nobody has pressed it in WebView2 or on a Mac.
+  The tests prove the handler prevents the webview's own Ctrl+S and accepts
+  Cmd+S; the native dialogs are mocked.
 
 ## Deviation log
 
@@ -1784,3 +1917,46 @@ S12 curve matches the engine at sample rates other than 44.1, 48 and 96 kHz
     blocking bar) arrived after R8 to R11 were done. They change only the
     finish: nothing found in round 3 was below the bar and also more than a
     small guard, so nothing was parked.
+72. **Fast-forward first.** Before the work the branch was fast-forwarded
+    to `main` at `ad76e46` (the merge `6b482fd` plus the planning session's
+    docs) and pushed, as asked.
+73. **Typed number committed first (beyond the written spec).** A number box
+    holds a draft until Enter or blur, so Ctrl+S in a box would have saved
+    the old value while the box showed the new one: a normal user hits that,
+    and the file misses what is on screen, so it is at the blocking bar. Own
+    commit and own failing-then-passing test. Ctrl+S leaves the box (its own
+    commit path) and saves on the next tick; focus is not put back (the
+    knob's typed-value box closes when it commits).
+74. **Floppy tooltip unchanged.** The button is Save As, whose key is
+    Ctrl+Shift+S; naming Ctrl+S on it would mislabel it. The `?` list
+    carries both keys.
+75. **"When the floppy button would be disabled."** It is never disabled
+    (always shown and enabled), so there is no such case to follow.
+76. **The `?` note.** Its old sentence said every shortcut yields to text
+    fields, which Save does not; changed to "(except Save)" and put on the
+    owner wording list.
+77. **Save As joins the guards.** The R9 sweep exempted Save As ("saves the
+    project as it was at the click"). Now that a save sets the project's
+    file, Save As shares Ctrl+S's writer: one save at a time, and a save
+    that finishes after another project opened sets no file and no message
+    there. The snapshot is still the project at the click, and the chosen
+    file is still written.
+78. **Snapshot timing.** The project state is now built before the dialog
+    instead of after it. Same values (the callback already held the click's
+    state); no behaviour change.
+79. **Key details.** Matched by the character typed (`e.key`), as Undo/Redo
+    are; Ctrl+Alt+S is ignored (AltGr layouts type characters with
+    Ctrl+Alt); a held key's repeats are prevented and ignored.
+80. **When the opened file becomes current.** When Open's adoption begins,
+    not after re-analysis finishes, so a Ctrl+S during a slow re-analysis
+    already saves to the opened file.
+81. **No current-file indicator.** Not asked for; the success message names
+    the file every time (listed under Known limits).
+82. **Evidence runs.** `CtrlS-before` ran on `ad76e46` with only the new tests
+    added; `CtrlS-after` on `cda6ed0`; `CtrlS-draft-before` on `cda6ed0`;
+    `CtrlS-draft-after` on `2052309`.
+83. **No Rust re-run.** No Rust touched.
+84. **"A fresh import has none."** Read as: tracks imported into a project
+    that has no file (a fresh start) give it none. Importing into a project
+    that was opened from a file keeps that file, since it is still that
+    project (listed under Known limits).
