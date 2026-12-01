@@ -52,6 +52,11 @@ def drop_output(outputs):
     del outputs[SOURCE][OUTPUT]
 
 
+def drop_nullable_report_field(outputs):
+    entry = outputs["album-synthetic"]["flac/continuous"]
+    assert entry.pop("report_lufs") is None
+
+
 def main():
     results = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -61,6 +66,10 @@ def main():
         results.append(("one changed PCM checksum exits non-zero", code != 0, code, line))
         code, line = compare(RUN, write_variant(tmp, "missing-entry.json", drop_output))
         results.append(("a missing output exits non-zero", code != 0, code, line))
+        code, line = compare(
+            RUN, write_variant(tmp, "missing-field.json", drop_nullable_report_field)
+        )
+        results.append(("a missing report field exits non-zero", code != 0, code, line))
     for name, ok, code, line in results:
         print(f"{'PASS' if ok else 'FAIL'}  {name}  (exit {code}: {line})")
     sys.exit(0 if all(ok for _, ok, _, _ in results) else 1)

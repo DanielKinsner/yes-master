@@ -1120,6 +1120,29 @@ render") and **Cancel** are still there, and **Export Album** is greyed with
 "An export is already running". Switch back and let it finish. **Expect:** at
 the very end the bar reads "Finishing…" with no Cancel, then the report opens.
 
+### Round 3 (R8 to R11)
+
+After an independent review of `c24746c` reproduced five remaining cases (the
+planning session re-ran its patch on a clean copy), the owner approved four
+more slices. The review's five tests are in place exactly as written (checked
+with `git apply --reverse --check` against the review's patch).
+
+### R11: the comparator compares whether a field is present
+
+**Reproduced** (`repairs/R11-before.txt`): with `report_lufs` (null) removed
+from one album output in a copy of `export-s9.json`, the comparator printed
+"0 differences" and exited 0: `.get()` returned None for the absent field and
+for the present null alike. The review's fourth control failed; the three
+existing controls passed.
+
+**Changed** (`compare_baseline.py`). A field present in one run and absent in
+the other is a difference ("missing in one run"), whatever the present value.
+The evidence README says so.
+
+**Test (ran):** `check_comparator.py`, four controls: before 3 of 4, after 4 of
+4. All five recorded runs (`0829c4c`, S7, S8, S9, R1) still compare clean
+(987 fields, 0 differences).
+
 ## Final verification after the repair slices (on `a7d00b4`)
 
 All suites below ran on `a7d00b4` with a clean working tree (the later

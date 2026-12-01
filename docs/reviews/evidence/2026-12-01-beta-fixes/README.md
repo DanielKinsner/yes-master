@@ -50,11 +50,13 @@ cargo test --target-dir target\codex-rc --test export_baseline -- --ignored --no
 
 Then compare: `python compare_baseline.py export-baseline.json <new run>.json`
 (it skips only Ogg's file hash and size). It exits 0 only when every compared
-field matches, and 1 on any difference, an output present in one run only, or
-nothing compared (repair R5; before that it printed the differences but always
-exited 0). `python check_comparator.py` keeps the controls: a known match
-(`export-baseline.json` against `export-s9.json`) must exit 0, and a copy of
-`export-s9.json` with one decoded PCM checksum changed, or with one output
+field matches, and 1 on any difference, an output or a field present in one
+run only, or nothing compared (repair R5; before that it printed the
+differences but always exited 0. Repair R11: a field absent from one run used
+to compare equal when the other run's value was null). `python
+check_comparator.py` keeps the controls: a known match (`export-baseline.json`
+against `export-s9.json`) must exit 0, and a copy of `export-s9.json` with one
+decoded PCM checksum changed, one output removed, or one null report field
 removed, must exit non-zero.
 
 ## `export-0829c4c.json`

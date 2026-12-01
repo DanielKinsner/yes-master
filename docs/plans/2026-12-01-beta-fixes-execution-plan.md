@@ -845,3 +845,7 @@ the git-ignored build folder of this worktree:
   No code or configuration changed.
 - This is not a release: unsigned (Windows may show a SmartScreen prompt) and
   not an updater-capable artifact. The owner installs it himself.
+
+**R11 (2026-12-01).** Reproduced (a missing null field compared equal, exit
+0). Presence is compared, not only values. Controls before 3/4, after 4/4;
+all recorded runs still 0 differences.
