@@ -608,8 +608,9 @@ export interface RenderedMeasurements {
   // Auto gain staging: the receipt's locked line, from the gains the render
   // used; absent when the song never used the feature.
   auto_gain_staging_digest?: string | null;
-  // The loudness target, present only when the clean limit stopped the
-  // drive short of it.
+  // The loudness target, present only when the render fell short of it:
+  // stopped at the clean limit or by the peak check, or delivered further
+  // below it than the export's "target not reached" check allows.
   auto_gain_staging_target_lufs?: number | null;
 }
 
