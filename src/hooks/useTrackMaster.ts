@@ -3470,6 +3470,11 @@ export function useTrackMaster() {
   // transport keys it also works while a text or number box has focus; like
   // Undo/Redo it is ignored while a modal dialog is open. The webview's own
   // Ctrl+S is always prevented, and a held key's repeats save nothing more.
+  //
+  // A number box (and the knobs' typed-value box) keeps what is typed as a
+  // draft until Enter or leaving the box. So Ctrl+S first leaves the focused
+  // box, which commits it through the box's own path, and saves once React
+  // has applied the value: the value on screen is the value saved.
   const writeProjectRef = useRef(writeProject);
   writeProjectRef.current = writeProject;
   useEffect(() => {
@@ -3478,11 +3483,25 @@ export function useTrackMaster() {
       if ((e.key ?? "").toLowerCase() !== "s") return;
       e.preventDefault();
       if (e.repeat || isModalDialogOpen()) return;
-      void writeProjectRef.current(e.shiftKey);
+      const chooseFile = e.shiftKey;
+      const focused = document.activeElement;
+      const holdsDraft =
+        focused instanceof HTMLElement &&
+        (isTextEntryTarget(focused) ||
+          (focused.tagName === "INPUT" && (focused as HTMLInputElement).type === "number"));
+      if (holdsDraft) {
+        const stillCurrent = captureProject();
+        focused.blur();
+        window.setTimeout(() => {
+          if (stillCurrent()) void writeProjectRef.current(chooseFile);
+        }, 0);
+        return;
+      }
+      void writeProjectRef.current(chooseFile);
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, []);
+  }, [captureProject]);
 
   const openProjectFromDisk = useCallback(async () => {
     try {

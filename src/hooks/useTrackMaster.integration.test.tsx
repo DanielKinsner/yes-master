@@ -22,6 +22,7 @@ import type {
   TrackId,
   WaveformPeaks,
 } from "../bindings";
+import { NumberField } from "../components/fields";
 import { lastExportDirectory } from "../lib/export-location";
 import { NO_RECENT_SESSION, restoredSession } from "../lib/recent-session";
 import { SUPPORTED_FORMATS_COPY } from "../lib/supported-formats";
@@ -7393,6 +7394,96 @@ describe("Ctrl+S saves the project (owner request 2026-12-01)", () => {
       );
     } finally {
       await clean(h);
+    }
+  });
+});
+
+// Ctrl+S with a number still being typed: a number box keeps what is typed as
+// a draft until Enter or leaving the box. Ctrl+S commits the focused box
+// first, so the value on screen is the value saved.
+describe("Ctrl+S commits the number being typed before saving", () => {
+  const a = makeTrack("song-a", "C:/audio/a.wav");
+
+  function FieldHarness({
+    onRender,
+  }: {
+    onRender: (value: ReturnType<typeof useTrackMaster>) => void;
+  }) {
+    const tm = useTrackMaster();
+    onRender(tm);
+    return (
+      <NumberField
+        label="Output gain"
+        value={tm.selectedSettings.output_gain_db}
+        min={-12}
+        max={12}
+        step={0.1}
+        format={(v) => v.toFixed(1)}
+        onChange={(v) => {
+          if (v !== null) tm.setOutputGain(v);
+        }}
+      />
+    );
+  }
+
+  it("saves the typed value, not the one before it", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    let current: ReturnType<typeof useTrackMaster> | null = null;
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<FieldHarness onRender={(value) => { current = value; }} />);
+    });
+    const h = {
+      current: () => {
+        if (current === null) throw new Error("hook has not rendered");
+        return current;
+      },
+      root,
+      container,
+    };
+    try {
+      mocks.open.mockResolvedValueOnce("C:/projects/a.ams.json");
+      mocks.api.loadProject.mockResolvedValueOnce(makeProjectState(a));
+      await act(async () => {
+        await h.current().openProjectFromDisk();
+      });
+      expect(h.current().selectedTrackId).toBe(a.id);
+      expect(h.current().selectedSettings.output_gain_db).toBe(0);
+
+      const input = container.querySelector<HTMLInputElement>('input[type="number"]')!;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      await act(async () => {
+        input.focus();
+      });
+      await act(async () => {
+        setter.call(input, "-3.5");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      // Still a draft: nothing committed yet.
+      expect(h.current().selectedSettings.output_gain_db).toBe(0);
+
+      await act(async () => {
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "s",
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+      });
+      const saved = mocks.api.saveProject.mock.calls[0][1] as ProjectState;
+      expect(saved.track_settings[a.id].output_gain_db).toBe(-3.5);
+      expect(h.current().selectedSettings.output_gain_db).toBe(-3.5);
+      expect(mocks.save).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
     }
   });
 });
