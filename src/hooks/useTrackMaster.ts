@@ -1075,12 +1075,21 @@ export function useTrackMaster() {
     (request: number) => adoptedRequest.current > request,
     [],
   );
+  // Ctrl+S (owner request, 2026-12-01): the project file the current project
+  // was opened from or last saved to, so Save can write over it without
+  // asking. It changes with the project: adoption sets it (Open Project passes
+  // the file it read; the startup restore passes none), and a save sets it
+  // only while the project it saved is still the one open. Kept for this run
+  // only, not persisted, so the project file and session are unchanged.
+  const currentProjectFile = useRef<string | null>(null);
   const adoptProject = useCallback(
     async (
       state: ProjectState,
       isCurrent: () => boolean = () => true,
+      file: string | null = null,
     ): Promise<ProjectRecovery> => {
       const generation = ++projectGeneration.current;
+      currentProjectFile.current = file;
       const stillCurrent = () =>
         projectGeneration.current === generation && isCurrent();
       const recovery: ProjectRecovery = {
@@ -3366,26 +3375,22 @@ export function useTrackMaster() {
   // Phase 12.2 P3 — explicit Save As / Open Project for .ams.json files.
   // Autosave still runs every 1.5 s into app_data/session.json; these flows
   // let the user park a named snapshot anywhere on disk and reload it.
-  const saveProjectAs = useCallback(async () => {
-    try {
-      const defaultName =
-        (selectedTrack?.display_name ?? "untitled-project").replace(
-          /[^a-z0-9-_]+/gi,
-          "_",
-        ) + ".ams.json";
-      const path = await save({
-        defaultPath: defaultName,
-        filters: [
-          {
-            name: "YES Master project",
-            extensions: ["ams.json", "json"],
-          },
-        ],
-      });
-      if (!path) {
-        setProjectFeedback({ tone: "info", message: "Save project canceled." });
-        return;
-      }
+  //
+  // Ctrl+S (owner request, 2026-12-01): one writer for Save and Save As.
+  // `chooseFile` asks for a file (Save As, the floppy button, Ctrl+Shift+S);
+  // otherwise it writes over the current project file, asking only when the
+  // project has none. One save at a time: while a save is in its dialog or
+  // its write, another save does nothing, so two writes never overlap on one
+  // file. A save belongs to the project open when it was asked for: the
+  // snapshot is taken then, and if another project is opened meanwhile the
+  // chosen file is still written (it was asked for) but does not become the
+  // new project's file, and nothing about it is shown in the new project.
+  const saveInFlight = useRef(false);
+  const writeProject = useCallback(
+    async (chooseFile: boolean) => {
+      if (saveInFlight.current) return;
+      saveInFlight.current = true;
+      const stillCurrent = captureProject();
       const state = buildProjectState({
         mode,
         tracks,
@@ -3400,31 +3405,84 @@ export function useTrackMaster() {
         selectedTrackId,
         viewByTrackId,
       });
-      await api.saveProject(path, state);
-      setError(null);
-      setProjectFeedback({
-        tone: "ok",
-        message: `Project saved to ${projectDisplayName(path)}.`,
-      });
-    } catch (err) {
-      setProjectFeedback(null);
-      setError(messageOf(err));
-    }
-  }, [
-    selectedTrack,
-    mode,
-    tracks,
-    settingsMap,
-    albumIntent,
-    albumArcKind,
-    albumIntensity,
-    albumTitle,
-    albumSampleRate,
-    albumBitDepth,
-    overrideAlbum,
-    selectedTrackId,
-    viewByTrackId,
-  ]);
+      try {
+        let path = chooseFile ? null : currentProjectFile.current;
+        if (path === null) {
+          const defaultName =
+            (selectedTrack?.display_name ?? "untitled-project").replace(
+              /[^a-z0-9-_]+/gi,
+              "_",
+            ) + ".ams.json";
+          path = await save({
+            defaultPath: defaultName,
+            filters: [
+              {
+                name: "YES Master project",
+                extensions: ["ams.json", "json"],
+              },
+            ],
+          });
+          if (!path) {
+            if (stillCurrent()) {
+              setProjectFeedback({ tone: "info", message: "Save project canceled." });
+            }
+            return;
+          }
+        }
+        await api.saveProject(path, state);
+        if (!stillCurrent()) return;
+        currentProjectFile.current = path;
+        setError(null);
+        setProjectFeedback({
+          tone: "ok",
+          message: `Project saved to ${projectDisplayName(path)}.`,
+        });
+      } catch (err) {
+        // A failed save leaves the current file as it was.
+        if (!stillCurrent()) return;
+        setProjectFeedback(null);
+        setError(messageOf(err));
+      } finally {
+        saveInFlight.current = false;
+      }
+    },
+    [
+      captureProject,
+      selectedTrack,
+      mode,
+      tracks,
+      settingsMap,
+      albumIntent,
+      albumArcKind,
+      albumIntensity,
+      albumTitle,
+      albumSampleRate,
+      albumBitDepth,
+      overrideAlbum,
+      selectedTrackId,
+      viewByTrackId,
+    ],
+  );
+  const saveProjectAs = useCallback(() => writeProject(true), [writeProject]);
+
+  // Ctrl/Cmd+S saves (over the current project file, or asks like the Save
+  // button when there is none); Ctrl/Cmd+Shift+S always asks. Unlike the
+  // transport keys it also works while a text or number box has focus; like
+  // Undo/Redo it is ignored while a modal dialog is open. The webview's own
+  // Ctrl+S is always prevented, and a held key's repeats save nothing more.
+  const writeProjectRef = useRef(writeProject);
+  writeProjectRef.current = writeProject;
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if ((e.key ?? "").toLowerCase() !== "s") return;
+      e.preventDefault();
+      if (e.repeat || isModalDialogOpen()) return;
+      void writeProjectRef.current(e.shiftKey);
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
 
   const openProjectFromDisk = useCallback(async () => {
     try {
@@ -3468,7 +3526,8 @@ export function useTrackMaster() {
       // Repair R8: from here this request is the adopted one; older reads
       // that finish later are dropped.
       adoptedRequest.current = request;
-      const recovery = await adoptProject(state);
+      // Ctrl+S: from here the opened file is this project's file.
+      const recovery = await adoptProject(state, undefined, path);
       // A later Open replaced this one before it finished: that one reports.
       if (recovery.superseded) return;
       const { analysisRecoveryFailed, missingAnalysis, waveformRecoveryFailures } = recovery;

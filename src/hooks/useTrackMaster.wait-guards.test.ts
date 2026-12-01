@@ -28,7 +28,6 @@ const EXEMPT: Record<string, string> = {
   setPlaybackKind: "guarded by its own request counter, which adoptProject advances",
   saveUserPreset: "user presets are app-wide, not project state",
   deleteUserPreset: "user presets are app-wide, not project state",
-  saveProjectAs: "saves the project as it was at the click (the user's request) and names the real file",
   openProjectFromDisk: "ordered by open-request numbers against the last adopted request (R3, R8)",
 };
 
