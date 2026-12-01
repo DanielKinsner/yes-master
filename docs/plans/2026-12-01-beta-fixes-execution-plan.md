@@ -477,6 +477,75 @@ this branch into the feature stack. The FINAL STOP includes them.
 - Outcome: S6's modal behaviour: focus stays inside both ways, Escape means
   Adjust Settings, focus returns to the opener. Reuse the S6 handling.
 
+### Round 3: repair slices R8 to R11 (2026-12-01, owner-approved)
+
+Sent by the planning session (owner: "Send with additions") after an
+independent review reproduced five remaining cases on `c24746c`; the planning
+session re-ran the review's patch on a clean copy of `c24746c` (all five fail;
+the eight "repair R3" tests still pass). The merge and release stay parked.
+
+**Required tests.** `test-output/independent-review-c24746c/project-and-export-regressions.patch`
+(git-ignored): four tests in `src/hooks/useTrackMaster.integration.test.tsx`
+and one control in `check_comparator.py`. Kept as written (they may be moved
+or renamed, never weakened); all five must pass, and the "repair R3" block,
+the owner's A/B case included, must stay green.
+
+**Rules.** As before: small commits; per slice the same test failing on the
+pre-fix code and passing with the fix, both runs kept in
+`evidence/2026-12-01-beta-fixes/repairs/` with commit, command and output;
+record each slice here, in the review note and the ledger; log every
+deviation; the smallest change that makes the rule true.
+
+**R8. A failed Open leaves everything as if it had never been requested**
+(caused by R3: an Open claims a request when the file is chosen and never
+gives it back). Seen: startup restore loading, Open B fails, the restore is
+discarded, the project stays empty and an EMPTY session is autosaved over a
+healthy one; and Open A (slow), Open B fails, A is dropped, tracks `[]`.
+Required end states: (1) restore pending and an Open fails, before or after
+the restore resolves: the restored session is shown and autosave never gets
+an empty session; (2) Open A pending, Open B fails before A resolves: A
+loads; (3) Open A pending, Open B succeeds, A resolves last: B stays
+(owner's test); (4) restore pending, Open B succeeds, restore resolves last:
+B stays; (5) Open A resolves while Open B is pending, then B succeeds: B is
+final (whether A shows briefly is a logged call); (6) as 5 but B fails: never
+an empty project that autosaves over a healthy session, A shown preferred.
+"Fails" = any Open that does not end in adoption. Hypothesis (not an order):
+compare a finished read against the last ADOPTED request, not the last MADE.
+Tests: the review's test 1, the sibling (2), and one each for 1 in the other
+order, 5 and 6.
+
+**R9. Every wait is followed by a guarded write.** Case 2: `openImportDialog`
+captures the project only after the picker, so a file picked while A was open
+is added to B; capture at the click, and when dropped show one info line
+"Import canceled: a different project was opened." (owner-wording list).
+Case 3: a playback request from a replaced project that FAILS late sets the
+error in the new project; it must set no error and change no transport state.
+The sweep: list every `await` in `useTrackMaster.ts` (55 at `c24746c`) and any
+in `App.tsx` followed by a write to project-scoped state; table in the review
+note (action, what is written after the wait, its guard or why none); fix
+every unguarded one with a test; add a cheap structural pin if possible, or
+say why not.
+
+**R10. "Finishing" is final for that export.** A progress event after the
+render command returned replaced the progress state and dropped `finishing`,
+bringing Cancel back and letting the native cancel run on a written file. Once
+an export is finishing, no later progress event for it brings Cancel back or
+allows the native cancel; a new export afterwards shows progress and Cancel
+normally.
+
+**R11. The comparator treats an absent field as a difference.** A field
+present in one run and absent in the other compared equal when the present
+value was null. Compare presence, not only values; the review's fourth
+control passes and the three existing ones stay.
+
+**Finish.** On the final commit: `npm test`, `npm run build`,
+`npm run verify:headless` and the landing gate, `check_comparator.py`; Rust
+suites only if Rust changes. Mark the installer built from `c24746c` as
+superseded (it contains these five cases). Do NOT rebuild the installer (the
+planning session re-grades, the owner sends the commit for independent
+re-review, then asks for the build). Push; report the exact final commit,
+per-slice before/after counts, the sweep's totals and the deviation log.
+
 ### Merge notes the planning session asked to carry (information, not work)
 
 - A simulated merge of this branch into `claude/advanced-layout-06d0cc` at
