@@ -808,6 +808,30 @@ Type 1.35 and press Enter. Click in the box, delete everything, type 0.4,
 press **Escape**. **Expect:** it shows 1.35 again. Then delete everything and
 press **Enter**. **Expect:** Auto.
 
+### R2: autosave never prunes the copy it just made
+
+**Reproduced** (`repairs/R2-before.txt`): with three earlier copies stamped
+later than the clock (December 2 to 4, recovery on December 1), the recovery
+moved the damaged session aside, then pruning sorted by stamp and deleted the
+new copy as "oldest"; the name was still returned as kept and autosave was
+allowed, so neither the original nor the copy existed. Both new tests failed
+on the old code.
+
+**Changed** (`src-tauri/src/project.rs`). Pruning skips the copy this call made
+and keeps the newest two of the others, so three remain in all, as before
+(the existing "newest three" test is unchanged). Before the name is returned
+and the gate opens, the copy is confirmed to exist; if it is not there, the
+existing could-not-keep path runs (autosave off for the run, the no-copy
+notice).
+
+**Tests (ran):** later-dated copies: this call's copy survives with the original
+bytes, three copies remain, autosave on; a keep step that leaves no file: not
+reported as kept, autosave off and refused, original untouched. All S1 tests
+stay green: before 15 of 17, after 17 of 17.
+
+**Hand test:** not practical by hand (it needs a damaged autosave and backup
+files dated in the future). The tests are the evidence.
+
 ## Final verification (on `5ded177`, all sixteen slices)
 
 **Ran (this PC, this worktree):**

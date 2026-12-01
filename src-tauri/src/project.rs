@@ -218,7 +218,10 @@ pub fn load_recent_session_at(
 }
 
 /// Move `path` to the first free `session.unreadable-<stamp>[-n].json` beside
-/// it, then prune our older copies to the newest three. Returns the name.
+/// it, then prune our other copies so three remain in all. Returns the name
+/// only once that file is confirmed to exist (repair R2): the copy made here
+/// is never pruned, even when older copies carry later stamps (a clock that
+/// was ahead), and a copy that is not there is not reported as kept.
 fn keep_unreadable_session(
     path: &Path,
     now: chrono::DateTime<chrono::Utc>,
@@ -240,7 +243,12 @@ fn keep_unreadable_session(
         attempt += 1;
     };
     keep(path, &target)?;
-    prune_unreadable_copies(dir);
+    prune_unreadable_copies(dir, &target);
+    if !target.try_exists()? {
+        return Err(std::io::Error::other(format!(
+            "the kept copy {name} is not there"
+        )));
+    }
     Ok(name)
 }
 
@@ -274,20 +282,23 @@ fn unreadable_copy_key(name: &str) -> Option<(String, u32)> {
     Some((stamp.to_string(), attempt))
 }
 
-fn prune_unreadable_copies(dir: &Path) {
+/// Prune our copies other than `just_kept` to the newest
+/// `KEEP_UNREADABLE_COPIES - 1`, so `just_kept` is always one of the three.
+fn prune_unreadable_copies(dir: &Path, just_kept: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     let mut copies: Vec<((String, u32), PathBuf)> = entries
         .flatten()
         .filter(|entry| entry.path().is_file())
+        .filter(|entry| entry.file_name() != just_kept.file_name().unwrap_or_default())
         .filter_map(|entry| {
             let key = unreadable_copy_key(entry.file_name().to_str()?)?;
             Some((key, entry.path()))
         })
         .collect();
     copies.sort_by(|a, b| b.0.cmp(&a.0));
-    for (_, stale) in copies.into_iter().skip(KEEP_UNREADABLE_COPIES) {
+    for (_, stale) in copies.into_iter().skip(KEEP_UNREADABLE_COPIES - 1) {
         if let Err(e) = std::fs::remove_file(&stale) {
             crate::diagnostics::warn(format!(
                 "could not prune an old unreadable autosave {}: {e}",
@@ -708,6 +719,59 @@ mod tests {
             ]
         );
         assert_eq!(std::fs::read(foreign).expect("foreign"), b"mine");
+    }
+
+    // Repair R2: the copy this call made is never the one pruned.
+    #[test]
+    fn the_copy_made_now_survives_pruning_when_older_copies_are_dated_later() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        // Copies from a clock that was ahead (or set back since).
+        for later in [
+            "session.unreadable-20261202T000000Z.json",
+            "session.unreadable-20261203T000000Z.json",
+            "session.unreadable-20261204T000000Z.json",
+        ] {
+            std::fs::write(tmp.path().join(later), b"older distinct session").expect("seed");
+        }
+        let path = tmp.path().join(SESSION_FILENAME);
+        let original = b"the only copy of the latest damaged session".to_vec();
+        std::fs::write(&path, &original).expect("seed");
+        let gate = AutosaveGate::default();
+
+        let load = load_recent_session_at(&path, &gate, fixed_now(), move_aside);
+        let kept = load.kept_as.clone().expect("a copy was kept");
+        assert_eq!(kept, "session.unreadable-20261201T120000Z.json");
+        assert_eq!(
+            std::fs::read(tmp.path().join(&kept)).expect("the promised copy exists"),
+            original
+        );
+        assert!(load.autosave_enabled && gate.is_open());
+        // Still three in all: this call's copy plus the two newest others.
+        assert_eq!(
+            our_copies(tmp.path()),
+            vec![
+                "session.unreadable-20261201T120000Z.json".to_string(),
+                "session.unreadable-20261203T000000Z.json".to_string(),
+                "session.unreadable-20261204T000000Z.json".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_copy_that_is_not_there_afterwards_is_not_reported_and_autosave_stays_off() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let path = tmp.path().join(SESSION_FILENAME);
+        let original = b"not json".to_vec();
+        std::fs::write(&path, &original).expect("seed");
+        let gate = AutosaveGate::default();
+        // A keep step that reports success but leaves no file behind.
+        let vanishing = |_: &Path, _: &Path| Ok(());
+
+        let load = load_recent_session_at(&path, &gate, fixed_now(), vanishing);
+        assert!(load.kept_as.is_none());
+        assert!(!load.autosave_enabled && !gate.is_open());
+        assert!(autosave_session_at(&path, &empty_state(), &gate).is_err());
+        assert_eq!(std::fs::read(&path).expect("original"), original);
     }
 
     #[test]

@@ -707,3 +707,8 @@ after 3 of 3). Evidence README's Album wording corrected.
 **R6 (2026-12-01).** Reproduced (clear, type, Escape published Auto: 2 of 10
 field tests failed). An empty draft stays local until commit; committing it
 still means Auto. Before 8/10, after 10/10. Captures re-taken.
+
+**R2 (2026-12-01).** Reproduced (later-dated copies: the new copy was pruned
+and still reported kept). This call's copy is never pruned (three remain in
+all); the copy is confirmed to exist before it is reported and the gate opens.
+Before 15/17, after 17/17.
