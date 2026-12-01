@@ -28,12 +28,14 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 import App from "./App";
+import { NO_RECENT_SESSION, restoredSession } from "./lib/recent-session";
 import type {
   AnalysisResult,
   ImportedTrack,
   MasteringSettings,
   ProjectMode,
   ProjectState,
+  RecentSessionLoad,
   RenderJob,
   WaveformPeaks,
 } from "./bindings";
@@ -236,7 +238,7 @@ function resetApiMocks() {
   mocks.onAnalysisProgress.mockReset();
 
   mocks.api.listUserPresets.mockResolvedValue([]);
-  mocks.api.loadRecentSession.mockResolvedValue(null);
+  mocks.api.loadRecentSession.mockResolvedValue(NO_RECENT_SESSION);
   mocks.api.importTracks.mockResolvedValue([]);
   mocks.api.analyzeTracks.mockResolvedValue([]);
   mocks.api.prepareWaveform.mockImplementation((trackId: string) =>
@@ -353,7 +355,7 @@ describe("App Standard<->Advanced view transitions", () => {
   it("1) new user with no prior session lands in Standard (no Sidebar, Advanced affordance)", async () => {
     // No view-mode key, no restorable session -> resolveInitialViewMode picks
     // Standard for a brand-new user.
-    mocks.api.loadRecentSession.mockResolvedValue(null);
+    mocks.api.loadRecentSession.mockResolvedValue(NO_RECENT_SESSION);
     const { root, container } = await mountApp();
 
     await waitFor(() => {
@@ -372,7 +374,7 @@ describe("App Standard<->Advanced view transitions", () => {
     // settles AFTER first paint. The desk gate must NOT paint during that null
     // frame (null === "advanced" is false), so the first committed frame shows
     // chrome only — no Sidebar — then resolves to Standard.
-    const sessionProbe = deferred<ProjectState | null>();
+    const sessionProbe = deferred<RecentSessionLoad>();
     mocks.api.loadRecentSession.mockReturnValue(sessionProbe.promise);
 
     const container = document.createElement("div");
@@ -391,7 +393,7 @@ describe("App Standard<->Advanced view transitions", () => {
 
     // Now let the probe settle inside act and confirm we resolve to Standard.
     await act(async () => {
-      sessionProbe.resolve(null);
+      sessionProbe.resolve(NO_RECENT_SESSION);
       await sessionProbe.promise;
     });
     await waitFor(() => {
@@ -407,7 +409,7 @@ describe("App Standard<->Advanced view transitions", () => {
   it("2) returning user with a clean prior session lands in Advanced (Sidebar + Back affordance)", async () => {
     // No view-mode key but a restorable session with >=1 track ->
     // hadPriorSession=true -> Advanced.
-    mocks.api.loadRecentSession.mockResolvedValue(makeSession(CLEAN_SETTINGS));
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession(makeSession(CLEAN_SETTINGS)));
     const { root, container } = await mountApp();
 
     await waitFor(() => {
@@ -422,7 +424,7 @@ describe("App Standard<->Advanced view transitions", () => {
 
   it("3) migrated-last-Standard with a clean track stays Standard (no bounce)", async () => {
     seedViewMode("standard");
-    mocks.api.loadRecentSession.mockResolvedValue(makeSession(CLEAN_SETTINGS));
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession(makeSession(CLEAN_SETTINGS)));
     const { root, container } = await mountApp();
 
     // Let the session restore settle so the entry guard has the real track +
@@ -440,7 +442,7 @@ describe("App Standard<->Advanced view transitions", () => {
 
   it("4) take control: clicking Advanced from Standard reveals the desk", async () => {
     seedViewMode("standard");
-    mocks.api.loadRecentSession.mockResolvedValue(makeSession(CLEAN_SETTINGS));
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession(makeSession(CLEAN_SETTINGS)));
     const { root, container } = await mountApp();
 
     await waitFor(() => {
@@ -465,7 +467,7 @@ describe("App Standard<->Advanced view transitions", () => {
     // return: spec §2a — with no non-managed edits the door switches straight
     // to Standard; the confirm modal is reserved for dirty returns (scenario 7).
     seedViewMode("standard");
-    mocks.api.loadRecentSession.mockResolvedValue(makeSession(CLEAN_SETTINGS));
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession(makeSession(CLEAN_SETTINGS)));
     const { root, container } = await mountApp();
 
     await waitFor(() => {
@@ -503,7 +505,7 @@ describe("App Standard<->Advanced view transitions", () => {
     // suite while resurrecting the owner-smoke hidden-loop bug (2026-07-06
     // audit).
     seedViewMode("standard");
-    mocks.api.loadRecentSession.mockResolvedValue(makeSession(CLEAN_SETTINGS));
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession(makeSession(CLEAN_SETTINGS)));
     const { root, container } = await mountApp();
 
     await waitFor(() => {
@@ -533,7 +535,7 @@ describe("App Standard<->Advanced view transitions", () => {
     // synchronously — but the entry guard sees the restored track's dirty
     // settings (eq_low_db !== 0) and forces Advanced.
     seedViewMode("standard");
-    mocks.api.loadRecentSession.mockResolvedValue(makeSession(DIRTY_SETTINGS));
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession(makeSession(DIRTY_SETTINGS)));
     const { root, container } = await mountApp();
 
     await waitFor(() => {
@@ -550,7 +552,7 @@ describe("App Standard<->Advanced view transitions", () => {
 
   it("7) back to Standard with dirty edits opens the confirm modal; Reset & continue returns to Standard", async () => {
     seedViewMode("standard");
-    mocks.api.loadRecentSession.mockResolvedValue(makeSession(DIRTY_SETTINGS));
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession(makeSession(DIRTY_SETTINGS)));
     const { root, container } = await mountApp();
 
     // Forced into Advanced by the dirty entry guard.
@@ -582,7 +584,7 @@ describe("App Standard<->Advanced view transitions", () => {
   it("7b) an Advanced-only style (Spatial) with no other edits is gated too; Reset lands on Universal with a selected tile (owner 2026-08-19)", async () => {
     seedViewMode("standard");
     mocks.api.loadRecentSession.mockResolvedValue(
-      makeSession({ ...DEFAULT_SETTINGS, preset: { kind: "spatial" }, intensity: 0.75 }),
+      restoredSession(makeSession({ ...DEFAULT_SETTINGS, preset: { kind: "spatial" }, intensity: 0.75 })),
     );
     const { root, container } = await mountApp();
 
@@ -622,7 +624,7 @@ describe("App Standard<->Advanced view transitions", () => {
     // clean track, an album-mode session must force Advanced.
     seedViewMode("standard");
     mocks.api.loadRecentSession.mockResolvedValue(
-      makeSession(CLEAN_SETTINGS, "album"),
+      restoredSession(makeSession(CLEAN_SETTINGS, "album")),
     );
     const { root, container } = await mountApp();
 
@@ -644,7 +646,7 @@ describe("App Standard<->Advanced view transitions", () => {
     // also return the project mode to Track.
     seedViewMode("standard");
     mocks.api.loadRecentSession.mockResolvedValue(
-      makeSession(CLEAN_SETTINGS, "album"),
+      restoredSession(makeSession(CLEAN_SETTINGS, "album")),
     );
     const { root, container } = await mountApp();
 
@@ -676,7 +678,7 @@ describe("welcome hero import funnel", () => {
     // empty showing the welcome hero inside the Advanced shell; the hero
     // CTA must funnel into Standard (the default face), not keep Advanced.
     seedViewMode("advanced");
-    mocks.api.loadRecentSession.mockResolvedValue(null);
+    mocks.api.loadRecentSession.mockResolvedValue(NO_RECENT_SESSION);
     const { root, container } = await mountApp();
 
     await waitFor(() => {
@@ -742,12 +744,12 @@ describe("App F6 per-track view memory", () => {
     // session), then switch to B — without per-track memory a sidebar switch
     // between clean tracks keeps Advanced, so a flip to Standard proves restore.
     mocks.api.loadRecentSession.mockResolvedValue(
-      makeTwoTrackSession({
+      restoredSession(makeTwoTrackSession({
         aSettings: CLEAN_SETTINGS,
         bSettings: CLEAN_SETTINGS,
         viewByTrackId: { "track-b": "standard" },
         selected: "track-a",
-      }),
+      })),
     );
     const { root, container } = await mountApp();
 
@@ -772,12 +774,12 @@ describe("App F6 per-track view memory", () => {
     // per-track memory must win — proving it round-trips through save/open.
     seedViewMode("advanced");
     mocks.api.loadRecentSession.mockResolvedValue(
-      makeTwoTrackSession({
+      restoredSession(makeTwoTrackSession({
         aSettings: CLEAN_SETTINGS,
         bSettings: CLEAN_SETTINGS,
         viewByTrackId: { "track-a": "standard" },
         selected: "track-a",
-      }),
+      })),
     );
     const { root, container } = await mountApp();
 
@@ -797,12 +799,12 @@ describe("App F6 per-track view memory", () => {
     // clean and remembers Standard. Switching to A restores Standard — proving
     // the dirty bounce never wrote to (clobbered) the remembered-view map.
     mocks.api.loadRecentSession.mockResolvedValue(
-      makeTwoTrackSession({
+      restoredSession(makeTwoTrackSession({
         aSettings: CLEAN_SETTINGS,
         bSettings: DIRTY_SETTINGS,
         viewByTrackId: { "track-a": "standard" },
         selected: "track-b",
-      }),
+      })),
     );
     const { root, container } = await mountApp();
 
@@ -1201,7 +1203,7 @@ describe("S6.4 — a render saved under a new name says why", () => {
 
   async function mountWithAnalyzedTrack(renderedPath: string) {
     seedViewMode("standard");
-    mocks.api.loadRecentSession.mockResolvedValue(makeSession(CLEAN_SETTINGS));
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession(makeSession(CLEAN_SETTINGS)));
     mocks.api.analyzeTracks.mockResolvedValue([makeAnalysis("restored-1")]);
     mocks.api.runExportChecks.mockResolvedValue([]);
     mocks.save.mockResolvedValue(CHOSEN);

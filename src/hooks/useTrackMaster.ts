@@ -38,6 +38,7 @@ import {
   resetToStandardManaged as resetToStandardManagedSettings,
 } from "../lib/standard-managed";
 import { standardExportSettings } from "../lib/standard-export";
+import { recentSessionNotice } from "../lib/recent-session";
 import {
   SEEK_STEP_LARGE_SEC,
   SEEK_STEP_SEC,
@@ -395,6 +396,9 @@ export function useTrackMaster() {
   const [mode, setMode] = useState<ProjectMode>("track");
   const [albumIntent, setAlbumIntent] = useState<MasteringSettings>(DEFAULT_SETTINGS);
   const [sessionLoaded, setSessionLoaded] = useState(false);
+  // Beta-fix S1: false for the rest of the run when an unreadable autosave
+  // could not be kept aside, so nothing ever writes over the only copy.
+  const [autosaveEnabled, setAutosaveEnabled] = useState(true);
   const [hadPriorSession, setHadPriorSession] = useState<boolean | null>(null);
   const [overrideAlbum, setOverrideAlbum] = useState<Set<TrackId>>(new Set());
   // Phase B — Album Master mode controls. Stored on the hook because the
@@ -923,7 +927,17 @@ export function useTrackMaster() {
     let cancelled = false;
     api
       .loadRecentSession()
-      .then(async (session) => {
+      .then(async (loaded) => {
+        // Beta-fix S1: an autosave that could not be reopened was moved aside
+        // natively before this call returned. Say so once, and keep autosave
+        // off when no copy could be made. Applied even when this effect run
+        // was cancelled: under StrictMode the second run finds the file
+        // already moved and reports "none", so this run is the only one that
+        // knows.
+        if (!loaded.autosave_enabled) setAutosaveEnabled(false);
+        const notice = recentSessionNotice(loaded);
+        if (notice) setProjectFeedback({ tone: "warn", message: notice });
+        const session = loaded.status === "restored" ? loaded.state : null;
         if (cancelled || !session || session.schema_version !== 1) {
           setHadPriorSession(false);
           setSessionLoaded(true);
@@ -1045,14 +1059,14 @@ export function useTrackMaster() {
 
   // Phase 7.2: debounced autosave on relevant state changes.
   useEffect(() => {
-    if (!sessionLoaded) return;
+    if (!sessionLoaded || !autosaveEnabled) return;
     const handle = setTimeout(() => {
       api.autosaveSession(snapshotProjectState()).catch((err) => {
         console.warn("Autosave failed", err);
       });
     }, 1500);
     return () => clearTimeout(handle);
-  }, [sessionLoaded, snapshotProjectState]);
+  }, [sessionLoaded, autosaveEnabled, snapshotProjectState]);
 
   // Q29: fire an explicit autosave the instant analysis completes, so the
   // window the owner measured (analysis latency + the 1.5 s debounce) where
@@ -1065,11 +1079,11 @@ export function useTrackMaster() {
     // follow every completed analysis, whichever track it was for.
     const justFinished = wasAnalyzingRef.current && !isAnyAnalyzing;
     wasAnalyzingRef.current = isAnyAnalyzing;
-    if (!sessionLoaded || !justFinished || tracks.length === 0) return;
+    if (!sessionLoaded || !autosaveEnabled || !justFinished || tracks.length === 0) return;
     api.autosaveSession(snapshotProjectState()).catch((err) => {
       console.warn("Analysis-complete autosave failed", err);
     });
-  }, [isAnyAnalyzing, sessionLoaded, tracks.length, snapshotProjectState]);
+  }, [isAnyAnalyzing, sessionLoaded, autosaveEnabled, tracks.length, snapshotProjectState]);
 
   const selectedTrack = useMemo(
     () => tracks.find((t) => t.id === selectedTrackId),

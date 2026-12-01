@@ -23,6 +23,7 @@ use yes_master_lib::engine::{AlbumRenderReport, AlbumTrackRenderInput, AlbumTrac
 use yes_master_lib::guardrails::{
     CompressionBandPlan, CompressionPlan, CompressionPlanReason, GuardReason, GuardrailReadout,
 };
+use yes_master_lib::project::{RecentSessionLoad, RecentSessionStatus};
 use yes_master_lib::types::{
     AdvancedSettings, AlbumArc, AlbumArcKind, AlbumCharacter, AlbumPlan, AlbumTrackEntry,
     AnalysisProgress, AnalysisResult, CompressionMode, ExportReport, ImportedTrack,
@@ -341,6 +342,16 @@ fn project_state_sample() -> ProjectState {
     }
 }
 
+/// Beta-fix S1: what `load_recent_session` returns. Every `Option` set.
+fn recent_session_load_sample() -> RecentSessionLoad {
+    RecentSessionLoad {
+        status: RecentSessionStatus::Unreadable,
+        state: Some(project_state_sample()),
+        kept_as: Some("session.unreadable-20261201T120000Z.json".into()),
+        autosave_enabled: true,
+    }
+}
+
 fn audio_output_device_sample() -> AudioOutputDevice {
     AudioOutputDevice {
         id: "wire-device".to_string(),
@@ -484,6 +495,7 @@ fn wire_samples() -> serde_json::Value {
         "mastering_settings": mastering_settings_sample(),
         "playback_tick": playback_tick_sample(),
         "project_state": project_state_sample(),
+        "recent_session_load": recent_session_load_sample(),
         "render_job": render_job_sample(),
         "rendered_measurements": rendered_measurements_sample(),
         "user_preset": user_preset_sample(),

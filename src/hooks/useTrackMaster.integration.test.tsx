@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import {
   afterEach,
@@ -23,6 +23,7 @@ import type {
   WaveformPeaks,
 } from "../bindings";
 import { lastExportDirectory } from "../lib/export-location";
+import { NO_RECENT_SESSION, restoredSession } from "../lib/recent-session";
 import { SUPPORTED_FORMATS_COPY } from "../lib/supported-formats";
 import {
   playbackErrorMessage,
@@ -360,7 +361,7 @@ function resetApiMocks() {
   mocks.onAnalysisProgress.mockReset();
 
   mocks.api.listUserPresets.mockResolvedValue([]);
-  mocks.api.loadRecentSession.mockResolvedValue(null);
+  mocks.api.loadRecentSession.mockResolvedValue(NO_RECENT_SESSION);
   mocks.api.importTracks.mockResolvedValue([]);
   mocks.api.analyzeTracks.mockImplementation(
     (tracks: Array<{ id: TrackId }>) =>
@@ -549,7 +550,7 @@ describe("useTrackMaster integration dispatches", () => {
 
   it("prewarms the auto-selected track when restoring the recent session", async () => {
     const track = makeTrack("restored-1", "C:/audio/restored.wav");
-    mocks.api.loadRecentSession.mockResolvedValue(makeProjectState(track));
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession(makeProjectState(track)));
 
     const harness = await renderHookHarness();
 
@@ -564,12 +565,12 @@ describe("useTrackMaster integration dispatches", () => {
   it("restores the persisted selected track instead of defaulting to the first (owner smoke F5)", async () => {
     const first = makeTrack("restored-first", "C:/audio/first.wav");
     const second = makeTrack("restored-second", "C:/audio/second.wav");
-    mocks.api.loadRecentSession.mockResolvedValue({
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession({
       ...makeProjectState(first),
       tracks: [first, second],
       track_order: [first.id, second.id],
       selected_track_id: second.id,
-    });
+    }));
 
     const harness = await renderHookHarness();
 
@@ -586,10 +587,10 @@ describe("useTrackMaster integration dispatches", () => {
 
   it("falls back to the first track when the persisted selection is stale", async () => {
     const track = makeTrack("restored-only", "C:/audio/only.wav");
-    mocks.api.loadRecentSession.mockResolvedValue({
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession({
       ...makeProjectState(track),
       selected_track_id: "gone-track-id",
-    });
+    }));
 
     const harness = await renderHookHarness();
 
@@ -4119,7 +4120,7 @@ describe("useTrackMaster integration dispatches", () => {
   });
 
   it("exposes hadPriorSession=false when there is no restorable session", async () => {
-    mocks.api.loadRecentSession.mockResolvedValue(null);
+    mocks.api.loadRecentSession.mockResolvedValue(NO_RECENT_SESSION);
     const harness = await renderHookHarness();
     await waitFor(() => {
       expect(harness.current().hadPriorSession).toBe(false);
@@ -4409,7 +4410,7 @@ describe("staged analysis progress", () => {
   it("merges a late session-restore analysis without evicting imported analysis", async () => {
     const restored = makeTrack("restore-late", "C:/audio/restore-late.wav");
     const imported = makeTrack("import-during-restore", "C:/audio/import-during-restore.wav");
-    mocks.api.loadRecentSession.mockResolvedValue(makeProjectState(restored));
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession(makeProjectState(restored)));
     mocks.api.importTracks.mockResolvedValue([imported]);
 
     const analyzeResolvers: Array<(value: AnalysisResult[]) => void> = [];
@@ -4463,7 +4464,7 @@ describe("staged analysis progress", () => {
 
   it("shows analyzing state while session restore analysis is pending", async () => {
     const restored = makeTrack("restore-pending", "C:/audio/restore-pending.wav");
-    mocks.api.loadRecentSession.mockResolvedValue(makeProjectState(restored));
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession(makeProjectState(restored)));
     let resolveRestore!: (value: AnalysisResult[]) => void;
     mocks.api.analyzeTracks.mockReturnValue(
       new Promise<AnalysisResult[]>((resolve) => {
@@ -4930,6 +4931,160 @@ describe("render progress timer", () => {
       });
     }
   });
+});
+
+describe("useTrackMaster unreadable autosave (beta-fix S1)", () => {
+  // The native side has already moved an unreadable autosave aside (or failed
+  // to) before `load_recent_session` returns; these pin what the hook does
+  // with that answer.
+  async function importAndIdle(harness: Awaited<ReturnType<typeof renderHookHarness>>) {
+    const track = makeTrack("after-unreadable", "C:/audio/after.wav");
+    mocks.api.importTracks.mockResolvedValue([track]);
+    await act(async () => {
+      await harness.current().importFiles([track.path]);
+    });
+    await waitFor(() => {
+      expect(harness.current().isAnalyzing).toBe(false);
+    });
+    await act(async () => {
+      harness.current().setIntensity(0.8);
+    });
+    // Well past the 1.5 s autosave debounce.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1800));
+    });
+  }
+
+  it("keeps autosave off for the run when no copy could be made, and says so once", async () => {
+    mocks.api.loadRecentSession.mockResolvedValue({
+      status: "unreadable",
+      state: null,
+      kept_as: null,
+      autosave_enabled: false,
+    });
+    const harness = await renderHookHarness();
+    try {
+      await waitFor(() => {
+        expect(harness.current().projectFeedback).toEqual({
+          tone: "warn",
+          message:
+            "Your last session could not be reopened, and a copy could not be made. Autosave is off until you restart the app, so the file is not overwritten.",
+        });
+      });
+      expect(harness.current().tracks).toEqual([]);
+      await importAndIdle(harness);
+      expect(mocks.api.autosaveSession).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  }, 10_000);
+
+  it("says a copy was kept and keeps autosaving (the copy is a different file)", async () => {
+    mocks.api.loadRecentSession.mockResolvedValue({
+      status: "unreadable",
+      state: null,
+      kept_as: "session.unreadable-20261201T120000Z.json",
+      autosave_enabled: true,
+    });
+    const harness = await renderHookHarness();
+    try {
+      await waitFor(() => {
+        expect(harness.current().projectFeedback).toEqual({
+          tone: "warn",
+          message:
+            "Your last session could not be reopened. A copy was kept so it is not lost.",
+        });
+      });
+      expect(harness.current().tracks).toEqual([]);
+      await importAndIdle(harness);
+      expect(mocks.api.autosaveSession).toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  }, 10_000);
+
+  it("treats an unsupported schema the same way and restores nothing from it", async () => {
+    mocks.api.loadRecentSession.mockResolvedValue({
+      status: "unsupported_schema",
+      state: null,
+      kept_as: "session.unreadable-20261201T120000Z.json",
+      autosave_enabled: true,
+    });
+    const harness = await renderHookHarness();
+    try {
+      await waitFor(() => {
+        expect(harness.current().projectFeedback?.message).toBe(
+          "Your last session could not be reopened. A copy was kept so it is not lost.",
+        );
+      });
+      expect(harness.current().tracks).toEqual([]);
+      expect(harness.current().hadPriorSession).toBe(false);
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  });
+
+  it("shows no notice for a first run or a restored session", async () => {
+    const harness = await renderHookHarness();
+    try {
+      await waitFor(() => {
+        expect(harness.current().hadPriorSession).toBe(false);
+      });
+      expect(harness.current().projectFeedback).toBeNull();
+    } finally {
+      await act(async () => {
+        harness.root.unmount();
+      });
+    }
+  });
+
+  it("keeps the notice and the autosave stop under StrictMode's double start", async () => {
+    // StrictMode runs the mount effect twice. The native side moves the file
+    // on the first call, so the second call honestly reports "none": the
+    // first (cancelled) run is the only one that knows what happened.
+    mocks.api.loadRecentSession
+      .mockResolvedValueOnce({
+        status: "unreadable",
+        state: null,
+        kept_as: null,
+        autosave_enabled: false,
+      })
+      .mockResolvedValue(NO_RECENT_SESSION);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    let current: ReturnType<typeof useTrackMaster> | null = null;
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <StrictMode>
+          <HookHarness onRender={(value) => { current = value; }} />
+        </StrictMode>,
+      );
+    });
+    const harness = {
+      current: () => current!,
+      root,
+      container,
+    };
+    try {
+      expect(mocks.api.loadRecentSession).toHaveBeenCalledTimes(2);
+      await waitFor(() => {
+        expect(harness.current().projectFeedback?.tone).toBe("warn");
+      });
+      await importAndIdle(harness);
+      expect(mocks.api.autosaveSession).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+    }
+  }, 10_000);
 });
 
 describe("useTrackMaster analysis-complete autosave (Q29)", () => {

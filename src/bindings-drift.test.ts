@@ -42,6 +42,7 @@ import type {
   MasteringSettings,
   PlaybackTick,
   ProjectState,
+  RecentSessionLoad,
   QualityCheck,
   RenderJob,
   RenderedMeasurements,
@@ -243,6 +244,14 @@ export type Drift_ProjectState_RustOnly = AssertNever<
 >;
 export type Drift_ProjectState_TsOnly = AssertNever<
   TsOnly<typeof samples.project_state, ProjectState>
+>;
+
+// Beta-fix S1: the startup load's answer wraps a ProjectState.
+export type Drift_RecentSessionLoad_RustOnly = AssertNever<
+  RustOnly<typeof samples.recent_session_load, RecentSessionLoad>
+>;
+export type Drift_RecentSessionLoad_TsOnly = AssertNever<
+  TsOnly<typeof samples.recent_session_load, RecentSessionLoad>
 >;
 
 // ProjectState.tracks holds ImportedTrack elements — recurse so a field
