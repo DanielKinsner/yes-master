@@ -1,5 +1,39 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-12-01 — Beta fixes merged to `main`; not released.** Two independent
+> audits the same day found defects in the released 0.9.2. Sixteen fixes and
+> eleven repairs were made on `claude/beta-fixes-90f815`, graded by the
+> planning session at `de8e325`, hand-tested by the owner on the unsigned
+> installer built from that commit, and merged as `6b482fd` on his word
+> ([what changed](CHANGELOG.md),
+> [review note](reviews/2026-12-01-beta-fixes.md)). The version is still
+> 0.9.2. Nothing is released or deployed.
+>
+> Open:
+>
+> - **A 0.9.3 release is the owner's call.** Before it, on the real release
+>   build: Windows installs and Help shows 0.9.3; a Mac smoke test (nobody has
+>   run these fixes on a Mac); and the updater offers 0.9.3 to a machine with
+>   the public 0.9.2.
+> - **Ctrl+S (owner request, 2026-12-01).** There is no save shortcut, and Save
+>   is always Save As. It is the next change, intended for 0.9.3.
+> - **Website demo fixes** are in `main` but go live only with a site deploy,
+>   which is the owner's call. One of them renames the `load_error` analytics
+>   property from `message` to `reason`.
+> - **The feature stack** (`claude/advanced-layout-06d0cc`) does not have these
+>   fixes yet. Merging `main` into it conflicts in ten files, a Smart Match
+>   reference pick needs the project guard (`captureProject`), and the
+>   wait-guard test will flag the stack's new async actions on purpose. Parked
+>   until the owner says.
+> - **Blocking bar (owner, 2026-12-01).** A finding blocks only if it loses a
+>   user's work, produces a wrong master, or is hit in ordinary use. Anything
+>   else goes on a list. Listed, not blocking (the fix plan's parking lot):
+>   analysis is not refreshed when a file is bounced over in place; Cancel is
+>   only checked after the source decode returns; the headless "Album keyboard
+>   reorder" check is timing-sensitive on a busy machine.
+> - Earlier audit items still waiting on the owner: F12, F14 and F15. F08
+>   needs its own evaluation plan.
+
 > **2026-11-24 — Smart Balance planned; nothing built yet.** Dan asked whether
 > the next move is a DAW plugin like LANDR's or a smarter engine. Decision:
 > **smarter engine first, plugin later**, because a plugin cannot analyze a

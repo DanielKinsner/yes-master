@@ -12,6 +12,45 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
+## 2026-12-01 — Beta fixes from the December audits
+
+Integrated into `main` (merge `6b482fd`); not a published release, and the
+version is still 0.9.2. The work was done on `claude/beta-fixes-90f815`. The
+plan, the review note and the evidence are
+`docs/plans/2026-12-01-beta-fixes-execution-plan.md` and
+`docs/reviews/2026-12-01-beta-fixes.md`.
+
+- **Session and projects.** An autosave that cannot be reopened is kept as a
+  `session.unreadable-<time>.json` copy instead of being overwritten. Opening
+  a project is one clean replacement: playback stops, Undo is emptied, and
+  nothing of the old project carries over. The user's latest Open wins, and an
+  Open that fails supersedes nothing. A structural test pins that every wait
+  in the project hook is followed by a guarded write.
+- **Audition and export agree.** Standard auditions the recipe it exports, and
+  the export report describes the file that was rendered, not the controls as
+  they are now.
+- **Export.** One export at a time across Track and Album. Its progress and
+  Cancel stay visible in both views, and Cancel is offered until the file is
+  written and never after.
+- **Files.** A chained Ogg delivers every section or fails with a clear
+  message. Tagged multichannel files fold to stereo by speaker position.
+- **Display.** The waveform draws the louder channel. Its dB scale and the EQ
+  curve are drawn where the levels and the filter response really are; the EQ
+  curve is pinned to the engine by a parity file.
+- **Controls.** Escape discards a typed number, including after the box was
+  cleared. The Back to Standard and Export With Review dialogs keep keyboard
+  focus inside.
+- **Website demo (code only, nothing deployed).** Analytics carries no file
+  name or error text, an M4A is decoded at its real rate, the reported
+  loudness is that of the returned audio, and Volume Match plays both sides at
+  a level both can reach.
+
+Ordinary exports are unchanged: the export baseline compared 987 fields with 0
+differences. Graded by the planning session at `de8e325` (frontend 1,063
+tests; engine 749 with the private-fixture lane; 44 headless checks), and
+hand-tested by the owner on the unsigned Windows installer built from
+`de8e325`.
+
 ## 2026-09-04 — Audio correctness and regression hardening
 
 Integrated into `main`; not a published release. Implementation commits
