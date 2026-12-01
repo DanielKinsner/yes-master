@@ -1143,6 +1143,31 @@ The evidence README says so.
 4. All five recorded runs (`0829c4c`, S7, S8, S9, R1) still compare clean
 (987 fields, 0 differences).
 
+### R10: "Finishing" is final for that export
+
+**Reproduced** (`repairs/R10-before.txt`). The review's test: progress at 80%,
+the render command returns (file written, "Finishing…", no Cancel), then the
+100% message arrives. In real use the last progress message and the command's
+reply are not ordered. That late message replaced the progress state, dropped
+`finishing`, brought Cancel back, and `cancelActiveRender` called the native
+cancel for a written file. A second case failed the same way: when the reply
+arrives before any progress message, a late message created a fresh bar with
+Cancel. Two of three tests failed; the third (a new export afterwards shows
+progress and Cancel normally) is a control and passed throughout.
+
+**Changed** (`useTrackMaster.ts`). Each render job whose command has returned
+(track export, album export, offline preview) is recorded by its job id. A
+progress event for such a job is ignored, and `cancelActiveRender` refuses
+it. Job ids are unique per render, so a later export shows its own progress
+and Cancel.
+
+**Tests (ran):** the review's test (kept as written), the late-first-event
+case, and the new-export control. Before 1 of 3, after 3 of 3. Full frontend
+suite 1,040 passed.
+
+**Hand test:** not practical by hand (it needs the last progress message to
+lose a race with the command's reply). The tests are the evidence.
+
 ## Final verification after the repair slices (on `a7d00b4`)
 
 All suites below ran on `a7d00b4` with a clean working tree (the later

@@ -849,3 +849,9 @@ the git-ignored build folder of this worktree:
 **R11 (2026-12-01).** Reproduced (a missing null field compared equal, exit
 0). Presence is compared, not only values. Controls before 3/4, after 4/4;
 all recorded runs still 0 differences.
+
+**R10 (2026-12-01).** Reproduced (a progress event after the render returned
+brought Cancel back and allowed the native cancel; also as a first event).
+Returned render jobs are recorded; their late progress is ignored and Cancel
+refuses them. Before 1/3, after 3/3 (the new-export control passed
+throughout); frontend 1,040 passed.

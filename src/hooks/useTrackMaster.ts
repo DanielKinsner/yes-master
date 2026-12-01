@@ -491,6 +491,16 @@ export function useTrackMaster() {
     setRenderProgress((prev) => (prev?.kind === kind ? null : prev));
     setCancelRequestedJobId(null);
   }, []);
+  // Repair R10: render jobs whose command has returned. The last progress
+  // message and the command's reply are not ordered, so a progress event can
+  // arrive after the reply; for these jobs it is ignored (it would otherwise
+  // replace the "Finishing…" state, or create a fresh bar, and bring Cancel
+  // back for a file already written). Job ids are unique per render, so a
+  // later export still shows its own progress and Cancel.
+  const returnedRenderJobs = useRef(new Set<string>());
+  const noteRenderReturned = useCallback((jobId: string | null | undefined) => {
+    if (jobId) returnedRenderJobs.current.add(jobId);
+  }, []);
   // Repair R4: the render command returned with the file written; the bar
   // stays on "Finishing…" until the export call ends, without Cancel.
   const markRenderFinishing = useCallback((kind: RenderProgressKind) => {
@@ -949,6 +959,9 @@ export function useTrackMaster() {
       unlistenDeviceLost = fn;
     });
     onRenderProgress((evt) => {
+      // Repair R10: a late event for a render whose command already
+      // returned changes nothing.
+      if (returnedRenderJobs.current.has(evt.job_id)) return;
       // Any fresh progress supersedes a still-pending "clear the bar" timer
       // from a prior completion. Without cancelling on EVERY event, render A
       // reaching 1.0 schedules a 600ms clear that can fire mid render B (which
@@ -2361,6 +2374,7 @@ export function useTrackMaster() {
       began = true;
       const report = await api.renderAlbumPlan(plan, renderTracks, outputDir,
         ...exportApiArgs(exportEncoding(exportFormat, exportFormat === "mp3" ? mp3Bitrate : aacBitrate, vorbisQuality)));
+      noteRenderReturned(report?.job_id);
       // Beta-fix S2: an album receipt for a replaced project is not shown.
       if (!stillCurrent()) return;
       setAlbumExportReport(report);
@@ -2383,6 +2397,7 @@ export function useTrackMaster() {
     captureProject,
     claimExport,
     releaseExport,
+    noteRenderReturned,
     exportFormat,mp3Bitrate,aacBitrate,vorbisQuality,
     tracks,
     analysisMap,
@@ -2478,6 +2493,7 @@ export function useTrackMaster() {
         selectedTrack.path,
         auditionSettingsFor(selectedSettings),
       );
+      noteRenderReturned(job?.job_id);
       // Beta-fix S2: a preview of a replaced project marks nothing fresh.
       if (projectGeneration.current !== generation) return;
       if (isCancelledStatus(job.status)) {
@@ -2504,6 +2520,7 @@ export function useTrackMaster() {
     markFresh,
     beginRenderCommand,
     settleRenderCommand,
+    noteRenderReturned,
   ]);
 
   const runExport = useCallback(
@@ -2558,6 +2575,7 @@ export function useTrackMaster() {
           chosenOutputPath,
           ...exportApiArgs(exportEncoding(exportFormat, exportFormat === "mp3" ? mp3Bitrate : aacBitrate, vorbisQuality)),
         );
+        noteRenderReturned(job?.job_id);
         // Beta-fix S2: the file is written either way, but its receipt
         // describes a project that has since been replaced; do not show it.
         if (!stillCurrent()) return;
@@ -2614,7 +2632,7 @@ export function useTrackMaster() {
         releaseExport(owner);
       }
     },
-    [selectedTrackId, selectedAnalysis, selectedTrack, clearIncompleteRenderProgress, beginRenderCommand, settleRenderCommand,exportFormat,mp3Bitrate,aacBitrate,vorbisQuality,captureProject,claimExport,releaseExport,markRenderFinishing],
+    [selectedTrackId, selectedAnalysis, selectedTrack, clearIncompleteRenderProgress, beginRenderCommand, settleRenderCommand,exportFormat,mp3Bitrate,aacBitrate,vorbisQuality,captureProject,noteRenderReturned,claimExport,releaseExport,markRenderFinishing],
   );
 
   const exportMaster = useCallback(
@@ -2630,7 +2648,15 @@ export function useTrackMaster() {
   const cancelActiveRender = useCallback(async () => {
     const jobId = renderProgress?.job_id;
     // Repair R4: a written file's report checks cannot be cancelled.
-    if (!jobId || renderProgress?.finishing || cancelRequestedJobId === jobId) return;
+    // Repair R10: nor can any render whose command has already returned.
+    if (
+      !jobId ||
+      renderProgress?.finishing ||
+      returnedRenderJobs.current.has(jobId) ||
+      cancelRequestedJobId === jobId
+    ) {
+      return;
+    }
     setCancelRequestedJobId(jobId);
     try {
       await api.cancelRender(jobId);

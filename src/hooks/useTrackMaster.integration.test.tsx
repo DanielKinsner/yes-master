@@ -6269,6 +6269,114 @@ describe("one export owner from click to settle (repair R4)", () => {
     }
   });
 
+
+  it("review regression: a delayed 100 percent event cannot reopen cancellation for a written file", async () => {
+    let emit!: (evt: ProgressEvent) => void;
+    mocks.onRenderProgress.mockImplementation((cb: typeof emit) => {
+      emit = cb;
+      return Promise.resolve(() => {});
+    });
+    const h = await renderHookHarness();
+    try {
+      await open(h);
+      const render = deferred<RenderJob>();
+      const checks = deferred<unknown[]>();
+      mocks.save.mockResolvedValueOnce("C:/out/old.wav");
+      mocks.api.renderTrackMaster.mockReturnValueOnce(render.promise);
+      mocks.api.runExportChecks.mockReturnValueOnce(checks.promise as never);
+      let job!: Promise<void>;
+      await act(async () => { job = h.current().exportMaster(); });
+      await act(async () => { emit({ job_id: "render-1", fraction: 0.8, kind: "master" }); });
+      await act(async () => { render.resolve(makeRenderJob("C:/out/old.wav")); });
+      expect(h.current().renderProgress?.finishing).toBe(true);
+      await act(async () => { emit({ job_id: "render-1", fraction: 1, kind: "master" }); });
+      await act(async () => { await h.current().cancelActiveRender(); });
+      await act(async () => { checks.resolve([]); await job; });
+      expect(mocks.api.cancelRender).not.toHaveBeenCalled();
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("repair R10: a late progress event for a returned render never brings back a bar or Cancel, even as its first event", async () => {
+    let emit!: (evt: ProgressEvent) => void;
+    mocks.onRenderProgress.mockImplementation((cb: typeof emit) => {
+      emit = cb;
+      return Promise.resolve(() => {});
+    });
+    const h = await renderHookHarness();
+    try {
+      await open(h);
+      const render = deferred<RenderJob>();
+      const checks = deferred<unknown[]>();
+      mocks.save.mockResolvedValueOnce("C:/out/old.wav");
+      mocks.api.renderTrackMaster.mockReturnValueOnce(render.promise);
+      mocks.api.runExportChecks.mockReturnValueOnce(checks.promise as never);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().exportMaster();
+      });
+      // The command returns before any progress message was delivered.
+      await act(async () => {
+        render.resolve(makeRenderJob("C:/out/old.wav"));
+      });
+      await act(async () => {
+        emit({ job_id: "render-1", fraction: 1, kind: "master" });
+      });
+      expect(h.current().renderProgress).toBeNull();
+      await act(async () => {
+        await h.current().cancelActiveRender();
+      });
+      expect(mocks.api.cancelRender).not.toHaveBeenCalled();
+      await act(async () => {
+        checks.resolve([]);
+        await job;
+      });
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("repair R10: a new export after a finished one shows progress and Cancel normally", async () => {
+    let emit!: (evt: ProgressEvent) => void;
+    mocks.onRenderProgress.mockImplementation((cb: typeof emit) => {
+      emit = cb;
+      return Promise.resolve(() => {});
+    });
+    const h = await renderHookHarness();
+    try {
+      await open(h);
+      mocks.save.mockResolvedValueOnce("C:/out/old.wav");
+      mocks.api.renderTrackMaster.mockResolvedValueOnce(makeRenderJob("C:/out/old.wav"));
+      mocks.api.runExportChecks.mockResolvedValueOnce([]);
+      await act(async () => {
+        await h.current().exportMaster();
+      });
+      const second = deferred<RenderJob>();
+      mocks.save.mockResolvedValueOnce("C:/out/old-2.wav");
+      mocks.api.renderTrackMaster.mockReturnValueOnce(second.promise);
+      mocks.api.runExportChecks.mockResolvedValueOnce([]);
+      let job!: Promise<void>;
+      await act(async () => {
+        job = h.current().exportMaster();
+      });
+      await act(async () => {
+        emit({ job_id: "render-2", fraction: 0.5, kind: "master" });
+      });
+      expect(h.current().renderProgress).toEqual({ job_id: "render-2", fraction: 0.5, kind: "master" });
+      await act(async () => {
+        await h.current().cancelActiveRender();
+      });
+      expect(mocks.api.cancelRender).toHaveBeenCalledWith("render-2");
+      await act(async () => {
+        second.resolve({ ...makeRenderJob("C:/out/old-2.wav"), id: "render-2", job_id: "render-2", status: { status: "cancelled" } });
+        await job;
+      });
+    } finally {
+      await clean(h);
+    }
+  });
+
   it("once the file is written and only the report checks remain, Cancel is no longer offered", async () => {
     let emit: ((evt: ProgressEvent) => void) | undefined;
     mocks.onRenderProgress.mockImplementation((cb: (evt: ProgressEvent) => void) => {
