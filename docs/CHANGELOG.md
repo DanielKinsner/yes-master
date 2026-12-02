@@ -14,8 +14,8 @@ Dates are milestone dates, not exact commit times.
 
 ## 2026-12-02 — Project basics and version 0.9.3
 
-On `claude/beta-fixes-90f815`; not yet merged, not a published release. The
-public release is still 0.9.2. Details and the hand test are in
+Merged into `main` from `claude/beta-fixes-90f815`; not a published release
+until the 0.9.3 release is published. Details and the hand test are in
 `docs/reviews/2026-12-01-beta-fixes.md` ("Project basics and version 0.9.3").
 
 - **Unsaved changes.** The app knows when the project differs from what was

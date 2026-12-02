@@ -24,18 +24,16 @@
 > - **Ctrl+S is in `main`** (merge `0226706`, owner request 2026-12-01):
 >   Ctrl+S saves over the current project file or asks when there is none,
 >   Ctrl+Shift+S always asks.
-> - **Project basics and version 0.9.3: done on the branch, NOT in `main`,
->   not pushed (2026-12-02).** The unsaved-changes prompt, the window title,
->   Ctrl+O, New project (Ctrl+N), the two Ctrl+S follow-ups and the bump to
->   0.9.3 were finished in a cloud session on `claude/beta-fixes-90f815`.
+> - **Project basics and version 0.9.3 are in `main` (2026-12-02); not yet
+>   released.** The unsaved-changes prompt, the window title, Ctrl+O, New
+>   project (Ctrl+N), the two Ctrl+S follow-ups and the bump to 0.9.3 were
+>   finished in a cloud session on `claude/beta-fixes-90f815` and merged.
 >   Tests, build, the headless lane and the landing gate passed there
 >   ([review note](reviews/2026-12-01-beta-fixes.md), "Project basics and
 >   version 0.9.3"). Not graded by the planning session, by the owner's word.
->   **Blocked:** that session's GitHub access was read-only, so nothing could
->   be pushed, merged or released from it. Remaining, in order: push the
->   branch; merge to `main` with a merge commit; CI green on that commit;
->   start `release.yml`; check the draft; publish; check `latest.json` and
->   the downloads; then the site.
+>   Remaining, in order: CI green on the merge commit; start `release.yml`;
+>   check the draft; publish; check `latest.json` and the downloads; then the
+>   site (needs a Vercel-signed-in machine).
 > - **What needs the office PC.** The private-song test lane and the Vercel
 >   sign-in used for the site deploy live only there. The engine does not
 >   change in the basics or the version bump, so the private lane is not
