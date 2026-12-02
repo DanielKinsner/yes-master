@@ -1,9 +1,9 @@
 {
-  "sourceCommit": "2270786cdcf6074304fe7637ffed8b9fe3a06c61",
-  "captureInputDigest": "082a76ec3519c511a890c6e46e1179b0e3085e78f40b33671a5cd9a2d36ce144",
+  "sourceCommit": "0a1b41d01f491636e1312de8e00f2c051d8be264",
+  "captureInputDigest": "3d3bef97172188fdcf7557290780668ff6490fcbb439a7d009d947d07b9a7418",
   "browser": {
     "runtime": "playwright-bundled-chromium",
-    "version": "149.0.7827.55"
+    "version": "158.0.8127.36"
   },
   "evidenceLayer": "browser-headless",
   "note": "Deterministic browser captures are marketing evidence. They prove nothing about installation, real audio, or how anything sounds.",
@@ -21,8 +21,8 @@
         "width": 1440,
         "height": 1000
       },
-      "bytes": 516582,
-      "sha256": "89c42d040ab6c159d3965f164456d89450d6cb6848c4c6f2b0347619f0697dfe",
+      "bytes": 515032,
+      "sha256": "e552596ac80bc403cfab26e39cf8108774c2db2ab0b138b1f4e4f09d428e4327",
       "loading": "lazy",
       "alt": "YES Master Standard view"
     },
@@ -39,8 +39,8 @@
         "width": 1440,
         "height": 1000
       },
-      "bytes": 583317,
-      "sha256": "84a2fd224d4f7569acccdab325dbfefd7e1486f95679483345f42b3747cf510b",
+      "bytes": 579612,
+      "sha256": "f919701f0b3711675a47ffbcb02f7f6d9faee5e92160c2d40f1282f6af1b2ae6",
       "loading": "lazy",
       "alt": "YES Master Advanced view"
     },
@@ -57,8 +57,8 @@
         "width": 1440,
         "height": 1000
       },
-      "bytes": 628262,
-      "sha256": "32fbf6ed124b2d7304406b0b60dc20519a86ae2d13d484f487dd35c98343171f",
+      "bytes": 620787,
+      "sha256": "726948414d7e31c1b0e0500ddcd98dc65463cffbab7d47152cbf9c1535290a4f",
       "loading": "lazy",
       "alt": "YES Master Album Master view with four tracks"
     }
