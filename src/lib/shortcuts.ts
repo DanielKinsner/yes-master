@@ -6,9 +6,10 @@
 // handler skips text entry (inputs except range/number/checkbox/radio,
 // textareas, contenteditable) so typing is never hijacked, and the seek /
 // loop / A-B keys ALSO skip range/number inputs and selects, where arrows
-// and letters already mean something. The one exception is Save (Ctrl+S,
-// owner request 2026-12-01): it works in text and number boxes too, since
-// it types nothing (handler in hooks/useTrackMaster.ts).
+// and letters already mean something. The exceptions are Save (Ctrl+S,
+// owner request 2026-12-01; handler in hooks/useTrackMaster.ts) and Open and
+// New (Ctrl+O, Ctrl+N, project basics; handler in App.tsx): they work in text
+// and number boxes too, since they type nothing (see `leaveEntryField`).
 
 export type ShortcutEntry = {
   keys: string[];
@@ -31,6 +32,8 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
   { keys: ["Ctrl", "Shift", "Z"], label: "Redo (or Ctrl+Y)" },
   { keys: ["Ctrl", "S"], label: "Save project" },
   { keys: ["Ctrl", "Shift", "S"], label: "Save project as" },
+  { keys: ["Ctrl", "O"], label: "Open project" },
+  { keys: ["Ctrl", "N"], label: "New project" },
   { keys: ["?"], label: "Show this list" },
 ];
 
@@ -67,4 +70,21 @@ export function isValueControlTarget(target: EventTarget | null): boolean {
   if (!el) return false;
   const tag = el.tagName;
   return tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || (el.isContentEditable ?? false);
+}
+
+/// Save, Open and New work while a text or number box has focus. Such a box
+/// (NumberField, a knob's typed-value box) keeps what is typed as a draft
+/// until Enter or leaving it, so leave it first: its own blur path commits the
+/// value. Returns true when a box was left; the caller then acts on the next
+/// tick, once React has applied the value, so the value on screen is the one
+/// saved (or counted as unsaved).
+export function leaveEntryField(): boolean {
+  const focused = document.activeElement;
+  if (!(focused instanceof HTMLElement)) return false;
+  const holdsDraft =
+    isTextEntryTarget(focused) ||
+    (focused.tagName === "INPUT" && (focused as HTMLInputElement).type === "number");
+  if (!holdsDraft) return false;
+  focused.blur();
+  return true;
 }

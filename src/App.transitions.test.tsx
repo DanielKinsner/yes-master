@@ -650,6 +650,10 @@ describe("App Standard<->Advanced view transitions", () => {
     mocks.open.mockResolvedValueOnce("other.ams.json");
     mocks.api.loadProject.mockReturnValueOnce(reading.promise);
     await click(container.querySelector<HTMLElement>('[aria-label="Open project (.ams.json)"]')!);
+    // Project basics B2: the restored session has tracks and no file, so
+    // Open asks first; Don't Save goes ahead with the open.
+    await click(findButtonByText(container, "Don't Save"));
+    expect(mocks.api.loadProject).toHaveBeenCalled();
 
     // Back to Standard -> confirm -> name a preset -> Save as preset (slow).
     await click(affordance(container)!);

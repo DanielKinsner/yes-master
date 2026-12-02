@@ -7480,10 +7480,254 @@ describe("Ctrl+S commits the number being typed before saving", () => {
       expect(saved.track_settings[a.id].output_gain_db).toBe(-3.5);
       expect(h.current().selectedSettings.output_gain_db).toBe(-3.5);
       expect(mocks.save).not.toHaveBeenCalled();
+      // Focus is back in the box: typing on goes to the box, not to the
+      // transport keys (A, L, Space).
+      expect(document.activeElement).toBe(input);
     } finally {
       await act(async () => {
         root.unmount();
       });
+    }
+  });
+});
+
+// Project basics (owner-approved 2026-12-01, after Ctrl+S). B1: the app knows
+// whether the project has unsaved changes: what a save would write differs
+// from what was last saved or opened (the track selection and per-track view
+// are not changes). A project with tracks and no file is unsaved; the empty
+// app never is. B4: New project replaces the project with the empty state
+// through the same clean replacement Open uses and clears the current file.
+describe("project basics: unsaved changes and New project", () => {
+  const a = makeTrack("song-a", "C:/audio/a.wav");
+  const b = makeTrack("song-b", "C:/audio/b.wav");
+
+  function twoTrackProject(): ProjectState {
+    return {
+      ...makeProjectState(a),
+      tracks: [a, b],
+      track_order: [a.id, b.id],
+      track_settings: { [a.id]: DEFAULT_SETTINGS, [b.id]: DEFAULT_SETTINGS },
+    };
+  }
+
+  async function openFile(
+    h: Awaited<ReturnType<typeof renderHookHarness>>,
+    path: string,
+    state: ProjectState,
+  ) {
+    mocks.open.mockResolvedValueOnce(path);
+    mocks.api.loadProject.mockResolvedValueOnce(state);
+    await act(async () => {
+      await h.current().openProjectFromDisk();
+    });
+  }
+
+  async function pressSave(shift = false) {
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: shift ? "S" : "s",
+          ctrlKey: true,
+          shiftKey: shift,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  }
+
+  async function clean(h: Awaited<ReturnType<typeof renderHookHarness>>) {
+    await act(async () => {
+      h.root.unmount();
+    });
+  }
+
+  it("the empty app is not unsaved; once it has tracks and no file, it is", async () => {
+    mocks.api.importTracks.mockResolvedValueOnce([a]);
+    const h = await renderHookHarness();
+    try {
+      expect(h.current().isUnsaved).toBe(false);
+      expect(h.current().projectFile).toBeNull();
+      await act(async () => {
+        await h.current().importFiles([a.path]);
+      });
+      await waitFor(() => {
+        expect(h.current().tracks.map((t) => t.id)).toEqual([a.id]);
+      });
+      expect(h.current().projectFile).toBeNull();
+      expect(h.current().isUnsaved).toBe(true);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("a restored session has tracks and no file, so it is unsaved", async () => {
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession(makeProjectState(a)));
+    const h = await renderHookHarness();
+    try {
+      await waitFor(() => {
+        expect(h.current().tracks.map((t) => t.id)).toEqual([a.id]);
+      });
+      expect(h.current().projectFile).toBeNull();
+      expect(h.current().isUnsaved).toBe(true);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("open is saved; an edit is unsaved; Undo back is saved; Redo is unsaved; Ctrl+S is saved", async () => {
+    const h = await renderHookHarness();
+    try {
+      await openFile(h, "C:/projects/a.ams.json", twoTrackProject());
+      expect(h.current().projectFile).toBe("C:/projects/a.ams.json");
+      expect(h.current().isUnsaved).toBe(false);
+
+      await act(async () => {
+        h.current().setIntensity(0.66);
+      });
+      expect(h.current().isUnsaved).toBe(true);
+      await act(async () => {
+        h.current().undo();
+      });
+      expect(h.current().isUnsaved).toBe(false);
+      await act(async () => {
+        h.current().redo();
+      });
+      expect(h.current().isUnsaved).toBe(true);
+
+      await pressSave();
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+      });
+      await waitFor(() => {
+        expect(h.current().isUnsaved).toBe(false);
+      });
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("selecting another track is not a change", async () => {
+    const h = await renderHookHarness();
+    try {
+      await openFile(h, "C:/projects/a.ams.json", twoTrackProject());
+      await act(async () => {
+        h.current().selectTrack(b.id);
+      });
+      expect(h.current().selectedTrackId).toBe(b.id);
+      expect(h.current().isUnsaved).toBe(false);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("Save As of a project with no file makes it saved, under that file", async () => {
+    mocks.api.loadRecentSession.mockResolvedValue(restoredSession(makeProjectState(a)));
+    mocks.save.mockResolvedValue("C:/projects/named.ams.json");
+    const h = await renderHookHarness();
+    try {
+      await waitFor(() => {
+        expect(h.current().isUnsaved).toBe(true);
+      });
+      await act(async () => {
+        await h.current().saveProjectAs();
+      });
+      expect(h.current().projectFile).toBe("C:/projects/named.ams.json");
+      expect(h.current().isUnsaved).toBe(false);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("A's save finishing after B opened does not mark B saved", async () => {
+    const h = await renderHookHarness();
+    try {
+      await openFile(h, "C:/projects/a.ams.json", makeProjectState(a));
+      await act(async () => {
+        h.current().setIntensity(0.66);
+      });
+      const write = deferred<null>();
+      mocks.api.saveProject.mockReturnValueOnce(write.promise);
+      await pressSave();
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+      });
+      await openFile(h, "C:/projects/b.ams.json", makeProjectState(b));
+      await act(async () => {
+        h.current().setIntensity(0.4);
+      });
+      expect(h.current().isUnsaved).toBe(true);
+      await act(async () => {
+        write.resolve(null);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(h.current().projectFile).toBe("C:/projects/b.ams.json");
+      expect(h.current().isUnsaved).toBe(true);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("New project: the empty state, no current file, Undo emptied, playback stopped, Ctrl+S asks", async () => {
+    const h = await renderHookHarness();
+    try {
+      await openFile(h, "C:/projects/a.ams.json", makeProjectState(a));
+      await act(async () => {
+        h.current().setIntensity(0.66);
+      });
+      expect(h.current().canUndo).toBe(true);
+      mocks.api.stopPlayback.mockClear();
+
+      await act(async () => {
+        h.current().newProject();
+      });
+      await waitFor(() => {
+        expect(h.current().tracks).toEqual([]);
+      });
+      expect(h.current().projectFile).toBeNull();
+      expect(h.current().isUnsaved).toBe(false);
+      expect(h.current().canUndo).toBe(false);
+      expect(h.current().selectedTrackId).toBeNull();
+      expect(h.current().mode).toBe("track");
+      expect(h.current().projectFeedback).toBeNull();
+      expect(mocks.api.stopPlayback).toHaveBeenCalled();
+
+      mocks.save.mockResolvedValueOnce("C:/projects/fresh.ams.json");
+      await pressSave();
+      await waitFor(() => {
+        expect(mocks.api.saveProject).toHaveBeenCalledTimes(1);
+      });
+      expect(mocks.save).toHaveBeenCalledTimes(1);
+    } finally {
+      await clean(h);
+    }
+  });
+
+  it("New project wins over an Open that is still reading (the latest action wins)", async () => {
+    const h = await renderHookHarness();
+    try {
+      const read = deferred<ProjectState>();
+      mocks.open.mockResolvedValueOnce("C:/projects/a.ams.json");
+      mocks.api.loadProject.mockReturnValueOnce(read.promise);
+      let opening!: Promise<void>;
+      await act(async () => {
+        opening = h.current().openProjectFromDisk();
+      });
+      await waitFor(() => {
+        expect(mocks.api.loadProject).toHaveBeenCalledTimes(1);
+      });
+      await act(async () => {
+        h.current().newProject();
+      });
+      await act(async () => {
+        read.resolve(makeProjectState(a));
+        await opening;
+      });
+      expect(h.current().tracks).toEqual([]);
+      expect(h.current().projectFile).toBeNull();
+      expect(h.current().projectFeedback).toBeNull();
+    } finally {
+      await clean(h);
     }
   });
 });

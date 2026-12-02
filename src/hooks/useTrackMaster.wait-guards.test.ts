@@ -60,8 +60,10 @@ describe("every wait in the hook is followed by a guarded write (repair R9 sweep
     expect(Object.keys(EXEMPT).filter((name) => !names.has(name))).toEqual([]);
   });
 
-  it("the number of waits matches the sweep table (55 in the hook, 12 in App)", () => {
+  // Project basics (2026-12-01): App 13 is the unsaved-changes prompt's Save,
+  // guarded by the project captured at the click (sweep table, row App 13).
+  it("the number of waits matches the sweep table (55 in the hook, 13 in App)", () => {
     expect(countWaits(HOOK)).toBe(55);
-    expect(countWaits(APP)).toBe(12);
+    expect(countWaits(APP)).toBe(13);
   });
 });

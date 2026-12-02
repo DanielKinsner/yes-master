@@ -45,6 +45,7 @@ import {
   isModalDialogOpen,
   isTextEntryTarget,
   isValueControlTarget,
+  leaveEntryField,
 } from "../lib/shortcuts";
 import { buildExportReport } from "../lib/export-receipt";
 import { userErrorMessage, type UserErrorContext } from "../lib/user-errors";
@@ -110,6 +111,54 @@ function buildProjectState(args: {
     view_by_track_id: args.viewByTrackId,
     last_saved_iso: new Date().toISOString(),
   };
+}
+
+/// Project basics B1 (owner-approved 2026-12-01): a canonical text of what a
+/// save would write, so "unsaved" means the content differs from what was
+/// last saved or opened (and Undo back to it reads as saved again). Left out:
+/// the save time, the selected track and each track's remembered
+/// Standard/Advanced view (looking around is not a change to the work), and
+/// the order of the album-override set. Keys are sorted, so the same content
+/// always gives the same text.
+function projectContentKey(state: ProjectState): string {
+  const content: Record<string, unknown> = { ...state };
+  delete content.last_saved_iso;
+  delete content.selected_track_id;
+  delete content.view_by_track_id;
+  content.track_override_album = [...(state.track_override_album ?? [])].sort();
+  return stableStringify(content);
+}
+
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value) ?? "null";
+  }
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record)
+    .filter((key) => record[key] !== undefined)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`)
+    .join(",")}}`;
+}
+
+/// Project basics B4: the project New project adopts, the same as the app's
+/// state before anything is imported.
+function emptyProjectState(): ProjectState {
+  return buildProjectState({
+    mode: "track",
+    tracks: [],
+    settingsMap: {},
+    albumIntent: DEFAULT_SETTINGS,
+    albumArcKind: "cinematic",
+    albumIntensity: 1.0,
+    albumTitle: "",
+    albumSampleRate: null,
+    albumBitDepth: null,
+    overrideAlbum: [],
+    selectedTrackId: null,
+    viewByTrackId: {},
+  });
 }
 
 /// Band id (as the UI names it) → the `eq_bands` key it edits.
@@ -1082,6 +1131,48 @@ export function useTrackMaster() {
   // only while the project it saved is still the one open. Kept for this run
   // only, not persisted, so the project file and session are unchanged.
   const currentProjectFile = useRef<string | null>(null);
+  // Project basics B1/B3: the same file as render state (for the window title
+  // and the unsaved check), and the content key of what was last saved or
+  // opened. Both change together, once the content they describe is in place
+  // (adoption's step 4, or a save that finished in its own project).
+  const [projectFile, setProjectFile] = useState<string | null>(null);
+  const [savedContentKey, setSavedContentKey] = useState<string | null>(null);
+  const currentContentKey = useMemo(
+    () =>
+      projectContentKey(
+        buildProjectState({
+          mode,
+          tracks,
+          settingsMap,
+          albumIntent,
+          albumArcKind,
+          albumIntensity,
+          albumTitle,
+          albumSampleRate,
+          albumBitDepth,
+          overrideAlbum,
+          selectedTrackId: null,
+          viewByTrackId: {},
+        }),
+      ),
+    [
+      mode,
+      tracks,
+      settingsMap,
+      albumIntent,
+      albumArcKind,
+      albumIntensity,
+      albumTitle,
+      albumSampleRate,
+      albumBitDepth,
+      overrideAlbum,
+    ],
+  );
+  // A project with no file is unsaved once it has tracks; the empty app never
+  // is. A project with a file is unsaved when its content differs from what
+  // was last saved or opened.
+  const isUnsaved =
+    projectFile === null ? tracks.length > 0 : currentContentKey !== savedContentKey;
   const adoptProject = useCallback(
     async (
       state: ProjectState,
@@ -1169,18 +1260,37 @@ export function useTrackMaster() {
 
       // 4. Adopt the new project.
       const nextTracks = state.tracks ?? [];
+      const nextAlbumIntent: MasteringSettings = state.album_intent ?? DEFAULT_SETTINGS;
+      // Project basics B1: the values put on screen are also what counts as
+      // "saved", so a project reads as saved right after it is opened.
+      const adopted: Parameters<typeof buildProjectState>[0] = {
+        mode: state.mode ?? "track",
+        tracks: nextTracks,
+        settingsMap: state.track_settings ?? {},
+        albumIntent: nextAlbumIntent,
+        albumArcKind: state.album_arc_kind ?? "cinematic",
+        albumIntensity: Math.max(0, Math.min(2, state.album_intensity ?? 1.0)),
+        albumTitle: state.album_title ?? "",
+        albumSampleRate: state.album_sample_rate ?? null,
+        albumBitDepth: state.album_bit_depth ?? null,
+        overrideAlbum: new Set(state.track_override_album ?? []),
+        selectedTrackId: null,
+        viewByTrackId: {},
+      };
       tracksRef.current = nextTracks;
       setTracks(nextTracks);
-      setSettingsMap(state.track_settings ?? {});
-      setMode(state.mode ?? "track");
-      setAlbumIntent(state.album_intent ?? DEFAULT_SETTINGS);
-      setAlbumArcKind(state.album_arc_kind ?? "cinematic");
-      setAlbumIntensityState(Math.max(0, Math.min(2, state.album_intensity ?? 1.0)));
-      setAlbumTitle(state.album_title ?? "");
-      setAlbumSampleRateState(state.album_sample_rate ?? null);
-      setAlbumBitDepthState(state.album_bit_depth ?? null);
-      setOverrideAlbum(new Set(state.track_override_album ?? []));
+      setSettingsMap(adopted.settingsMap);
+      setMode(adopted.mode);
+      setAlbumIntent(nextAlbumIntent);
+      setAlbumArcKind(adopted.albumArcKind);
+      setAlbumIntensityState(adopted.albumIntensity);
+      setAlbumTitle(adopted.albumTitle);
+      setAlbumSampleRateState(adopted.albumSampleRate);
+      setAlbumBitDepthState(adopted.albumBitDepth);
+      setOverrideAlbum(adopted.overrideAlbum as Set<TrackId>);
       setViewByTrackId(state.view_by_track_id ?? {});
+      setProjectFile(file);
+      setSavedContentKey(projectContentKey(buildProjectState(adopted)));
       // F5 (owner smoke): land on the saved selection; fall back to the first
       // track when it is absent (older file) or stale (track since removed).
       const selected =
@@ -3385,27 +3495,33 @@ export function useTrackMaster() {
   // snapshot is taken then, and if another project is opened meanwhile the
   // chosen file is still written (it was asked for) but does not become the
   // new project's file, and nothing about it is shown in the new project.
+  // Project basics B2: resolves true only when the file was written and the
+  // project is still the one open (the unsaved-changes prompt goes ahead
+  // only then); a dismissed dialog, a failure or a second save in flight is
+  // false.
   const saveInFlight = useRef(false);
   const writeProject = useCallback(
-    async (chooseFile: boolean) => {
-      if (saveInFlight.current) return;
+    async (chooseFile: boolean): Promise<boolean> => {
+      if (saveInFlight.current) return false;
       saveInFlight.current = true;
       const stillCurrent = captureProject();
-      const state = buildProjectState({
-        mode,
-        tracks,
-        settingsMap,
-        albumIntent,
-        albumArcKind,
-        albumIntensity,
-        albumTitle,
-        albumSampleRate,
-        albumBitDepth,
-        overrideAlbum,
-        selectedTrackId,
-        viewByTrackId,
-      });
       try {
+        // Built inside the `try`: a throw here must not leave `saveInFlight`
+        // stuck (that would silently turn every later save into nothing).
+        const state = buildProjectState({
+          mode,
+          tracks,
+          settingsMap,
+          albumIntent,
+          albumArcKind,
+          albumIntensity,
+          albumTitle,
+          albumSampleRate,
+          albumBitDepth,
+          overrideAlbum,
+          selectedTrackId,
+          viewByTrackId,
+        });
         let path = chooseFile ? null : currentProjectFile.current;
         if (path === null) {
           const defaultName =
@@ -3426,22 +3542,27 @@ export function useTrackMaster() {
             if (stillCurrent()) {
               setProjectFeedback({ tone: "info", message: "Save project canceled." });
             }
-            return;
+            return false;
           }
         }
         await api.saveProject(path, state);
-        if (!stillCurrent()) return;
+        if (!stillCurrent()) return false;
         currentProjectFile.current = path;
+        // Project basics B1: what was written is now what counts as saved.
+        setProjectFile(path);
+        setSavedContentKey(projectContentKey(state));
         setError(null);
         setProjectFeedback({
           tone: "ok",
           message: `Project saved to ${projectDisplayName(path)}.`,
         });
+        return true;
       } catch (err) {
         // A failed save leaves the current file as it was.
-        if (!stillCurrent()) return;
+        if (!stillCurrent()) return false;
         setProjectFeedback(null);
         setError(messageOf(err));
+        return false;
       } finally {
         saveInFlight.current = false;
       }
@@ -3464,6 +3585,8 @@ export function useTrackMaster() {
     ],
   );
   const saveProjectAs = useCallback(() => writeProject(true), [writeProject]);
+  // Project basics B2: the Ctrl+S save, for the unsaved-changes prompt.
+  const saveProject = useCallback(() => writeProject(false), [writeProject]);
 
   // Ctrl/Cmd+S saves (over the current project file, or asks like the Save
   // button when there is none); Ctrl/Cmd+Shift+S always asks. Unlike the
@@ -3474,7 +3597,9 @@ export function useTrackMaster() {
   // A number box (and the knobs' typed-value box) keeps what is typed as a
   // draft until Enter or leaving the box. So Ctrl+S first leaves the focused
   // box, which commits it through the box's own path, and saves once React
-  // has applied the value: the value on screen is the value saved.
+  // has applied the value: the value on screen is the value saved
+  // (`leaveEntryField`, shared with App's Ctrl+O / Ctrl+N). Focus then goes
+  // back to the box, so typing can continue where it was.
   const writeProjectRef = useRef(writeProject);
   writeProjectRef.current = writeProject;
   useEffect(() => {
@@ -3484,15 +3609,21 @@ export function useTrackMaster() {
       e.preventDefault();
       if (e.repeat || isModalDialogOpen()) return;
       const chooseFile = e.shiftKey;
-      const focused = document.activeElement;
-      const holdsDraft =
-        focused instanceof HTMLElement &&
-        (isTextEntryTarget(focused) ||
-          (focused.tagName === "INPUT" && (focused as HTMLInputElement).type === "number"));
-      if (holdsDraft) {
-        const stillCurrent = captureProject();
-        focused.blur();
+      const stillCurrent = captureProject();
+      const typingIn = document.activeElement;
+      if (leaveEntryField()) {
         window.setTimeout(() => {
+          // Back into the box that was being typed in (if it is still there
+          // and nothing else took focus), so further typing goes to the box
+          // and not to the transport keys (A, L, Space).
+          const nowFocused = document.activeElement;
+          if (
+            typingIn instanceof HTMLElement &&
+            typingIn.isConnected &&
+            (nowFocused === null || nowFocused === document.body)
+          ) {
+            typingIn.focus();
+          }
           if (stillCurrent()) void writeProjectRef.current(chooseFile);
         }, 0);
         return;
@@ -3579,6 +3710,20 @@ export function useTrackMaster() {
       setError(messageOf(err));
     }
   }, [adoptProject, isSupersededRequest]);
+
+  // Project basics B4 (owner-approved 2026-12-01): New project. The same clean
+  // replacement Open uses (adoptProject: playback stops, Undo empties, the old
+  // project's derived state is dropped), with the empty state and no project
+  // file. It is a project request like Open (R3/R8): an Open or restore still
+  // reading when New is chosen is dropped when it finishes. A running export
+  // keeps its existing behaviour on replacement. App asks about unsaved
+  // changes before calling this.
+  const newProject = useCallback(() => {
+    const request = ++projectRequest.current;
+    adoptedRequest.current = request;
+    setProjectFeedback(null);
+    void adoptProject(emptyProjectState(), undefined, null);
+  }, [adoptProject]);
 
   const reorderTracks = useCallback((fromIndex: number, toIndex: number) => {
     setTracks((prev) => {
@@ -3712,6 +3857,12 @@ export function useTrackMaster() {
     isDragOver,
     saveProjectAs,
     openProjectFromDisk,
+    // Project basics (owner-approved 2026-12-01): the Ctrl+S save (true when
+    // written), New project, the current project file and the unsaved state.
+    saveProject,
+    newProject,
+    projectFile,
+    isUnsaved,
     // Repair R9: the project identity, for callers outside the hook that
     // wait and then change project state (App's Back to Standard save).
     captureProject,

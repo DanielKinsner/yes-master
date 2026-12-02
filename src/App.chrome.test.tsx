@@ -71,6 +71,7 @@ describe("top chrome", () => {
       onModeChange: vi.fn(),
       onSaveProject: vi.fn(),
       onOpenProject: vi.fn(),
+      onNewProject: vi.fn(),
       onOpenSettings: vi.fn(),
       onOpenHelp: vi.fn(),
       viewMode: "standard" as const,
@@ -124,6 +125,7 @@ describe("top chrome", () => {
         onModeChange={vi.fn()}
         onSaveProject={vi.fn()}
         onOpenProject={vi.fn()}
+        onNewProject={vi.fn()}
         onOpenSettings={onOpenSettings}
         onOpenHelp={onOpenHelp}
         viewMode="advanced"
@@ -296,8 +298,22 @@ describe("top chrome", () => {
     expect(rows).toContainEqual({ keys: ["Ctrl", "S"], label: "Save project" });
     expect(rows).toContainEqual({ keys: ["Ctrl", "Shift", "S"], label: "Save project as" });
     expect(container.querySelector(".shortcut-note")?.textContent).toBe(
-      "Shortcuts yield to text fields (except Save), and seek / A / L also yield while a knob, number field or select has focus.",
+      "Shortcuts yield to text fields (except Save, Open and New), and seek / A / L also yield while a knob, number field or select has focus.",
     );
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
+  // Project basics B4 (owner-approved 2026-12-01): Ctrl+O and Ctrl+N.
+  it("lists Ctrl+O (Open project) and Ctrl+N (New project)", async () => {
+    const { container, root } = await renderNode(<ShortcutsPanel onClose={vi.fn()} />);
+    const rows = [...container.querySelectorAll(".shortcut-row")].map((row) => ({
+      keys: [...row.querySelectorAll("kbd")].map((k) => k.textContent),
+      label: row.querySelector(".shortcut-label")?.textContent,
+    }));
+    expect(rows).toContainEqual({ keys: ["Ctrl", "O"], label: "Open project" });
+    expect(rows).toContainEqual({ keys: ["Ctrl", "N"], label: "New project" });
     await act(async () => {
       root.unmount();
     });

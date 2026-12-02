@@ -22,7 +22,7 @@ describe("TopHeader Standard/Advanced affordance", () => {
     const { container, root } = await render(
       <TopHeader
         mode="track" onModeChange={() => {}}
-        onSaveProject={() => {}} onOpenProject={() => {}}
+        onSaveProject={() => {}} onOpenProject={() => {}} onNewProject={() => {}}
         onOpenSettings={() => {}} onOpenHelp={() => {}}
         canUndo={false} canRedo={false}
         onUndo={() => {}} onRedo={() => {}}
@@ -38,7 +38,7 @@ describe("TopHeader Standard/Advanced affordance", () => {
     const { container, root } = await render(
       <TopHeader
         mode="track" onModeChange={() => {}}
-        onSaveProject={() => {}} onOpenProject={() => {}}
+        onSaveProject={() => {}} onOpenProject={() => {}} onNewProject={() => {}}
         onOpenSettings={() => {}} onOpenHelp={() => {}}
         canUndo={false} canRedo={false}
         onUndo={() => {}} onRedo={() => {}}

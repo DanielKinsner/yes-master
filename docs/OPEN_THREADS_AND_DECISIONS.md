@@ -23,18 +23,17 @@
 >   told. If any step fails its check, stop there; do not publish around it.
 > - **Ctrl+S is in `main`** (merge `0226706`, owner request 2026-12-01):
 >   Ctrl+S saves over the current project file or asks when there is none,
->   Ctrl+Shift+S always asks. Two follow-ups to fold into the basics: after
->   Ctrl+S, focus must return to the box that was being typed in (today it is
->   left outside, so further typing hits the transport shortcuts); and the
->   save snapshot should be built inside the `try` in `writeProject`.
-> - **Project basics, in progress, not graded.** An unsaved-changes prompt
->   before Open or New, the project name with an unsaved mark in the window
->   title, Ctrl+O, and New project (Ctrl+N). The owner said to ship these
->   without holding them for his look. Work in progress is on
->   `claude/beta-fixes-90f815` at `4b99637` (a WIP commit made when the office
->   PC had to be turned off); the spec is in that branch's plan addendum and
->   the fix session's brief. After them: the version bump to 0.9.3 everywhere
->   the build reads it (not `src/landing/release-config.ts`).
+>   Ctrl+Shift+S always asks.
+> - **Project basics and version 0.9.3 are in `main` (2026-12-02); not yet
+>   released.** The unsaved-changes prompt, the window title, Ctrl+O, New
+>   project (Ctrl+N), the two Ctrl+S follow-ups and the bump to 0.9.3 were
+>   finished in a cloud session on `claude/beta-fixes-90f815` and merged.
+>   Tests, build, the headless lane and the landing gate passed there
+>   ([review note](reviews/2026-12-01-beta-fixes.md), "Project basics and
+>   version 0.9.3"). Not graded by the planning session, by the owner's word.
+>   Remaining, in order: CI green on the merge commit; start `release.yml`;
+>   check the draft; publish; check `latest.json` and the downloads; then the
+>   site (needs a Vercel-signed-in machine).
 > - **What needs the office PC.** The private-song test lane and the Vercel
 >   sign-in used for the site deploy live only there. The engine does not
 >   change in the basics or the version bump, so the private lane is not

@@ -429,6 +429,17 @@ shared helper and recaptured file:
   fields (except Save), and seek / A / L also yield while a knob, number
   field or select has focus." Saving reuses "Project saved to <file>.",
   "Save project canceled." and the error line.
+- Project basics, the prompt: title "Unsaved changes"; body "\"<project>\"
+  has unsaved changes. Save them before you open another project? If you
+  don't, they will be lost." (or "...before you start a new project?");
+  buttons, in order, "Cancel", "Don't Save", "Save" ("Saving…" while it
+  writes).
+- Project basics, the window title: "<project> — YES Master", "Untitled" for
+  a project with no file, "• " in front when unsaved, plain "YES Master" for
+  the empty app.
+- Project basics, the new button: "New project — Ctrl+N". The `?` list gains
+  "Open project" (Ctrl+O) and "New project" (Ctrl+N), and its note now reads
+  "(except Save, Open and New)".
 
 ## Known limits
 
@@ -458,7 +469,16 @@ shared helper and recaptured file:
 - Ctrl+S: a press while a save is still in its dialog or write does nothing
   (a write takes milliseconds); the "saved" message shows when it is done.
 - Ctrl+S leaves the focused text or number box so what was typed is
-  committed; focus is not put back.
+  committed, then puts focus back in it (fixed 2026-12-02, `7db6a63`). A
+  knob's typed-value box that closes when it is left does not get focus back.
+- Project basics: there is no prompt on quit (the autosaved session comes
+  back on the next launch) and none for importing audio; no recent-projects
+  list, no file association, and the current file is not remembered across
+  restarts (all out of scope by the spec).
+- Project basics: the landing captures for this round were taken in a cloud
+  container with Chromium 158, not the pinned 149 build on the office PC.
+  They pass the gate and look the same by eye; re-take them on the office PC
+  before the next site deploy if exact parity with earlier captures matters.
 - Ctrl+S: if a slow Open finishes while the Save As dialog is up, the chosen
   file still receives the project from the key press, and nothing about it
   is shown in the newly opened project.
@@ -1433,6 +1453,12 @@ from "none needed" to C). The waits moved into the shared writer, so the
 counts are unchanged: 55 in the hook, 12 in App; the key handler waits on
 nothing itself.
 
+**Project basics update (row App 13).** The unsaved-changes prompt's Save
+waits on `tm.saveProject()` and then replaces the project. Guard **C**: it
+takes `captureProject()` at the click and goes ahead only if the save
+succeeded and that project is still the one open. Counts now: 55 in the
+hook, 13 in App (the pin is updated). `newProject` waits on nothing.
+
 **Totals.** Waits listed: 67 (`await`: 55 in the hook, 12 in App) plus the
 promise callbacks above. Already guarded: 28 in the hook. Fixed: 19 in the
 hook (5 in the case commit, 14 in the sweep), 1 in App, and 1 promise
@@ -1528,6 +1554,87 @@ off its exemption list.
    save dialog, since this run has not opened or saved a file yet.
 5. Press **?**. Expect the rows "Ctrl S, Save project" and "Ctrl Shift S,
    Save project as". With that list open, Ctrl+S does nothing.
+
+## Project basics and version 0.9.3 (owner-authorized 2026-12-01; finished 2026-12-02)
+
+**Authority.** The owner said to ship these without holding them for his
+look ("just be confident af and make sure they're in a release"). The spec is
+in `docs/plans/2026-12-01-release-0.9.3-handoff.md`. Not graded by the
+planning session; the choices below are the conventional ones, logged here.
+
+**What it does now (commits `8330348`, `4b99637`, `7db6a63`, `0a1b41d`).**
+
+- **Unsaved state (B1).** The project is unsaved when what a save would write
+  differs from what was last saved or opened. Undo back to the saved state
+  reads as saved. Selecting a track or changing a per-track view is not a
+  change. A project with tracks and no file is unsaved; the empty app never
+  is. A successful Ctrl+S, Save As or Open makes it saved.
+- **Prompt (B2).** Open project or New project on an unsaved project asks
+  first, before any file picker: Cancel, Don't Save, Save. Save runs the
+  Ctrl+S save and goes ahead only if it succeeds and the same project is
+  still open; a failed or dismissed save closes the prompt and changes
+  nothing. Escape and the backdrop are Cancel. Focus goes in, stays in, and
+  returns to the opener. No prompt on quit and none for importing audio.
+- **Window title (B3).** "<project> — YES Master", "Untitled" with no file,
+  "• " in front when unsaved, "YES Master" when empty. The native title
+  needed one Tauri permission, `core:window:allow-set-title`, added to
+  `src-tauri/capabilities/default.json`; nothing else was granted.
+- **Ctrl+O and New project (B4).** Ctrl+O is the folder button. New project
+  is Ctrl+N and a button before Open: the same clean replacement Open uses,
+  with an empty project and no current file. Both go through the prompt,
+  work from a text or number box, are ignored behind a modal dialog, and
+  prevent the webview's own handling. Shift+Ctrl+O/N are ignored.
+- **Ctrl+S follow-ups.** After Ctrl+S from a number or text box, focus goes
+  back to that box (before, typing on hit the transport keys A, L and Space).
+  The save snapshot is built inside `writeProject`'s `try`, so a throw cannot
+  leave a save permanently "in flight".
+- **Version.** 0.9.3 everywhere the build reads it (`74493e6`):
+  `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`,
+  `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, both mobile
+  `Cargo.lock` files, the preview mock string and the bug-report placeholder.
+  `src/landing/release-config.ts` and the README's "current candidate" line
+  still say 0.9.2 on purpose: they describe the published release.
+
+**Tests.** Before-run: `repairs/Basics-before.txt` (22 failing, plus
+`project-title` failing at import). On the WIP the previous session reported
+31 UI tests and 198 hook tests passing. This session: the Ctrl+S draft test
+now also asserts focus is back in the box; the R9 transitions test `7e` goes
+through "Don't Save" (it failed on the WIP because Open now asks first); a
+new headless scenario `unsaved-changes-dialog` at 1360x740 and 1440x900
+checks the three buttons, focus containment, the "• Untitled" title, Escape
+and focus restore. No test was added for the snapshot-in-`try` change (no way
+to make the snapshot throw without mocking the builder).
+
+**Final verification (on `e7fce68`, cloud container, Linux).**
+
+- `npm test`: 98 files passed, 1 skipped; 1,097 tests passed, 3 skipped.
+- `npm run build`: passed (inside `verify:headless`).
+- `npm run verify:headless`: passed, run once (landing suite, then the app
+  suite's 46 scenario/viewport checks). Run with Chromium 158 from the
+  container, not the pinned build: the pinned browser could not be installed
+  there. CI runs the pinned one.
+- `npm run verify:landing-assets`: passed; captures re-taken twice (the New
+  project button, then the 0.9.3 preview string).
+- `cargo check` in `src-tauri` on Linux: passed with the new capability line
+  and again with `--locked` after the version bump.
+- Not run: the Rust test suite, the private-song lane, clippy and fmt, any
+  Windows or macOS build, the Tauri app itself. No engine source changed
+  (`git diff 03d07a1 e7fce68 -- src-tauri` is the capability line and the
+  version entries only). Nobody has pressed these keys in the real app yet.
+
+**Hand test** (a 0.9.3 build or `npm run tauri dev`):
+
+1. Start with the last session restored. The window title reads
+   "• Untitled — YES Master". Press **Ctrl+S**, choose a name: the title
+   becomes "<name> — YES Master" with no dot.
+2. Change Intensity: the dot appears. Press **Ctrl+Z**: the dot goes.
+3. Change something, then press **Ctrl+O**. Expect the "Unsaved changes"
+   prompt before any file picker. **Cancel**: nothing changes. Ctrl+O again,
+   **Save**: the project is saved, then the file picker opens.
+4. Change something, press **Ctrl+N**, choose **Don't Save**: the app is
+   empty and the title is "YES Master".
+5. In Advanced, type a number in a box without Enter, press **Ctrl+S**, then
+   keep typing: the typing goes into the box and playback does not start.
 
 ## Final verification after Ctrl+S (on `2052309`)
 
@@ -1960,3 +2067,18 @@ S12 curve matches the engine at sample rates other than 44.1, 48 and 96 kHz
     that has no file (a fresh start) give it none. Importing into a project
     that was opened from a file keeps that file, since it is still that
     project (listed under Known limits).
+85. **Project basics, conventional choices (owner-delegated).** Button order
+    Cancel, Don't Save, Save (Save is the primary); Escape and the backdrop
+    are Cancel; a failed or dismissed Save from the prompt closes it and
+    replaces nothing; selection and per-track view are not "changes"; the
+    title uses a leading "• " for unsaved.
+86. **Finished off the office PC.** The last commits were made in a cloud
+    container: Linux, Chromium 158 standing in for the pinned 149 build (via
+    a local link, no repo change), no private audio, no Tauri run.
+87. **Ctrl+S focus return.** Focus is put back only if the box is still on
+    the page and nothing else took focus meanwhile. Ctrl+O and Ctrl+N do not
+    put focus back: a prompt or a replaced project follows them.
+88. **Test `7e` changed, not weakened.** It clicked Open on an unsaved
+    restored session, which now asks first; it now chooses "Don't Save" and
+    asserts the read started, then checks the same R9 outcome as before.
+

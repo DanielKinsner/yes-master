@@ -12,6 +12,21 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
+## 2026-12-02 — Project basics and version 0.9.3
+
+Merged into `main` from `claude/beta-fixes-90f815`; not a published release
+until the 0.9.3 release is published. Details and the hand test are in
+`docs/reviews/2026-12-01-beta-fixes.md` ("Project basics and version 0.9.3").
+
+- **Unsaved changes.** The app knows when the project differs from what was
+  last saved or opened. Open project and New project ask first (Cancel,
+  Don't Save, Save) instead of silently replacing unsaved work.
+- **Window title.** Shows the project's name, "Untitled" when it has no
+  file, and a dot when there are unsaved changes.
+- **Keys.** Ctrl+O opens a project; Ctrl+N (and a new button) starts a new
+  one. After Ctrl+S, focus returns to the box that was being typed in.
+- **Version.** 0.9.3 everywhere the build reads it.
+
 ## 2026-12-01 — Beta fixes from the December audits
 
 Integrated into `main` (merge `6b482fd`); not a published release, and the
