@@ -971,3 +971,16 @@ counts unchanged at 55 and 12). On `2052309`: `npm test` 97 files, 1,074 tests p
 passed; landing gate passed; `verify:headless` passed (landing suite, then the app suite's 44 scenario/viewport checks), run once. No Rust changed.
 One parking line (the Mac `?` list says Ctrl). **STOP: report to the planning
 session for the grade; no installer, no merge.**
+
+**Project basics and 0.9.3 (2026-12-01 to 2026-12-02, owner-authorized, not
+graded).** Commits `8330348` (hook: unsaved state, New project), `4b99637`
+(prompt, title, Ctrl+O/Ctrl+N; a WIP commit), `7db6a63` (Ctrl+S returns focus;
+snapshot inside the `try`), `0a1b41d` (window-title permission, headless
+scenario, test `7e` through the prompt), `74493e6` (version 0.9.3), plus two
+capture commits. On `e7fce68` in a cloud container: `npm test` 98 files, 1,097
+tests passed; build passed; `verify:headless` passed (46 app checks, Chromium
+158 instead of the pinned build); landing gate passed; `cargo check` passed on
+Linux. Not run: Rust tests, the private-song lane, Windows or macOS builds,
+the app itself. Parking: the captures came from the cloud container's
+browser; no automated test for the snapshot-in-`try` change. Details in the
+review note's "Project basics and version 0.9.3" section.
