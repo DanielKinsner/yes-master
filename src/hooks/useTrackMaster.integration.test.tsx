@@ -7480,6 +7480,9 @@ describe("Ctrl+S commits the number being typed before saving", () => {
       expect(saved.track_settings[a.id].output_gain_db).toBe(-3.5);
       expect(h.current().selectedSettings.output_gain_db).toBe(-3.5);
       expect(mocks.save).not.toHaveBeenCalled();
+      // Focus is back in the box: typing on goes to the box, not to the
+      // transport keys (A, L, Space).
+      expect(document.activeElement).toBe(input);
     } finally {
       await act(async () => {
         root.unmount();

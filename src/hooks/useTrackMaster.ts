@@ -3505,21 +3505,23 @@ export function useTrackMaster() {
       if (saveInFlight.current) return false;
       saveInFlight.current = true;
       const stillCurrent = captureProject();
-      const state = buildProjectState({
-        mode,
-        tracks,
-        settingsMap,
-        albumIntent,
-        albumArcKind,
-        albumIntensity,
-        albumTitle,
-        albumSampleRate,
-        albumBitDepth,
-        overrideAlbum,
-        selectedTrackId,
-        viewByTrackId,
-      });
       try {
+        // Built inside the `try`: a throw here must not leave `saveInFlight`
+        // stuck (that would silently turn every later save into nothing).
+        const state = buildProjectState({
+          mode,
+          tracks,
+          settingsMap,
+          albumIntent,
+          albumArcKind,
+          albumIntensity,
+          albumTitle,
+          albumSampleRate,
+          albumBitDepth,
+          overrideAlbum,
+          selectedTrackId,
+          viewByTrackId,
+        });
         let path = chooseFile ? null : currentProjectFile.current;
         if (path === null) {
           const defaultName =
@@ -3596,7 +3598,8 @@ export function useTrackMaster() {
   // draft until Enter or leaving the box. So Ctrl+S first leaves the focused
   // box, which commits it through the box's own path, and saves once React
   // has applied the value: the value on screen is the value saved
-  // (`leaveEntryField`, shared with App's Ctrl+O / Ctrl+N).
+  // (`leaveEntryField`, shared with App's Ctrl+O / Ctrl+N). Focus then goes
+  // back to the box, so typing can continue where it was.
   const writeProjectRef = useRef(writeProject);
   writeProjectRef.current = writeProject;
   useEffect(() => {
@@ -3607,8 +3610,20 @@ export function useTrackMaster() {
       if (e.repeat || isModalDialogOpen()) return;
       const chooseFile = e.shiftKey;
       const stillCurrent = captureProject();
+      const typingIn = document.activeElement;
       if (leaveEntryField()) {
         window.setTimeout(() => {
+          // Back into the box that was being typed in (if it is still there
+          // and nothing else took focus), so further typing goes to the box
+          // and not to the transport keys (A, L, Space).
+          const nowFocused = document.activeElement;
+          if (
+            typingIn instanceof HTMLElement &&
+            typingIn.isConnected &&
+            (nowFocused === null || nowFocused === document.body)
+          ) {
+            typingIn.focus();
+          }
           if (stillCurrent()) void writeProjectRef.current(chooseFile);
         }, 0);
         return;
