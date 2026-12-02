@@ -8,7 +8,8 @@
 // loop / A-B keys ALSO skip range/number inputs and selects, where arrows
 // and letters already mean something. The one exception is Save (Ctrl+S,
 // owner request 2026-12-01): it works in text and number boxes too, since
-// it types nothing (handler in hooks/useTrackMaster.ts).
+// it types nothing (handler in hooks/useTrackMaster.ts; see
+// `leaveEntryField`).
 
 export type ShortcutEntry = {
   keys: string[];
@@ -67,4 +68,21 @@ export function isValueControlTarget(target: EventTarget | null): boolean {
   if (!el) return false;
   const tag = el.tagName;
   return tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || (el.isContentEditable ?? false);
+}
+
+/// Save works while a text or number box has focus. Such a box
+/// (NumberField, a knob's typed-value box) keeps what is typed as a draft
+/// until Enter or leaving it, so leave it first: its own blur path commits the
+/// value. Returns true when a box was left; the caller then acts on the next
+/// tick, once React has applied the value, so the value on screen is the one
+/// saved (or counted as unsaved).
+export function leaveEntryField(): boolean {
+  const focused = document.activeElement;
+  if (!(focused instanceof HTMLElement)) return false;
+  const holdsDraft =
+    isTextEntryTarget(focused) ||
+    (focused.tagName === "INPUT" && (focused as HTMLInputElement).type === "number");
+  if (!holdsDraft) return false;
+  focused.blur();
+  return true;
 }
