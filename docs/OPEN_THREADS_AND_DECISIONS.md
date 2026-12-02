@@ -11,12 +11,35 @@
 >
 > Open:
 >
-> - **A 0.9.3 release is the owner's call.** Before it, on the real release
->   build: Windows installs and Help shows 0.9.3; a Mac smoke test (nobody has
->   run these fixes on a Mac); and the updater offers 0.9.3 to a machine with
->   the public 0.9.2.
-> - **Ctrl+S (owner request, 2026-12-01).** There is no save shortcut, and Save
->   is always Save As. It is the next change, intended for 0.9.3.
+> - **0.9.3 is authorized, for this release only.** Before leaving on
+>   2026-12-01 the owner said "please if you can publish it, do so" and "Yes,
+>   update the site". Order: the project basics and the version bump land in
+>   `main` with CI green; the release workflow is started by hand and makes a
+>   draft; its files are checked against `SHA256SUMS.txt`; it is published as
+>   the latest release under the tag it was built with; `latest.json` and the
+>   public downloads are checked; then `RELEASE_METADATA` is updated and the
+>   site is deployed and smoke-tested. The beta end date stays 2027-01-19.
+>   Nobody will have run the Mac build before it goes out, and the owner was
+>   told. If any step fails its check, stop there; do not publish around it.
+> - **Ctrl+S is in `main`** (merge `0226706`, owner request 2026-12-01):
+>   Ctrl+S saves over the current project file or asks when there is none,
+>   Ctrl+Shift+S always asks. Two follow-ups to fold into the basics: after
+>   Ctrl+S, focus must return to the box that was being typed in (today it is
+>   left outside, so further typing hits the transport shortcuts); and the
+>   save snapshot should be built inside the `try` in `writeProject`.
+> - **Project basics, in progress, not graded.** An unsaved-changes prompt
+>   before Open or New, the project name with an unsaved mark in the window
+>   title, Ctrl+O, and New project (Ctrl+N). The owner said to ship these
+>   without holding them for his look. Work in progress is on
+>   `claude/beta-fixes-90f815` at `4b99637` (a WIP commit made when the office
+>   PC had to be turned off); the spec is in that branch's plan addendum and
+>   the fix session's brief. After them: the version bump to 0.9.3 everywhere
+>   the build reads it (not `src/landing/release-config.ts`).
+> - **What needs the office PC.** The private-song test lane and the Vercel
+>   sign-in used for the site deploy live only there. The engine does not
+>   change in the basics or the version bump, so the private lane is not
+>   needed for them; the site deploy waits for that PC unless another
+>   signed-in machine is used.
 > - **Website demo fixes** are in `main` but go live only with a site deploy,
 >   which is the owner's call. One of them renames the `load_error` analytics
 >   property from `message` to `reason`.
