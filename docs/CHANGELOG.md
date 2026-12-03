@@ -32,9 +32,11 @@ release run `46804032507`, was published as GitHub's latest release at
   same tested Tauri and updater packages as 0.9.2, with CI's RustSec step
   still failing. The dependency update moves to 0.9.4 so it can be
   install-tested first.
-- **Website.** Moved to 0.9.3 in the commits after this record; the beta
-  end date stays 2027-01-19. The deployment is recorded in the go/no-go
-  ledger.
+- **Website.** yesdsp.com offers 0.9.3 since 2026-12-03 (`6cc84cd`,
+  deployed from `57a1382`; the production smoke check passed). The deploy
+  also took the December website demo fixes live. The beta end date stays
+  2027-01-19: it is now counted from the launch date (`BETA_LAUNCHED_AT`),
+  so a new release does not extend the beta.
 
 ## 2026-12-02 — Project basics and version 0.9.3
 

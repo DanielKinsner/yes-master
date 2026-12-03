@@ -1,6 +1,6 @@
 # YES Master — Open Threads & Owner Decisions
 
-> **2026-12-03 — 0.9.3 is published.** On the owner's 2026-12-01 word
+> **2026-12-03 — 0.9.3 is published and the site offers it.** On the owner's 2026-12-01 word
 > ("please if you can publish it, do so"), draft
 > `yes-master-v0.9.3-manual-11` (release id `465817033`) was published from
 > the office PC as GitHub's latest release at 2026-12-03T17:03:31Z, under the
@@ -51,8 +51,32 @@
 >   0.9.3). Space starts playback while a number box has focus; that is the
 >   documented rule (`useTrackMaster.ts`, the Space handler), so step 5 of the
 >   hand test holds for typed characters, not for Space.
-> - **Website.** Updated and deployed after this record; see the entry in the
->   [changelog](CHANGELOG.md) and the go/no-go ledger for the deployment.
+> - **Website, on the owner's word ("Yes, update the site").** `6cc84cd`
+>   points `RELEASE_METADATA` at 0.9.3 with the sizes and digests of the
+>   public files; `57a1382` re-takes the three app captures with the pinned
+>   browser (Chromium 149.0.7827.55; the ones on `main` came from a cloud
+>   container with Chromium 158). On the office PC `npm test` passed (99
+>   files, 1,100 tests) and `npm run verify:headless` passed (landing suite,
+>   46 app checks). Production is Vercel deployment
+>   `dpl_H6Lwb7xqSkawn59zVuutB2Vs5xBR`, built from `57a1382` through the
+>   project's Git link; it is READY and holds `www.yesdsp.com` and
+>   `yesdsp.com`. `npm run verify:landing-smoke -- https://www.yesdsp.com`
+>   passed: the page is in `verified-public`, both download buttons point at
+>   the 0.9.3 files, and those two links, the install guide and the release
+>   page return 200. The previous deployment,
+>   `dpl_EBWnfg17Co3XAwztU79UqMLoBd5W` (`68634a2`), is the rollback target.
+>   This deploy also took the website demo fixes live (they had been waiting
+>   in `main` for a site deploy). No installer was downloaded through the
+>   site's buttons and run.
+> - **Beta end date and its test.** The end date stays 2027-01-19 (owner).
+>   The contract test used to derive it from `publishedAt` plus 56 days,
+>   which would have moved it to 2027-01-28 for a release published on
+>   December 3. The launch date now has its own constant, `BETA_LAUNCHED_AT`
+>   (`2026-11-24`); the test pins that constant, derives the end date from
+>   it, and requires the offered release to be published inside the window.
+>   A new release cannot extend the beta. Not reviewed by anyone else yet.
+> - **CI on `57a1382`** (run `47163990870`) was still running when this was
+>   written; the advisory job is expected red at RustSec as before.
 
 > **2026-12-01 — Beta fixes merged to `main`; released as 0.9.3 on
 > 2026-12-03 (block above).** Two independent
