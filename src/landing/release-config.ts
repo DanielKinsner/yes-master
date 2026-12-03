@@ -73,7 +73,11 @@ export interface ReleaseMetadata {
    * that predates publication verified a different build.
    */
   verifiedAt: string | null;
-  /** ISO date the beta window closes: actual publication date plus 56 calendar days. */
+  /**
+   * ISO date the beta window closes: the beta's launch date
+   * (`BETA_LAUNCHED_AT`) plus 56 calendar days. A later release inside the
+   * same beta does not move it.
+   */
   betaEndsAt: string | null;
   artifacts: {
     windowsExe: ReleaseArtifact | null;
@@ -211,20 +215,33 @@ function unavailable(
   };
 }
 
-const RELEASE_TAG = "yes-master-v0.9.2-manual-10";
+const RELEASE_TAG = "yes-master-v0.9.3-manual-11";
 const RELEASE_DOWNLOAD_BASE = `${REPO_URL}/releases/download/${RELEASE_TAG}`;
+
+/**
+ * The day the public beta opened: the UTC date on which the owner published
+ * its first release, `yes-master-v0.9.2-manual-10` (2026-11-24T00:10:34Z).
+ *
+ * The beta runs eight weeks from launch (owner decision, September 14), so
+ * the window is counted from this date and not from the publication date of
+ * whichever release is current. Until 0.9.3 the two dates were the same and
+ * `publishedAt` served for both.
+ */
+export const BETA_LAUNCHED_AT = "2026-11-24";
 
 /**
  * The release the landing page offers. `null` closes the download.
  *
  * ACTIVATED on the owner's instruction after he published
- * `yes-master-v0.9.2-manual-10` and set it as GitHub's latest release
- * (published 2026-11-24T00:10:34Z, built from `6b3c7bb`).
+ * `yes-master-v0.9.2-manual-10` (2026-11-24 UTC). REPOINTED on his instruction
+ * ("Yes, update the site", 2026-12-01) to `yes-master-v0.9.3-manual-11`,
+ * GitHub's latest release since 2026-12-03T17:03:31Z, built from `22f6dc0`.
  *
- * - `publishedAt` is the UTC date of GitHub's publication timestamp, because
- *   `resolveRelease` compares dates in UTC.
- * - `betaEndsAt` is that date plus 56 calendar days (owner decision,
- *   September 14).
+ * - `publishedAt` is the UTC date of GitHub's publication timestamp for this
+ *   release, because `resolveRelease` compares dates in UTC.
+ * - `betaEndsAt` is `BETA_LAUNCHED_AT` plus 56 calendar days. The owner kept
+ *   it at 2027-01-19 for 0.9.3 (2026-12-01); a new release does not extend
+ *   the beta.
  * - `verifiedAt` is the day both installers were downloaded from the public
  *   URLs without credentials and their SHA-256 digests matched the release's
  *   `SHA256SUMS.txt`. It does not claim an installed or listening check.
@@ -236,25 +253,25 @@ const RELEASE_DOWNLOAD_BASE = `${REPO_URL}/releases/download/${RELEASE_TAG}`;
  * without the owner's word is an agent shipping a release.
  */
 export const RELEASE_METADATA: ReleaseMetadata | null = {
-  version: "0.9.2",
+  version: "0.9.3",
   publication: "published",
   releaseUrl: `${REPO_URL}/releases/tag/${RELEASE_TAG}`,
   updaterChannel: "latest",
-  publishedAt: "2026-11-24",
-  verifiedAt: "2026-11-24",
+  publishedAt: "2026-12-03",
+  verifiedAt: "2026-12-03",
   betaEndsAt: "2027-01-19",
   artifacts: {
     windowsExe: {
-      url: `${RELEASE_DOWNLOAD_BASE}/YES.Master_0.9.2_x64-setup.exe`,
-      sizeBytes: 14_562_600,
+      url: `${RELEASE_DOWNLOAD_BASE}/YES.Master_0.9.3_x64-setup.exe`,
+      sizeBytes: 14_573_444,
       sha256:
-        "f251f88612e640ab303131de815aeb71635fc1756b09acf7ca89cd3c3b50bb4a",
+        "02bb41186f3e53aa98e6f62add37e0951a82f62b4acb55cf75b9deae0661e3b6",
     },
     macUniversalDmg: {
-      url: `${RELEASE_DOWNLOAD_BASE}/YES.Master_0.9.2_universal.dmg`,
-      sizeBytes: 34_121_201,
+      url: `${RELEASE_DOWNLOAD_BASE}/YES.Master_0.9.3_universal.dmg`,
+      sizeBytes: 34_263_584,
       sha256:
-        "00a8d47e33e4689e9dd20c02ec6ed3fca6317d9f94ed299d96ea99e611b1a469",
+        "f786ddf685495bfaced21a32dd2157cfa3bd7d128fd4151c36d1155de3144bb2",
     },
   },
 };
