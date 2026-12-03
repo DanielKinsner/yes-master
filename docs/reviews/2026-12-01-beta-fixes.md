@@ -1620,7 +1620,8 @@ to make the snapshot throw without mocking the builder).
 - Not run: the Rust test suite, the private-song lane, clippy and fmt, any
   Windows or macOS build, the Tauri app itself. No engine source changed
   (`git diff 03d07a1 e7fce68 -- src-tauri` is the capability line and the
-  version entries only). Nobody has pressed these keys in the real app yet.
+  version entries only). Nobody had pressed these keys in the real app at
+  that point; they were pressed on 2026-12-03 (see the run below).
 
 **Hand test** (a 0.9.3 build or `npm run tauri dev`):
 
@@ -1635,6 +1636,49 @@ to make the snapshot throw without mocking the builder).
    empty and the title is "YES Master".
 5. In Advanced, type a number in a box without Enter, press **Ctrl+S**, then
    keep typing: the typing goes into the box and playback does not start.
+
+**Hand test run on the installed 0.9.3 (2026-12-03, office PC, Windows 11).**
+The app was the published `YES.Master_0.9.3_x64-setup.exe` (SHA-256
+`02bb4118…e3b6`, matched to `SHA256SUMS.txt`), installed silently over the
+local 0.9.2; the installed `yes-master.exe` reports 0.9.3. The run was driven
+through the screen by the agent, not by the owner. The autosaved session that
+was on the PC was copied aside first and put back afterwards.
+
+1. Passed. The restored session opened as "• Untitled — YES Master". Ctrl+S
+   asked for a name; after saving `handcheck-093.ams.json` the title read
+   "handcheck-093 — YES Master" with no dot.
+2. Passed. Intensity dragged from 50% to 73%: the dot appeared. Ctrl+Z: 50%
+   again and the dot went.
+3. Passed. With a change pending, Ctrl+O showed "Unsaved changes" before any
+   file picker. Cancel changed nothing (title still dotted). Ctrl+O again,
+   Save: the title lost its dot, then the Open picker appeared.
+4. Passed. With a change pending, Ctrl+N then Don't Save: the app was empty
+   and the title read "YES Master".
+5. Passed. In Advanced, `0.5` typed into Adapt Strength without Enter,
+   Ctrl+S (the project saved, the value committed), then `5` typed: the box
+   read `0.55` and playback did not start.
+
+Also run: Import audio with `No Ceiling.wav` (analyzed, 2:34), then Create
+Master. The app reported "Master created · -14.0 LUFS"; `ffprobe` reads the
+file as 24-bit 44.1 kHz stereo, 154.92 s. The source file's size and date are
+unchanged. The app log has no error or warning lines from the run.
+
+Two things seen, listed and not blocking:
+
+- **Space plays from a number box.** On a first pass of step 5 the agent
+  pressed Space after Ctrl+S and playback started. That is the documented
+  rule, not a focus loss: Space is transport everywhere except real text
+  boxes, checkboxes, radios and open dialogs (the Space handler in
+  `useTrackMaster.ts`), while A and L stay out of a number box. Step 5 holds
+  for typed characters. The step's wording could say so.
+- **A second launch starts a second copy.** The app has no single-instance
+  guard, so opening it while it is running gives two windows that both write
+  the one autosaved session. Seen when the automation launched it twice; not
+  new in 0.9.3.
+
+Not covered by this run: the installer's own screens, Windows'
+unknown-publisher warning, the in-app update from 0.9.2, anything by ear,
+and the Mac build.
 
 ## Final verification after Ctrl+S (on `2052309`)
 

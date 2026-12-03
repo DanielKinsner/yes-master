@@ -12,10 +12,34 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
+## 2026-12-03 — YES Master 0.9.3 published
+
+Release `yes-master-v0.9.3-manual-11`, built from `main` at `22f6dc0` by
+release run `46804032507`, was published as GitHub's latest release at
+2026-12-03T17:03:31Z on the owner's word. It carries the two entries below
+(the December beta fixes and the project basics) to users. The public
+`latest.json` that installed copies read now says 0.9.3.
+
+- **Checked.** The draft was unchanged since the build. After publication
+  the public `latest.json` is `0.9.3`, and the Windows installer, the Mac
+  disk image, the `.msi` and the Mac update archive downloaded without
+  credentials match `SHA256SUMS.txt`. The Windows installer was installed on
+  the office PC; the five-step basics hand test, an import and an export
+  passed in the installed app.
+- **Not checked.** The Mac build has not been installed by anyone. The
+  in-app update from 0.9.2 has not been observed. No listening.
+- **Dependency advisories (owner decision, 2026-12-02).** 0.9.3 ships on the
+  same tested Tauri and updater packages as 0.9.2, with CI's RustSec step
+  still failing. The dependency update moves to 0.9.4 so it can be
+  install-tested first.
+- **Website.** Moved to 0.9.3 in the commits after this record; the beta
+  end date stays 2027-01-19. The deployment is recorded in the go/no-go
+  ledger.
+
 ## 2026-12-02 — Project basics and version 0.9.3
 
-Merged into `main` from `claude/beta-fixes-90f815`; not a published release
-until the 0.9.3 release is published. Details and the hand test are in
+Merged into `main` from `claude/beta-fixes-90f815`; published as 0.9.3 on
+2026-12-03 (entry above). Details and the hand test are in
 `docs/reviews/2026-12-01-beta-fixes.md` ("Project basics and version 0.9.3").
 
 - **Unsaved changes.** The app knows when the project differs from what was
@@ -29,8 +53,8 @@ until the 0.9.3 release is published. Details and the hand test are in
 
 ## 2026-12-01 — Beta fixes from the December audits
 
-Integrated into `main` (merge `6b482fd`); not a published release, and the
-version is still 0.9.2. The work was done on `claude/beta-fixes-90f815`. The
+Integrated into `main` (merge `6b482fd`) while the version was still 0.9.2;
+published as part of 0.9.3 on 2026-12-03. The work was done on `claude/beta-fixes-90f815`. The
 plan, the review note and the evidence are
 `docs/plans/2026-12-01-beta-fixes-execution-plan.md` and
 `docs/reviews/2026-12-01-beta-fixes.md`.

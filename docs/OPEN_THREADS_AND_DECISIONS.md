@@ -1,17 +1,73 @@
 # YES Master — Open Threads & Owner Decisions
 
-> **2026-12-01 — Beta fixes merged to `main`; not released.** Two independent
+> **2026-12-03 — 0.9.3 is published.** On the owner's 2026-12-01 word
+> ("please if you can publish it, do so"), draft
+> `yes-master-v0.9.3-manual-11` (release id `465817033`) was published from
+> the office PC as GitHub's latest release at 2026-12-03T17:03:31Z, under the
+> tag it was built with, not a pre-release. The tag is at `22f6dc0`.
+>
+> - **Before publishing.** `main` was still `22f6dc0`. The draft held 14
+>   files: the 13 that `SHA256SUMS.txt` lists, plus that list (the handoff's
+>   "13" counted the listed files). All 14 were uploaded by release run
+>   `46804032507` between 04:31 and 04:35 UTC on 2026-12-02 and the draft had
+>   not been modified since. Every line of `SHA256SUMS.txt` equals the digest
+>   GitHub reports for that file. `latest.json` said `0.9.3` with every URL
+>   under the tag.
+> - **CI on `22f6dc0`** (run `46794382769`): ten jobs passed. "Dependency
+>   advisories" passed its npm step (0 advisories) and failed at RustSec on
+>   the desktop lockfile: 14 advisories and 2 denied warnings, the same set
+>   0.9.2 shipped with (tracker C2).
+> - **Owner decision, 2026-12-02 (advisories).** Release 0.9.3 now on the
+>   tested Tauri and updater packages with the RustSec job red, as 0.9.2
+>   shipped. The Tauri and updater dependency update moves to the next
+>   release, 0.9.4, so it can be install-tested first. **This replaces the
+>   2026-11-23 note** that the update would ship "as 0.9.3". The gate itself
+>   is unchanged.
+> - **What users get, checked without credentials.**
+>   `releases/latest/download/latest.json` is version `0.9.3` and its three
+>   URLs answer. The `.exe`, `.dmg`, `.msi`, the Mac update archive and
+>   `latest.json` were downloaded from the public URLs and match
+>   `SHA256SUMS.txt`.
+> - **Installed check, Windows office PC.** The public
+>   `YES.Master_0.9.3_x64-setup.exe` was installed over the 0.9.2 that was
+>   there (silent install, `/S`); the installed app reports 0.9.3. Run in the
+>   installed app: the five-step basics hand test (all five passed), import
+>   of `No Ceiling.wav`, and Create Master to a WAV (24-bit, 44.1 kHz, 2:34,
+>   reported -14.0 LUFS; the file was read back with `ffprobe`). The source
+>   file was not changed and the app log has no error or warning lines from
+>   the run. Details are in the
+>   [review note](reviews/2026-12-01-beta-fixes.md) ("Hand test run on the
+>   installed 0.9.3").
+> - **Not checked.** Nobody has installed the Mac build (owner: install on
+>   the MacBook, import a song, export). The installer's own screens and
+>   Windows' unknown-publisher warning were not seen, because the install was
+>   silent and started from a command line. The in-app update from 0.9.2 to
+>   0.9.3 has not been observed (tracker C14). No listening. The private-song
+>   Rust lane was not run for this release; no engine source changed since
+>   the last run.
+> - **Seen during the hand check; listed, not blocking.** Starting the app
+>   while it is already open starts a second copy, and both copies write the
+>   same autosaved session (the app has no single-instance guard; not new in
+>   0.9.3). Space starts playback while a number box has focus; that is the
+>   documented rule (`useTrackMaster.ts`, the Space handler), so step 5 of the
+>   hand test holds for typed characters, not for Space.
+> - **Website.** Updated and deployed after this record; see the entry in the
+>   [changelog](CHANGELOG.md) and the go/no-go ledger for the deployment.
+
+> **2026-12-01 — Beta fixes merged to `main`; released as 0.9.3 on
+> 2026-12-03 (block above).** Two independent
 > audits the same day found defects in the released 0.9.2. Sixteen fixes and
 > eleven repairs were made on `claude/beta-fixes-90f815`, graded by the
 > planning session at `de8e325`, hand-tested by the owner on the unsigned
 > installer built from that commit, and merged as `6b482fd` on his word
 > ([what changed](CHANGELOG.md),
-> [review note](reviews/2026-12-01-beta-fixes.md)). The version is still
-> 0.9.2. Nothing is released or deployed.
+> [review note](reviews/2026-12-01-beta-fixes.md)). At that merge the version
+> was still 0.9.2 and nothing was released or deployed.
 >
-> Open:
+> That day's open items, with their state on 2026-12-03:
 >
-> - **0.9.3 is authorized, for this release only.** Before leaving on
+> - **0.9.3 was authorized, for this release only. Published 2026-12-03
+>   (block above).** Before leaving on
 >   2026-12-01 the owner said "please if you can publish it, do so" and "Yes,
 >   update the site". Order: the project basics and the version bump land in
 >   `main` with CI green; the release workflow is started by hand and makes a
@@ -24,23 +80,23 @@
 > - **Ctrl+S is in `main`** (merge `0226706`, owner request 2026-12-01):
 >   Ctrl+S saves over the current project file or asks when there is none,
 >   Ctrl+Shift+S always asks.
-> - **Project basics and version 0.9.3 are in `main` (2026-12-02); not yet
->   released.** The unsaved-changes prompt, the window title, Ctrl+O, New
+> - **Project basics and version 0.9.3 are in `main` (2026-12-02) and were
+>   released on 2026-12-03.** The unsaved-changes prompt, the window title, Ctrl+O, New
 >   project (Ctrl+N), the two Ctrl+S follow-ups and the bump to 0.9.3 were
 >   finished in a cloud session on `claude/beta-fixes-90f815` and merged.
 >   Tests, build, the headless lane and the landing gate passed there
 >   ([review note](reviews/2026-12-01-beta-fixes.md), "Project basics and
 >   version 0.9.3"). Not graded by the planning session, by the owner's word.
->   Remaining, in order: CI green on the merge commit; start `release.yml`;
->   check the draft; publish; check `latest.json` and the downloads; then the
->   site (needs a Vercel-signed-in machine).
+>   The remaining steps (CI, the release workflow, the draft check,
+>   publication, the download checks, the site) were done on 2026-12-02 and
+>   2026-12-03; see the block above.
 > - **What needs the office PC.** The private-song test lane and the Vercel
 >   sign-in used for the site deploy live only there. The engine does not
 >   change in the basics or the version bump, so the private lane is not
 >   needed for them; the site deploy waits for that PC unless another
 >   signed-in machine is used.
-> - **Website demo fixes** are in `main` but go live only with a site deploy,
->   which is the owner's call. One of them renames the `load_error` analytics
+> - **Website demo fixes** are in `main` and go live with the 0.9.3 site
+>   deploy the owner ordered ("Yes, update the site"). One of them renames the `load_error` analytics
 >   property from `message` to `reason`.
 > - **The feature stack** (`claude/advanced-layout-06d0cc`) does not have these
 >   fixes yet. Merging `main` into it conflicts in ten files, a Smart Match
