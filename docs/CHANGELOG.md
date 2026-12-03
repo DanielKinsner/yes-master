@@ -26,8 +26,11 @@ release run `46804032507`, was published as GitHub's latest release at
   credentials match `SHA256SUMS.txt`. The Windows installer was installed on
   the office PC; the five-step basics hand test, an import and an export
   passed in the installed app.
-- **Not checked.** The Mac build has not been installed by anyone. The
-  in-app update from 0.9.2 has not been observed. No listening.
+- **In-app update, Windows.** The public 0.9.2, installed again on the
+  office PC, offered 0.9.3 and updated itself in about three seconds after
+  one click. First end-to-end proof of the updater against a public release.
+- **Not checked.** The Mac build has not been installed by anyone, and the
+  in-app update has not been observed on a Mac. No listening.
 - **Dependency advisories (owner decision, 2026-12-02).** 0.9.3 ships on the
   same tested Tauri and updater packages as 0.9.2, with CI's RustSec step
   still failing. The dependency update moves to 0.9.4 so it can be

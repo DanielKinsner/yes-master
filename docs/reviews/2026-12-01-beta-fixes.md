@@ -1678,7 +1678,8 @@ Two things seen, listed and not blocking:
 
 Not covered by this run: the installer's own screens, Windows'
 unknown-publisher warning, the in-app update from 0.9.2, anything by ear,
-and the Mac build.
+and the Mac build. The in-app update was run separately later the same day
+and passed on Windows; see the go/no-go ledger row "Updater proof (Windows)".
 
 ## Final verification after Ctrl+S (on `2052309`)
 

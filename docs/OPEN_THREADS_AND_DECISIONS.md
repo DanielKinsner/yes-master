@@ -41,10 +41,20 @@
 > - **Not checked.** Nobody has installed the Mac build (owner: install on
 >   the MacBook, import a song, export). The installer's own screens and
 >   Windows' unknown-publisher warning were not seen, because the install was
->   silent and started from a command line. The in-app update from 0.9.2 to
->   0.9.3 has not been observed (tracker C14). No listening. The private-song
->   Rust lane was not run for this release; no engine source changed since
->   the last run.
+>   silent and started from a command line. The in-app update on a Mac has
+>   not been observed. No listening. The private-song Rust lane was not run
+>   for this release; no engine source changed since the last run.
+> - **The in-app update works on Windows (same day, on the owner's "Yes,
+>   test it").** The public 0.9.2 installer was put back on the office PC.
+>   On launch it logged "update available: 0.9.3" and showed "Update
+>   available — v0.9.3". One click on "Restart to update" and about three
+>   seconds later the log read "YES Master 0.9.3 (build 22f6dc0 …)
+>   starting", then "update check: up to date"; the installed files report
+>   0.9.3 and the session came back. This is the first end-to-end proof of
+>   the updater against a public release (tracker C14; go/no-go §3 (ii) is
+>   now checked). Not run: the Mac update path, a copy installed from the
+>   `.msi`, the failed-install recovery. Seen, not blocking: the relaunched
+>   window did not take keyboard focus.
 > - **Seen during the hand check; listed, not blocking.** Starting the app
 >   while it is already open starts a second copy, and both copies write the
 >   same autosaved session (the app has no single-instance guard; not new in

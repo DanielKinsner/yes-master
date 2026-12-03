@@ -360,7 +360,9 @@ further subjective retune.
    already-mastered listening matrix closed with the 2026-08-25 approval.
 3. Preset retuning (Oomph included) is closed unless a new listening note
    opens it.
-4. The already-integrated autoupdater still needs an end-to-end update proof.
+4. The already-integrated autoupdater has its end-to-end update proof on
+   Windows (2026-12-03, public 0.9.2 to public 0.9.3); the Mac path still
+   needs one.
    Its permanent key is configured. Paid Apple notarization and Windows
    Authenticode are post-beta trust upgrades; the $0 beta may ship ad-hoc /
    unsigned installers with explicit OS-warning guidance (D16, 2026-07-20).
