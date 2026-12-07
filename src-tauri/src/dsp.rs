@@ -1478,8 +1478,17 @@ pub(crate) fn apply_width_stereo(frame: &mut [f32], side_scale: f32) {
     frame[1] = mid - side;
 }
 
+/// Per-channel filter and follower memory. The EQ part and the dynamics part
+/// are separate so an offline render can hand each to its own thread.
 #[derive(Debug, Clone, Default)]
 pub struct ChannelState {
+    eq: EqChannelState,
+    dynamics: DynamicsChannelState,
+}
+
+/// Input-gain/EQ filter memory for one channel.
+#[derive(Debug, Clone, Default)]
+struct EqChannelState {
     sub_hp1: BiquadState,
     sub_hp2: BiquadState,
     sub: BiquadState,
@@ -1492,6 +1501,11 @@ pub struct ChannelState {
     sparkle: BiquadState,
     warmth: BiquadState,
     presence_air: BiquadState,
+}
+
+/// Compressor and transient-shaper memory for one channel.
+#[derive(Debug, Clone, Default)]
+struct DynamicsChannelState {
     transient_fast_env: f32,
     transient_slow_env: f32,
     // Phase 12.2: multiband compressor — per-channel crossover network state.
@@ -1503,6 +1517,41 @@ pub struct ChannelState {
     comp_low_env: f32,
     comp_mid_env: f32,
     comp_high_env: f32,
+}
+
+/// One stage's per-channel memory, borrowed either from the chain's own
+/// `ChannelState`s (live playback: no allocation) or as separate references
+/// (an offline render running stages on different threads).
+trait StageStates<T> {
+    fn count(&self) -> usize;
+    fn at(&mut self, channel: usize) -> &mut T;
+}
+
+impl StageStates<EqChannelState> for [ChannelState] {
+    fn count(&self) -> usize {
+        self.len()
+    }
+    fn at(&mut self, channel: usize) -> &mut EqChannelState {
+        &mut self[channel].eq
+    }
+}
+
+impl StageStates<DynamicsChannelState> for [ChannelState] {
+    fn count(&self) -> usize {
+        self.len()
+    }
+    fn at(&mut self, channel: usize) -> &mut DynamicsChannelState {
+        &mut self[channel].dynamics
+    }
+}
+
+impl<T> StageStates<T> for [&mut T] {
+    fn count(&self) -> usize {
+        self.len()
+    }
+    fn at(&mut self, channel: usize) -> &mut T {
+        &mut *self[channel]
+    }
 }
 
 // ============================================================================
@@ -2166,6 +2215,301 @@ impl Clone for GrSnapshotSlots {
     }
 }
 
+/// The stages ahead of the limiter, borrowed apart from it (see
+/// `MasteringChain::halves`). Offline renders may run this half on one thread
+/// and `BackHalf` on another.
+struct FrontHalf<'a> {
+    coeffs: &'a ChainCoeffs,
+    states: &'a mut Vec<ChannelState>,
+    gr_snapshots: &'a GrSnapshotSlots,
+}
+
+impl FrontHalf<'_> {
+    /// Gain, EQ, compressor, transient shaper, width and saturation.
+    fn process_frame(&mut self, frame: &mut [f32]) {
+        let channels = frame.len().min(self.states.len());
+        if channels == 0 {
+            return;
+        }
+        eq_frame(self.coeffs, &mut self.states[..], frame);
+        dynamics_frame(self.coeffs, &mut self.states[..], self.gr_snapshots, frame);
+    }
+}
+
+/// Input gain and EQ for one frame.
+fn eq_frame<S: StageStates<EqChannelState> + ?Sized>(
+    coeffs: &ChainCoeffs,
+    states: &mut S,
+    frame: &mut [f32],
+) {
+    let channels = frame.len().min(states.count());
+    // Pass 1: per-channel input gain + 7-band EQ.
+    // Phase A2: low-mid peaking band inserted between low and mid so the
+    // mud-zone cleanup (250–800 Hz) sits in the natural frequency order.
+    for (ch, sample) in frame.iter_mut().enumerate().take(channels) {
+        let state = states.at(ch);
+        let mut y = *sample * coeffs.input_gain_lin;
+        let hp1 = state.sub_hp1.process(&coeffs.sub_highpass, y);
+        y = state.sub_hp2.process(&coeffs.sub_highpass, hp1);
+        y = state.sub.process(&coeffs.sub, y);
+        y = state.low.process(&coeffs.low, y);
+        y = state.low_mid.process(&coeffs.low_mid, y);
+        y = state.mid.process(&coeffs.mid, y);
+        y = state.high_mid.process(&coeffs.high_mid, y);
+        y = state.high.process(&coeffs.high, y);
+        y = state.sparkle.process(&coeffs.sparkle, y);
+        y = state.warmth.process(&coeffs.warmth, y);
+        y = state.presence_air.process(&coeffs.presence_air, y);
+        *sample = y;
+    }
+}
+
+/// Compressor, transient shaper, width and saturation for one frame.
+fn dynamics_frame<S: StageStates<DynamicsChannelState> + ?Sized>(
+    coeffs: &ChainCoeffs,
+    states: &mut S,
+    gr_snapshots: &GrSnapshotSlots,
+    frame: &mut [f32],
+) {
+    let channels = frame.len().min(states.count());
+    if channels == 0 {
+        return;
+    }
+    // Phase 12.2 — 3-band multiband downward compressor (LR4 split,
+    // peak-detector envelope followers, soft 6 dB knee, auto makeup).
+    // Position: between presence_air (end of EQ) and width (start of M/S
+    // / saturation). Identity early-return when inactive — preserves
+    // byte-equivalence with all existing real-fixture tests when the
+    // slider is untouched.
+    if coeffs.compression_active {
+        apply_multiband_compressor(coeffs, states, gr_snapshots, frame, channels);
+    }
+    // Transient shaping sits after the multiband compressor so Punch/Loud
+    // can add attack without immediately feeding that lift into compressor
+    // gain reduction. Musical tuning is still per-preset, but the topology
+    // keeps the shaper's mechanical effect predictable.
+    for (ch, sample) in frame.iter_mut().enumerate().take(channels) {
+        let state = states.at(ch);
+        if coeffs.transient_amount.abs() > 1.0e-5 {
+            *sample = process_transient_shaper_sample(
+                *sample,
+                coeffs.transient_amount,
+                &mut state.transient_fast_env,
+                &mut state.transient_slow_env,
+                coeffs.transient_fast_attack_alpha,
+                coeffs.transient_fast_release_alpha,
+                coeffs.transient_slow_attack_alpha,
+                coeffs.transient_slow_release_alpha,
+            );
+        }
+    }
+    // Width: only meaningful for stereo. The `≈ 1` guard skips the M/S
+    // dance when the user hasn't touched the slider, keeping the
+    // mono-summed signal mathematically identical to the pre-Phase-12.2
+    // chain output for backward compatibility with existing tests.
+    if channels == 2 && (coeffs.width_side_scale - 1.0).abs() > 1.0e-5 {
+        apply_width_stereo(frame, coeffs.width_side_scale);
+    }
+    // Pass 2: per-channel saturation. Pulled out of pass 1 so width can
+    // sit between EQ and the non-linear stage.
+    if coeffs.saturation_amount > 0.0 {
+        let drive = 1.0 + coeffs.saturation_amount * 2.0;
+        let denom = drive.tanh().max(1.0e-3);
+        for sample in frame.iter_mut().take(channels) {
+            *sample = (*sample * drive).tanh() / denom;
+        }
+    }
+}
+
+fn apply_multiband_compressor<S: StageStates<DynamicsChannelState> + ?Sized>(
+    coeffs: &ChainCoeffs,
+    states: &mut S,
+    gr_snapshots: &GrSnapshotSlots,
+    frame: &mut [f32],
+    channels: usize,
+) {
+    let mut bands: [[f32; 3]; 2] = [[0.0; 3]; 2];
+    let ch_active = channels.min(2);
+    for ch in 0..ch_active {
+        let state = states.at(ch);
+        let x = frame[ch];
+        let low_a = state.comp_split.low_lp1.process(&coeffs.comp_low_lp, x);
+        let low = state.comp_split.low_lp2.process(&coeffs.comp_low_lp, low_a);
+        let m1 = state.comp_split.mid_hp1.process(&coeffs.comp_mid_hp, x);
+        let m2 = state.comp_split.mid_hp2.process(&coeffs.comp_mid_hp, m1);
+        let m3 = state.comp_split.mid_lp1.process(&coeffs.comp_mid_lp, m2);
+        let mid = state.comp_split.mid_lp2.process(&coeffs.comp_mid_lp, m3);
+        let h1 = state.comp_split.high_hp1.process(&coeffs.comp_high_hp, x);
+        let high = state.comp_split.high_hp2.process(&coeffs.comp_high_hp, h1);
+        bands[ch] = [low, mid, high];
+    }
+
+    let mut gain_lin: [[f32; 3]; 2] = [[1.0; 3]; 2];
+    let mut max_gr_db_low: f32 = 0.0;
+    let mut max_gr_db_mid: f32 = 0.0;
+    let mut max_gr_db_high: f32 = 0.0;
+    let knee = coeffs.comp_knee_db;
+    let link = coeffs.comp_link_stereo;
+    let band_params: [(f32, f32, f32, f32); 3] = [
+        (
+            coeffs.comp_low_threshold_db,
+            coeffs.comp_low_ratio,
+            coeffs.comp_low_attack_alpha,
+            coeffs.comp_low_release_alpha,
+        ),
+        (
+            coeffs.comp_mid_threshold_db,
+            coeffs.comp_mid_ratio,
+            coeffs.comp_mid_attack_alpha,
+            coeffs.comp_mid_release_alpha,
+        ),
+        (
+            coeffs.comp_high_threshold_db,
+            coeffs.comp_high_ratio,
+            coeffs.comp_high_attack_alpha,
+            coeffs.comp_high_release_alpha,
+        ),
+    ];
+
+    for b in 0..3 {
+        let (thr_db, ratio, alpha_a, alpha_r) = band_params[b];
+        let mut linked_x: f32 = 0.0;
+        if link {
+            for band in bands.iter().take(ch_active) {
+                let a = band[b].abs();
+                if a > linked_x {
+                    linked_x = a;
+                }
+            }
+        }
+        for (ch, band) in bands.iter().enumerate().take(ch_active) {
+            let detector = if link { linked_x } else { band[b].abs() };
+            let env_ref = match b {
+                0 => &mut states.at(ch).comp_low_env,
+                1 => &mut states.at(ch).comp_mid_env,
+                _ => &mut states.at(ch).comp_high_env,
+            };
+            let alpha = if detector > *env_ref {
+                alpha_a
+            } else {
+                alpha_r
+            };
+            *env_ref = flush_denormal(alpha * (*env_ref) + (1.0 - alpha) * detector);
+            let env = *env_ref;
+            let env_db = if env <= 1.0e-7 {
+                -140.0
+            } else {
+                20.0 * env.log10()
+            };
+            let half_knee = knee * 0.5;
+            let gr_db = if env_db < thr_db - half_knee {
+                0.0
+            } else if env_db > thr_db + half_knee {
+                (env_db - thr_db) * (1.0 - 1.0 / ratio)
+            } else {
+                let x = env_db - (thr_db - half_knee);
+                // Quadratic soft knee: joins unity and the hard-knee
+                // curve with continuous value and slope. Multiplying
+                // hard-knee GR by a fade can reverse the output slope.
+                (1.0 - 1.0 / ratio) * x * x / (2.0 * knee)
+            };
+            let gr_abs = gr_db.max(0.0);
+            // Phase A4 perf: skip the powf entirely when this band/
+            // channel is sub-threshold (the dominant case on quiet
+            // material — avoids ~6 powf calls per stereo frame at
+            // 44.1k = ~265k powf/sec). When reduction IS happening,
+            // use exp(g * LN10/20) instead of powf — exp is ~2× faster
+            // than powf for non-trivial bases.
+            let g_lin = if gr_abs <= 0.0 {
+                1.0
+            } else {
+                const DB_TO_LIN: f32 = std::f32::consts::LN_10 / 20.0;
+                (-gr_abs * DB_TO_LIN).exp()
+            };
+            gain_lin[ch][b] = g_lin;
+            match b {
+                0 => {
+                    if gr_abs > max_gr_db_low {
+                        max_gr_db_low = gr_abs;
+                    }
+                }
+                1 => {
+                    if gr_abs > max_gr_db_mid {
+                        max_gr_db_mid = gr_abs;
+                    }
+                }
+                _ => {
+                    if gr_abs > max_gr_db_high {
+                        max_gr_db_high = gr_abs;
+                    }
+                }
+            }
+        }
+    }
+
+    for ch in 0..ch_active {
+        let [low, mid, high] = bands[ch];
+        let y = low * gain_lin[ch][0] * coeffs.comp_low_makeup_lin
+            + mid * gain_lin[ch][1] * coeffs.comp_mid_makeup_lin
+            + high * gain_lin[ch][2] * coeffs.comp_high_makeup_lin;
+        frame[ch] = y;
+    }
+
+    use std::sync::atomic::Ordering;
+    let to_u = |db: f32| (db.max(0.0) * 100.0) as u32;
+    gr_snapshots
+        .low
+        .fetch_max(to_u(max_gr_db_low), Ordering::Relaxed);
+    gr_snapshots
+        .mid
+        .fetch_max(to_u(max_gr_db_mid), Ordering::Relaxed);
+    gr_snapshots
+        .high
+        .fetch_max(to_u(max_gr_db_high), Ordering::Relaxed);
+}
+
+/// The limiter and the scalar gains after it.
+struct BackHalf<'a> {
+    coeffs: &'a ChainCoeffs,
+    limiter: &'a mut Limiter,
+    channels: usize,
+}
+
+impl BackHalf<'_> {
+    /// The limiter, then Volume Match, output gain and the landing gain.
+    fn process_frame(&mut self, frame: &mut [f32]) {
+        if frame.len().min(self.channels) == 0 {
+            return;
+        }
+        self.limiter.process_frame_inplace(frame);
+        // Volume Match: applied AFTER the limiter so the limiter still sees
+        // the full post-gain peaks (and bounds them to the ceiling). The VM
+        // scalar then attenuates the limited output down to source-matched
+        // level for fair A/B comparison.
+        if (self.coeffs.volume_match_gain_lin - 1.0).abs() > 1.0e-4 {
+            for s in frame.iter_mut() {
+                *s *= self.coeffs.volume_match_gain_lin;
+            }
+        }
+        // User output gain — final trim. Applied last so it scales the
+        // already-processed, already-limited signal. Boosting here CAN push
+        // peaks above the ceiling (the user is asking for that level); the
+        // export receipt's true-peak check catches it.
+        if (self.coeffs.user_output_gain_lin - 1.0).abs() > 1.0e-4 {
+            for s in frame.iter_mut() {
+                *s *= self.coeffs.user_output_gain_lin;
+            }
+        }
+        // Live export-preview gain: mirrors the offline render's final LUFS
+        // landing trim (down, or up when ceiling headroom allows), after the chain.
+        if (self.coeffs.export_landing_gain_lin - 1.0).abs() > 1.0e-4 {
+            for s in frame.iter_mut() {
+                *s *= self.coeffs.export_landing_gain_lin;
+            }
+        }
+    }
+}
+
 pub struct MasteringChain {
     pub coeffs: ChainCoeffs,
     pub states: Vec<ChannelState>,
@@ -2265,264 +2609,47 @@ impl MasteringChain {
     /// saturating preserves the chosen stereo image instead of having the
     /// non-linearity smear it back toward mono.
     pub fn process_frame_inplace(&mut self, frame: &mut [f32]) {
-        let channels = frame.len().min(self.states.len());
-        if channels == 0 {
+        if frame.len().min(self.states.len()) == 0 {
             return;
         }
-        // Pass 1: per-channel input gain + 7-band EQ.
-        // Phase A2: low-mid peaking band inserted between low and mid so the
-        // mud-zone cleanup (250–800 Hz) sits in the natural frequency order.
-        for (ch, sample) in frame.iter_mut().enumerate().take(channels) {
-            let state = &mut self.states[ch];
-            let mut y = *sample * self.coeffs.input_gain_lin;
-            let hp1 = state.sub_hp1.process(&self.coeffs.sub_highpass, y);
-            y = state.sub_hp2.process(&self.coeffs.sub_highpass, hp1);
-            y = state.sub.process(&self.coeffs.sub, y);
-            y = state.low.process(&self.coeffs.low, y);
-            y = state.low_mid.process(&self.coeffs.low_mid, y);
-            y = state.mid.process(&self.coeffs.mid, y);
-            y = state.high_mid.process(&self.coeffs.high_mid, y);
-            y = state.high.process(&self.coeffs.high, y);
-            y = state.sparkle.process(&self.coeffs.sparkle, y);
-            y = state.warmth.process(&self.coeffs.warmth, y);
-            y = state.presence_air.process(&self.coeffs.presence_air, y);
-            *sample = y;
-        }
-        // Phase 12.2 — 3-band multiband downward compressor (LR4 split,
-        // peak-detector envelope followers, soft 6 dB knee, auto makeup).
-        // Position: between presence_air (end of EQ) and width (start of M/S
-        // / saturation). Identity early-return when inactive — preserves
-        // byte-equivalence with all existing real-fixture tests when the
-        // slider is untouched.
-        if self.coeffs.compression_active {
-            self.apply_multiband_compressor(frame, channels);
-        }
-        // Transient shaping sits after the multiband compressor so Punch/Loud
-        // can add attack without immediately feeding that lift into compressor
-        // gain reduction. Musical tuning is still per-preset, but the topology
-        // keeps the shaper's mechanical effect predictable.
-        for (ch, sample) in frame.iter_mut().enumerate().take(channels) {
-            let state = &mut self.states[ch];
-            if self.coeffs.transient_amount.abs() > 1.0e-5 {
-                *sample = process_transient_shaper_sample(
-                    *sample,
-                    self.coeffs.transient_amount,
-                    &mut state.transient_fast_env,
-                    &mut state.transient_slow_env,
-                    self.coeffs.transient_fast_attack_alpha,
-                    self.coeffs.transient_fast_release_alpha,
-                    self.coeffs.transient_slow_attack_alpha,
-                    self.coeffs.transient_slow_release_alpha,
-                );
-            }
-        }
-        // Width: only meaningful for stereo. The `≈ 1` guard skips the M/S
-        // dance when the user hasn't touched the slider, keeping the
-        // mono-summed signal mathematically identical to the pre-Phase-12.2
-        // chain output for backward compatibility with existing tests.
-        if channels == 2 && (self.coeffs.width_side_scale - 1.0).abs() > 1.0e-5 {
-            apply_width_stereo(frame, self.coeffs.width_side_scale);
-        }
-        // Pass 2: per-channel saturation. Pulled out of pass 1 so width can
-        // sit between EQ and the non-linear stage.
-        if self.coeffs.saturation_amount > 0.0 {
-            let drive = 1.0 + self.coeffs.saturation_amount * 2.0;
-            let denom = drive.tanh().max(1.0e-3);
-            for sample in frame.iter_mut().take(channels) {
-                *sample = (*sample * drive).tanh() / denom;
-            }
-        }
-        self.limiter.process_frame_inplace(frame);
-        // Volume Match: applied AFTER the limiter so the limiter still sees
-        // the full post-gain peaks (and bounds them to the ceiling). The VM
-        // scalar then attenuates the limited output down to source-matched
-        // level for fair A/B comparison.
-        if (self.coeffs.volume_match_gain_lin - 1.0).abs() > 1.0e-4 {
-            for s in frame.iter_mut() {
-                *s *= self.coeffs.volume_match_gain_lin;
-            }
-        }
-        // User output gain — final trim. Applied last so it scales the
-        // already-processed, already-limited signal. Boosting here CAN push
-        // peaks above the ceiling (the user is asking for that level); the
-        // export receipt's true-peak check catches it.
-        if (self.coeffs.user_output_gain_lin - 1.0).abs() > 1.0e-4 {
-            for s in frame.iter_mut() {
-                *s *= self.coeffs.user_output_gain_lin;
-            }
-        }
-        // Live export-preview gain: mirrors the offline render's final LUFS
-        // landing trim (down, or up when ceiling headroom allows), after the chain.
-        if (self.coeffs.export_landing_gain_lin - 1.0).abs() > 1.0e-4 {
-            for s in frame.iter_mut() {
-                *s *= self.coeffs.export_landing_gain_lin;
-            }
-        }
+        self.process_frame_before_limiter(frame);
+        self.process_frame_from_limiter(frame);
     }
 
-    fn apply_multiband_compressor(&mut self, frame: &mut [f32], channels: usize) {
-        let mut bands: [[f32; 3]; 2] = [[0.0; 3]; 2];
-        let ch_active = channels.min(2);
-        for ch in 0..ch_active {
-            let state = &mut self.states[ch];
-            let x = frame[ch];
-            let low_a = state
-                .comp_split
-                .low_lp1
-                .process(&self.coeffs.comp_low_lp, x);
-            let low = state
-                .comp_split
-                .low_lp2
-                .process(&self.coeffs.comp_low_lp, low_a);
-            let m1 = state
-                .comp_split
-                .mid_hp1
-                .process(&self.coeffs.comp_mid_hp, x);
-            let m2 = state
-                .comp_split
-                .mid_hp2
-                .process(&self.coeffs.comp_mid_hp, m1);
-            let m3 = state
-                .comp_split
-                .mid_lp1
-                .process(&self.coeffs.comp_mid_lp, m2);
-            let mid = state
-                .comp_split
-                .mid_lp2
-                .process(&self.coeffs.comp_mid_lp, m3);
-            let h1 = state
-                .comp_split
-                .high_hp1
-                .process(&self.coeffs.comp_high_hp, x);
-            let high = state
-                .comp_split
-                .high_hp2
-                .process(&self.coeffs.comp_high_hp, h1);
-            bands[ch] = [low, mid, high];
-        }
+    /// Every stage ahead of the limiter. Its state never depends on the
+    /// limiter's, so a block may run through this half before the other.
+    pub(crate) fn process_frame_before_limiter(&mut self, frame: &mut [f32]) {
+        self.halves().0.process_frame(frame);
+    }
 
-        let mut gain_lin: [[f32; 3]; 2] = [[1.0; 3]; 2];
-        let mut max_gr_db_low: f32 = 0.0;
-        let mut max_gr_db_mid: f32 = 0.0;
-        let mut max_gr_db_high: f32 = 0.0;
-        let knee = self.coeffs.comp_knee_db;
-        let link = self.coeffs.comp_link_stereo;
-        let band_params: [(f32, f32, f32, f32); 3] = [
-            (
-                self.coeffs.comp_low_threshold_db,
-                self.coeffs.comp_low_ratio,
-                self.coeffs.comp_low_attack_alpha,
-                self.coeffs.comp_low_release_alpha,
-            ),
-            (
-                self.coeffs.comp_mid_threshold_db,
-                self.coeffs.comp_mid_ratio,
-                self.coeffs.comp_mid_attack_alpha,
-                self.coeffs.comp_mid_release_alpha,
-            ),
-            (
-                self.coeffs.comp_high_threshold_db,
-                self.coeffs.comp_high_ratio,
-                self.coeffs.comp_high_attack_alpha,
-                self.coeffs.comp_high_release_alpha,
-            ),
-        ];
+    /// The limiter and the scalar gains after it.
+    pub(crate) fn process_frame_from_limiter(&mut self, frame: &mut [f32]) {
+        self.halves().1.process_frame(frame);
+    }
 
-        for b in 0..3 {
-            let (thr_db, ratio, alpha_a, alpha_r) = band_params[b];
-            let mut linked_x: f32 = 0.0;
-            if link {
-                for band in bands.iter().take(ch_active) {
-                    let a = band[b].abs();
-                    if a > linked_x {
-                        linked_x = a;
-                    }
-                }
-            }
-            for (ch, band) in bands.iter().enumerate().take(ch_active) {
-                let detector = if link { linked_x } else { band[b].abs() };
-                let env_ref = match b {
-                    0 => &mut self.states[ch].comp_low_env,
-                    1 => &mut self.states[ch].comp_mid_env,
-                    _ => &mut self.states[ch].comp_high_env,
-                };
-                let alpha = if detector > *env_ref {
-                    alpha_a
-                } else {
-                    alpha_r
-                };
-                *env_ref = flush_denormal(alpha * (*env_ref) + (1.0 - alpha) * detector);
-                let env = *env_ref;
-                let env_db = if env <= 1.0e-7 {
-                    -140.0
-                } else {
-                    20.0 * env.log10()
-                };
-                let half_knee = knee * 0.5;
-                let gr_db = if env_db < thr_db - half_knee {
-                    0.0
-                } else if env_db > thr_db + half_knee {
-                    (env_db - thr_db) * (1.0 - 1.0 / ratio)
-                } else {
-                    let x = env_db - (thr_db - half_knee);
-                    // Quadratic soft knee: joins unity and the hard-knee
-                    // curve with continuous value and slope. Multiplying
-                    // hard-knee GR by a fade can reverse the output slope.
-                    (1.0 - 1.0 / ratio) * x * x / (2.0 * knee)
-                };
-                let gr_abs = gr_db.max(0.0);
-                // Phase A4 perf: skip the powf entirely when this band/
-                // channel is sub-threshold (the dominant case on quiet
-                // material — avoids ~6 powf calls per stereo frame at
-                // 44.1k = ~265k powf/sec). When reduction IS happening,
-                // use exp(g * LN10/20) instead of powf — exp is ~2× faster
-                // than powf for non-trivial bases.
-                let g_lin = if gr_abs <= 0.0 {
-                    1.0
-                } else {
-                    const DB_TO_LIN: f32 = std::f32::consts::LN_10 / 20.0;
-                    (-gr_abs * DB_TO_LIN).exp()
-                };
-                gain_lin[ch][b] = g_lin;
-                match b {
-                    0 => {
-                        if gr_abs > max_gr_db_low {
-                            max_gr_db_low = gr_abs;
-                        }
-                    }
-                    1 => {
-                        if gr_abs > max_gr_db_mid {
-                            max_gr_db_mid = gr_abs;
-                        }
-                    }
-                    _ => {
-                        if gr_abs > max_gr_db_high {
-                            max_gr_db_high = gr_abs;
-                        }
-                    }
-                }
-            }
-        }
-
-        for ch in 0..ch_active {
-            let [low, mid, high] = bands[ch];
-            let y = low * gain_lin[ch][0] * self.coeffs.comp_low_makeup_lin
-                + mid * gain_lin[ch][1] * self.coeffs.comp_mid_makeup_lin
-                + high * gain_lin[ch][2] * self.coeffs.comp_high_makeup_lin;
-            frame[ch] = y;
-        }
-
-        use std::sync::atomic::Ordering;
-        let to_u = |db: f32| (db.max(0.0) * 100.0) as u32;
-        self.gr_snapshots
-            .low
-            .fetch_max(to_u(max_gr_db_low), Ordering::Relaxed);
-        self.gr_snapshots
-            .mid
-            .fetch_max(to_u(max_gr_db_mid), Ordering::Relaxed);
-        self.gr_snapshots
-            .high
-            .fetch_max(to_u(max_gr_db_high), Ordering::Relaxed);
+    /// The chain borrowed as two independent halves: the limiter keeps its own
+    /// state and reads nothing the stages ahead of it write.
+    fn halves(&mut self) -> (FrontHalf<'_>, BackHalf<'_>) {
+        let channels = self.states.len();
+        let Self {
+            coeffs,
+            states,
+            limiter,
+            gr_snapshots,
+        } = self;
+        let coeffs: &ChainCoeffs = coeffs;
+        (
+            FrontHalf {
+                coeffs,
+                states,
+                gr_snapshots,
+            },
+            BackHalf {
+                coeffs,
+                limiter,
+                channels,
+            },
+        )
     }
 
     pub fn process_interleaved(&mut self, samples: &mut [f32], channels: usize) {
@@ -2532,6 +2659,175 @@ impl MasteringChain {
         for frame in samples.chunks_mut(channels) {
             self.process_frame_inplace(frame);
         }
+    }
+
+    /// Offline rendering: exactly `process_interleaved`, in blocks of
+    /// `block_frames`, checking `cancelled` before each block. The caller
+    /// passes how many spare threads its offline budget granted. With two, the
+    /// EQ runs here while the dynamics stages and the limiter each run on their
+    /// own helper thread, one block behind the stage before; with one, the
+    /// limiter alone moves to the helper. The stages keep separate state and
+    /// each sees the same frames in the same order, so every output sample and
+    /// the final chain state are bit-identical to rendering on one thread,
+    /// which is what happens with none. Returns `false` when cancelled; the
+    /// partly processed buffer must then be discarded.
+    // The website demo includes this file but renders on one thread.
+    #[allow(dead_code)]
+    pub(crate) fn process_interleaved_offline(
+        &mut self,
+        samples: &mut [f32],
+        channels: usize,
+        block_frames: usize,
+        cancelled: &(dyn Fn() -> bool + Sync),
+        spare_threads: usize,
+    ) -> bool {
+        let block = block_frames.max(1) * channels.max(1);
+        if channels > 0 && !self.states.is_empty() {
+            if spare_threads >= 2 {
+                if let Some(completed) =
+                    self.render_three_stages(samples, channels, block, cancelled)
+                {
+                    return completed;
+                }
+            }
+            if spare_threads >= 1 {
+                if let Some(completed) = self.render_two_stages(samples, channels, block, cancelled)
+                {
+                    return completed;
+                }
+            }
+        }
+        for chunk in samples.chunks_mut(block) {
+            if cancelled() {
+                return false;
+            }
+            self.process_interleaved(chunk, channels);
+        }
+        true
+    }
+
+    /// Stages ahead of the limiter here, the limiter on a helper thread.
+    /// `None` (nothing processed) when no thread could be started.
+    fn render_two_stages(
+        &mut self,
+        samples: &mut [f32],
+        channels: usize,
+        block: usize,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Option<bool> {
+        let (mut front, mut back) = self.halves();
+        std::thread::scope(|scope| {
+            let (to_back, from_front) = std::sync::mpsc::sync_channel::<&mut [f32]>(4);
+            let back_stage = std::thread::Builder::new()
+                .name("render-limiter".into())
+                .spawn_scoped(scope, move || {
+                    for chunk in from_front {
+                        for frame in chunk.chunks_mut(channels) {
+                            back.process_frame(frame);
+                        }
+                    }
+                })
+                .ok()?;
+            let mut completed = true;
+            for chunk in samples.chunks_mut(block) {
+                if cancelled() {
+                    completed = false;
+                    break;
+                }
+                for frame in chunk.chunks_mut(channels) {
+                    front.process_frame(frame);
+                }
+                if to_back.send(chunk).is_err() {
+                    completed = false;
+                    break;
+                }
+            }
+            drop(to_back);
+            if let Err(panic) = back_stage.join() {
+                std::panic::resume_unwind(panic);
+            }
+            Some(completed)
+        })
+    }
+
+    /// EQ here, the dynamics stages and the limiter on two helper threads.
+    /// `None` (nothing processed) when either thread could not be started.
+    fn render_three_stages(
+        &mut self,
+        samples: &mut [f32],
+        channels: usize,
+        block: usize,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Option<bool> {
+        let state_count = self.states.len();
+        let Self {
+            coeffs,
+            states,
+            limiter,
+            gr_snapshots,
+        } = self;
+        let coeffs: &ChainCoeffs = coeffs;
+        let gr_snapshots: &GrSnapshotSlots = gr_snapshots;
+        let (mut eq, mut dynamics): (Vec<&mut EqChannelState>, Vec<&mut DynamicsChannelState>) =
+            states
+                .iter_mut()
+                .map(|state| (&mut state.eq, &mut state.dynamics))
+                .unzip();
+        let mut back = BackHalf {
+            coeffs,
+            limiter,
+            channels: state_count,
+        };
+        std::thread::scope(|scope| {
+            let (to_dynamics, from_eq) = std::sync::mpsc::sync_channel::<&mut [f32]>(4);
+            let (to_back, from_dynamics) = std::sync::mpsc::sync_channel::<&mut [f32]>(4);
+            let back_stage = std::thread::Builder::new()
+                .name("render-limiter".into())
+                .spawn_scoped(scope, move || {
+                    for chunk in from_dynamics {
+                        for frame in chunk.chunks_mut(channels) {
+                            back.process_frame(frame);
+                        }
+                    }
+                })
+                .ok()?;
+            // If this thread cannot start, `to_back` is dropped with it and the
+            // limiter thread ends without having seen a frame.
+            let dynamics_stage = std::thread::Builder::new()
+                .name("render-dynamics".into())
+                .spawn_scoped(scope, move || {
+                    for chunk in from_eq {
+                        for frame in chunk.chunks_mut(channels) {
+                            dynamics_frame(coeffs, &mut dynamics[..], gr_snapshots, frame);
+                        }
+                        if to_back.send(chunk).is_err() {
+                            break;
+                        }
+                    }
+                })
+                .ok()?;
+            let mut completed = true;
+            for chunk in samples.chunks_mut(block) {
+                if cancelled() {
+                    completed = false;
+                    break;
+                }
+                for frame in chunk.chunks_mut(channels) {
+                    eq_frame(coeffs, &mut eq[..], frame);
+                }
+                if to_dynamics.send(chunk).is_err() {
+                    completed = false;
+                    break;
+                }
+            }
+            drop(to_dynamics);
+            for stage in [dynamics_stage, back_stage] {
+                if let Err(panic) = stage.join() {
+                    std::panic::resume_unwind(panic);
+                }
+            }
+            Some(completed)
+        })
     }
 
     /// Bulk delay the chain introduces: the limiter's lookahead ring buffer.
@@ -6139,6 +6435,105 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// 2026-12-07: the offline render may run the dynamics stages and the
+    /// limiter on helper threads. Output, flushed tail and final state must
+    /// equal the one-thread render bit for bit with zero, one or two spare
+    /// threads, for every stage combination, rate, channel count, block size
+    /// and length (empty, partial, exact and ragged blocks).
+    #[test]
+    fn offline_threaded_render_matches_process_interleaved_exactly() {
+        let mut variants = Vec::new();
+        for preset in [
+            Preset::Universal,
+            Preset::Punch,
+            Preset::Warmth,
+            Preset::Clarity,
+        ] {
+            let mut settings = flush_test_settings();
+            settings.preset = preset;
+            settings.intensity = 0.8;
+            variants.push(settings);
+        }
+        let mut wide = flush_test_settings();
+        wide.preset = Preset::Universal;
+        wide.intensity = 1.0;
+        wide.advanced.width = Some(1.4);
+        wide.advanced.compression_density = Some(1.0);
+        wide.output_gain_db = 2.5;
+        wide.eq_low_db = 4.0;
+        variants.push(wide);
+        let mut quiet = flush_test_settings();
+        quiet.advanced.compression_mode = CompressionMode::Off;
+        quiet.input_gain_db = -12.0;
+        variants.push(quiet);
+        for (index, settings) in variants.iter().enumerate() {
+            for rate in [44_100, 96_000] {
+                for channels in [1, 2] {
+                    for frames in [0, 1, 300, 8_192, 8_193, 3 * 8_192 + 77] {
+                        for (block_frames, spare_threads) in
+                            [(8_192, 0), (8_192, 1), (8_192, 2), (1_000, 1), (1_000, 2)]
+                        {
+                            let input: Vec<f32> = (0..frames * channels)
+                                .map(|i| {
+                                    let t = (i / channels) as f32 / rate as f32;
+                                    1.3 * (std::f32::consts::TAU * 180.0 * t).sin()
+                                        + 0.4 * (std::f32::consts::TAU * 7_000.0 * t).sin()
+                                        + if i % 997 == 0 { 0.9 } else { 0.0 }
+                                })
+                                .collect();
+                            let mut serial = input.clone();
+                            let mut threaded = input;
+                            let mut serial_chain = MasteringChain::new(rate, channels, settings);
+                            let mut threaded_chain = MasteringChain::new(rate, channels, settings);
+                            serial_chain.process_interleaved(&mut serial, channels);
+                            assert!(threaded_chain.process_interleaved_offline(
+                                &mut threaded,
+                                channels,
+                                block_frames,
+                                &|| false,
+                                spare_threads,
+                            ));
+                            serial_chain.flush_render_tail(&mut serial, channels);
+                            threaded_chain.flush_render_tail(&mut threaded, channels);
+                            assert_eq!(
+                                serial.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+                                threaded.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+                                "variant {index}, {rate} Hz, {channels} ch, {frames} frames, block {block_frames}, {spare_threads} spare"
+                            );
+                            assert_eq!(
+                                format!("{:?}", serial_chain.states),
+                                format!("{:?}", threaded_chain.states)
+                            );
+                            assert_eq!(
+                                format!("{:?}", serial_chain.limiter),
+                                format!("{:?}", threaded_chain.limiter)
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn offline_render_stops_between_blocks_when_cancelled() {
+        let settings = flush_test_settings();
+        for spare_threads in [0, 1, 2] {
+            let mut chain = MasteringChain::new(48_000, 2, &settings);
+            let mut samples = vec![0.25_f32; 2 * 10 * 1_000];
+            let checks = std::sync::atomic::AtomicUsize::new(0);
+            let cancelled = || checks.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 3;
+            assert!(!chain.process_interleaved_offline(
+                &mut samples,
+                2,
+                1_000,
+                &cancelled,
+                spare_threads
+            ));
+            assert_eq!(checks.load(std::sync::atomic::Ordering::Relaxed), 4);
         }
     }
 }
