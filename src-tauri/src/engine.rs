@@ -413,6 +413,31 @@ impl PreparedPreviewAudio {
         &self.samples
     }
 
+    /// The delivery-rate response itself, for consumers that need the same
+    /// immutable samples rather than a copy.
+    pub(crate) fn raw_shared(&self) -> Arc<Vec<f32>> {
+        Arc::clone(&self.samples)
+    }
+
+    pub(crate) fn delivery_rate(&self) -> u32 {
+        self.file_rate
+    }
+
+    pub(crate) fn measurements(&self) -> &crate::output_protection::PreparedMeasurements {
+        &self.measurements
+    }
+
+    /// The gain `finish` applies and reports, decided before its whole-file
+    /// verification. `finish` recomputes it from the same immutable facts.
+    pub(crate) fn planned_gain(&self, settings: &MasteringSettings) -> CommandResult<f32> {
+        crate::output_protection::planned_prepared_gain(
+            &self.measurements,
+            settings.effective_bit_depth(),
+            settings.effective_target_lufs(),
+            settings.effective_ceiling_dbtp(),
+        )
+    }
+
     pub(crate) fn pcm_bytes(&self) -> usize {
         let source_bytes = if Arc::ptr_eq(&self.samples, &self.source_samples) {
             0

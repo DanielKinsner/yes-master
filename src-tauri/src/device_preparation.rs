@@ -2,10 +2,13 @@
 //! The production player must apply this gain AFTER both SRC stages and match
 //! its raw processing revision; file-rate/scalar commutation is not assumed.
 use crate::{output_protection, sample_rate, types::*};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 pub struct PreparedDevicePcm {
-    samples: Vec<f32>,
+    samples: Arc<Vec<f32>>,
     measurements: output_protection::PreparedMeasurements,
     pub rate: u32,
     pub channels: u16,
@@ -37,11 +40,39 @@ impl PreparedDevicePcm {
         check_cancel(cancel)?;
         let measurements = output_protection::prepare(&samples, device_rate, channels, cancel)?;
         Ok(Self {
-            samples,
+            samples: Arc::new(samples),
             measurements,
             rate: device_rate,
             channels,
         })
+    }
+
+    /// A device running at the delivery rate needs no conversion: `new` would
+    /// copy these exact samples (rate conversion is an identity copy there)
+    /// and measure them again with the same deterministic preparation. Share
+    /// the delivery buffer and its already-prepared facts instead.
+    pub(crate) fn at_delivery_rate(
+        delivery: Arc<Vec<f32>>,
+        measurements: output_protection::PreparedMeasurements,
+        rate: u32,
+        channels: u16,
+    ) -> Self {
+        Self {
+            samples: delivery,
+            measurements,
+            rate,
+            channels,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn samples(&self) -> &[f32] {
+        &self.samples
+    }
+
+    #[cfg(test)]
+    pub(crate) fn measurements(&self) -> &output_protection::PreparedMeasurements {
+        &self.measurements
     }
 
     pub fn pcm_bytes(&self) -> usize {
@@ -55,7 +86,7 @@ impl PreparedDevicePcm {
         cancel: Option<&AtomicBool>,
     ) -> CommandResult<DeviceDelivery> {
         check_cancel(cancel)?;
-        let mut samples = self.samples.clone();
+        let mut samples = self.samples.as_ref().clone();
         let protection = output_protection::finalize_prepared_device_gain(
             &mut samples,
             &self.measurements,
@@ -70,21 +101,23 @@ impl PreparedDevicePcm {
     }
 
     pub fn finish_owned(
-        mut self,
+        self,
         desired_file_gain: f32,
         ceiling_dbtp: f32,
         cancel: Option<&AtomicBool>,
     ) -> CommandResult<DeviceDelivery> {
         check_cancel(cancel)?;
+        let mut samples =
+            Arc::try_unwrap(self.samples).unwrap_or_else(|shared| shared.as_ref().clone());
         let protection = output_protection::finalize_prepared_device_gain(
-            &mut self.samples,
+            &mut samples,
             &self.measurements,
             desired_file_gain,
             ceiling_dbtp,
             cancel,
         )?;
         Ok(DeviceDelivery {
-            samples: self.samples,
+            samples,
             protection,
         })
     }

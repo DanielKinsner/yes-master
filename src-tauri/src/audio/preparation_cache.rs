@@ -229,6 +229,16 @@ fn measure_device_with_cache(
     let device_hit = device.is_some();
     let device = match device {
         Some(device) => device,
+        // At the delivery rate, conversion is an identity copy of these same
+        // samples and their facts are already prepared: share both.
+        None if device_rate == file.delivery_rate() => {
+            Arc::new(PreparedDevicePcm::at_delivery_rate(
+                file.raw_shared(),
+                file.measurements().clone(),
+                device_rate,
+                pcm.channels,
+            ))
+        }
         None => Arc::new(PreparedDevicePcm::new(
             file.raw_pcm(),
             key.delivery_rate,
@@ -238,37 +248,91 @@ fn measure_device_with_cache(
         )?),
     };
     let device_prepare_ms = started.elapsed().as_secs_f64() * 1000.;
-    let started = Instant::now();
-    // Keep source PCM alive until the actual landed/SRC response is built.
-    // Delivery's temporary file copy is released before conversion begins.
-    let file_result = file.finish(settings, Some(cancel))?;
-    let file_verify_ms = started.elapsed().as_secs_f64() * 1000.;
-    let started = Instant::now();
-    let source_gain = applied_source_landing(file_result.gain_lin);
+    // The delivery gain is decided by the prepared facts before verification
+    // reads every delivered sample, so the device check can start at once and
+    // the two whole-file verifications run side by side.
+    let planned_file_gain = file.planned_gain(settings)?;
+    let source_gain = applied_source_landing(planned_file_gain);
     let desired_correction = if source_gain == 0. {
         1.
     } else {
-        file_result.gain_lin / source_gain
+        planned_file_gain / source_gain
     };
-    let device_result = if source_gain == 1. {
-        device.finish(
-            desired_correction,
-            settings.effective_ceiling_dbtp(),
-            Some(cancel),
-        )?
-    } else {
-        let actual = file.device_pcm_with_landing(source_gain, device_rate, Some(cancel))?;
-        device.finish_converted_gain(
-            actual,
-            source_gain,
-            desired_correction,
-            settings.effective_ceiling_dbtp(),
-            Some(cancel),
-        )?
+    let device_delivery = || {
+        let started = Instant::now();
+        let result = if source_gain == 1. {
+            device.finish(
+                desired_correction,
+                settings.effective_ceiling_dbtp(),
+                Some(cancel),
+            )
+        } else {
+            file.device_pcm_with_landing(source_gain, device_rate, Some(cancel))
+                .and_then(|actual| {
+                    device.finish_converted_gain(
+                        actual,
+                        source_gain,
+                        desired_correction,
+                        settings.effective_ceiling_dbtp(),
+                        Some(cancel),
+                    )
+                })
+        };
+        (result, started.elapsed().as_secs_f64() * 1000.)
     };
+    let file_delivery = || {
+        let started = Instant::now();
+        // Keep source PCM alive until the actual landed/SRC response is built.
+        let result = file.finish(settings, Some(cancel));
+        (result, started.elapsed().as_secs_f64() * 1000.)
+    };
+    // Each verification holds its own whole-file working copy. Side by side
+    // they coexist, so long sources keep the sequential order, which releases
+    // the delivery copy before the device copy is made.
+    let side_by_side = std::mem::size_of_val(file.raw_pcm()) <= PCM_BUDGET;
+    let ((file_result, file_verify_ms), (device_result, device_verify_ms)) =
+        std::thread::scope(|scope| {
+            let file_job = side_by_side
+                .then(|| {
+                    std::thread::Builder::new()
+                        .name("preview-verify".into())
+                        .spawn_scoped(scope, file_delivery)
+                        .ok()
+                })
+                .flatten();
+            match file_job {
+                Some(file_job) => {
+                    let device = device_delivery();
+                    let file = file_job.join().unwrap_or_else(|_| {
+                        (
+                            Err(CommandError::Other(
+                                "preview delivery verification failed".into(),
+                            )),
+                            0.,
+                        )
+                    });
+                    (file, device)
+                }
+                // Long source, or no thread available: one after the other.
+                None => {
+                    let file = file_delivery();
+                    if file.0.is_err() {
+                        return (file, (Err(CommandError::Other(String::new())), 0.));
+                    }
+                    (file, device_delivery())
+                }
+            }
+        });
+    // A delivery failure keeps its precedence over the device check.
+    let file_result = file_result?;
+    if file_result.gain_lin.to_bits() != planned_file_gain.to_bits() {
+        return Err(CommandError::Render(
+            "preview delivery gain differs from its plan".into(),
+        ));
+    }
+    let device_result = device_result?;
     let retain_file = (file.pcm_bytes() <= file_budget).then_some(file);
     let retain_device = (device.pcm_bytes() <= device_budget).then_some(device);
-    let device_verify_ms = started.elapsed().as_secs_f64() * 1000.;
     if cancel.load(Ordering::Relaxed) {
         return Err(CommandError::Render("device preparation cancelled".into()));
     }
@@ -389,6 +453,136 @@ mod tests {
         settings.advanced.lufs_offset_db = Some(-14.);
         settings.advanced.bit_depth = Some(24);
         settings
+    }
+
+    /// The pre-2026-12-07 sequence: measure the device-rate copy afresh, then
+    /// verify the delivery before the device check. Returns (file, device).
+    fn sequential_reference(
+        pcm: &PlaybackPcm,
+        settings: &MasteringSettings,
+        device_rate: u32,
+    ) -> (f32, f32) {
+        let raw = crate::engine::prepare_preview_audio(
+            &pcm.samples,
+            pcm.sample_rate,
+            pcm.channels,
+            settings,
+            None,
+        )
+        .unwrap();
+        let device = PreparedDevicePcm::new(
+            raw.raw_pcm(),
+            settings.effective_sample_rate(pcm.sample_rate),
+            pcm.channels,
+            device_rate,
+            None,
+        )
+        .unwrap();
+        let file = raw.finish(settings, None).unwrap();
+        let source_gain = applied_source_landing(file.gain_lin);
+        let correction = if source_gain == 0. {
+            1.
+        } else {
+            file.gain_lin / source_gain
+        };
+        let device = if source_gain == 1. {
+            device
+                .finish(correction, settings.effective_ceiling_dbtp(), None)
+                .unwrap()
+        } else {
+            let actual = raw
+                .device_pcm_with_landing(source_gain, device_rate, None)
+                .unwrap();
+            device
+                .finish_converted_gain(
+                    actual,
+                    source_gain,
+                    correction,
+                    settings.effective_ceiling_dbtp(),
+                    None,
+                )
+                .unwrap()
+        };
+        (file.gain_lin, device.protection.gain_lin)
+    }
+
+    /// 2026-12-07: a device at the delivery rate shares the delivery samples
+    /// and facts instead of copying and re-measuring them, and the two final
+    /// verifications overlap. Both are exact: the facts equal a fresh device
+    /// preparation and every gain equals the sequential original bit for bit,
+    /// at matching and differing rates, with and without a landing gain.
+    #[test]
+    fn same_rate_reuse_and_overlapped_verification_match_the_sequential_original() {
+        let pcm = PlaybackPcm {
+            samples: Arc::new(
+                (0..2 * 30_011)
+                    .map(|i| {
+                        let t = (i / 2) as f32 / 48_000.;
+                        (std::f32::consts::TAU * 211. * t).sin()
+                            * if i % 2 == 0 { 0.6 } else { 0.4 }
+                            + (std::f32::consts::TAU * 9_000. * t).sin() * 0.25
+                    })
+                    .collect(),
+            ),
+            sample_rate: 48000,
+            channels: 2,
+        };
+        let cancel = AtomicBool::new(false);
+        for (file_rate, device_rate) in [(None, 48000), (Some(44100), 44100), (Some(96000), 48000)]
+        {
+            for target in [None, Some(-30.), Some(-14.), Some(-9.)] {
+                let mut settings = settings();
+                settings.advanced.target_sample_rate = file_rate;
+                settings.advanced.lufs_offset_db = target;
+                let files = Mutex::new(Cache::new(FILE_PCM_BUDGET));
+                let devices = Mutex::new(Cache::new(PCM_BUDGET));
+                let actual = measure_device_with_cache(
+                    &files,
+                    &devices,
+                    &pcm,
+                    &settings,
+                    device_rate,
+                    &cancel,
+                )
+                .unwrap();
+                let (file_gain, device_gain) = sequential_reference(&pcm, &settings, device_rate);
+                assert_eq!(
+                    actual.file_gain.to_bits(),
+                    file_gain.to_bits(),
+                    "{file_rate:?} {target:?}"
+                );
+                assert_eq!(
+                    actual.device_gain.to_bits(),
+                    device_gain.to_bits(),
+                    "{file_rate:?} {target:?}"
+                );
+                // A second, cached pass returns the same values.
+                let cached = measure_device_with_cache(
+                    &files,
+                    &devices,
+                    &pcm,
+                    &settings,
+                    device_rate,
+                    &cancel,
+                )
+                .unwrap();
+                assert_eq!(cached.file_gain.to_bits(), file_gain.to_bits());
+                assert_eq!(cached.device_gain.to_bits(), device_gain.to_bits());
+            }
+        }
+        // The shared facts are exactly a fresh device-rate preparation.
+        let settings = settings();
+        let raw =
+            crate::engine::prepare_preview_audio(&pcm.samples, 48000, 2, &settings, None).unwrap();
+        let fresh = PreparedDevicePcm::new(raw.raw_pcm(), 48000, 2, 48000, None).unwrap();
+        let shared = PreparedDevicePcm::at_delivery_rate(
+            raw.raw_shared(),
+            raw.measurements().clone(),
+            48000,
+            2,
+        );
+        assert_eq!(fresh.samples(), shared.samples());
+        assert_eq!(fresh.measurements(), shared.measurements());
     }
 
     #[test]
