@@ -114,15 +114,43 @@
 >   lane, the Windows snapshot diagnostics and the Mac encoder signing check
 >   also passed. GitHub never gave the Mac snapshot job a machine ("The job
 >   was not acquired by Runner of type hosted", with its macOS capacity
->   notice, as on 2026-11-24). The three encoder jobs were still running, so
->   the Windows and macOS desktop lanes had not started. The final state is
->   on PR #63.
+>   notice, as on 2026-11-24). The three encoder jobs then passed and the
+>   Windows and macOS desktop lanes were running at 17:53 UTC. On the docs
+>   commit `55ee71a` (run `47877111385`) the advisory job passed again and
+>   the Android lane failed in 14 `UiSemanticsTest` tests because the runner
+>   could not download a test library (`MavenArtifactFetcher`, an
+>   `IOException` from the network); the same lane had passed on the same
+>   code an hour earlier. The final state is on PR #63.
+> - **Hand check through the screen, same day, on the owner's "Yes, go"**
+>   (the branch build installed again; driven by the agent, not by the
+>   owner; `session.json` copied aside and put back). The five-step basics
+>   test in the [review note](reviews/2026-12-01-beta-fixes.md):
+>   1. Passed. The restored session opened as "• Untitled — YES Master".
+>      Ctrl+S asked for a name; after saving `handcheck-deps094.ams.json`
+>      the title read "handcheck-deps094 — YES Master" with no dot.
+>   2. Passed. Intensity dragged from 50% to 85%: the dot appeared. Ctrl+Z:
+>      50% again and the dot went.
+>   3. Passed. With a change pending, Ctrl+O showed "Unsaved changes" before
+>      any file picker. Cancel changed nothing. Ctrl+O again, Save: the
+>      title lost its dot, then the Open picker appeared.
+>   4. Passed. With a change pending, Ctrl+N then Don't Save: the app was
+>      empty and the title read "YES Master".
+>   5. Passed. In Advanced, `0.4` typed into Adapt Strength without Enter,
+>      Ctrl+S (the project saved, the value committed), then `5` typed: the
+>      box read `0.45` and playback did not start. Space was not pressed.
+>
+>   Import and export: Import audio with `No Ceiling.wav` (analysed, 2:34,
+>   source -14.9 LUFS), then Create Master with the defaults. The app
+>   reported "Master created · -14.0 LUFS"; `ffprobe` reads the file as
+>   24-bit 44.1 kHz stereo, 154.92 s. **The file is byte-identical to the
+>   master the public 0.9.3 made from the same song with the same settings
+>   on 2026-12-03** (40,991,900 bytes, SHA-256 `cded18f0…cdedf`). The source
+>   file's size and date are unchanged. The run's 21 log lines hold no
+>   error or warning. Dialogs, file pickers, the Standard and Advanced
+>   layouts and the waveform drew normally in the screenshots. The PC was
+>   put back on the public 0.9.3 again afterwards, with the same two
+>   checksums as above.
 > - **Not checked.**
->   - The hand check through the screen: import a song, export, and the
->     five-step basics test in the
->     [review note](reviews/2026-12-01-beta-fixes.md). It needs the owner's
->     approval for screen control on this PC, which was asked for and not
->     yet given when this was written. Nothing in the window was clicked.
 >   - The Mac build. It cannot be built or installed on this PC; CI builds
 >     and tests it, and nobody has installed it.
 >   - A real in-app update. It needs a published release. Note which
