@@ -1546,6 +1546,115 @@ pub struct Limiter {
     /// Reusable scratch buffer for the oldest-frame read; preallocated to avoid
     /// per-frame allocations on the audio thread.
     oldest_frame_buf: Vec<f32>,
+    /// Attack-ramp position by distance from the oldest queued frame:
+    /// `((distance + 1) / ramp_frames).min(1)`, the exact f32 values the
+    /// envelope scan used to divide out per visited frame.
+    ramp_fractions: Vec<f32>,
+}
+
+/// Attack-ramp position for each lookahead distance, computed with exactly
+/// the f32 expression the envelope scan evaluated per frame before 2026-12-07.
+fn limiter_ramp_fractions(lookahead_frames: usize) -> Vec<f32> {
+    let ramp_frames = (lookahead_frames - TRUE_PEAK_TAPS).max(1) as f32;
+    (0..lookahead_frames)
+        .map(|distance| ((distance + 1) as f32 / ramp_frames).min(1.0))
+        .collect()
+}
+
+/// `min` for the envelope scan. Every value it sees is a positive finite
+/// number (targets and fractions are positive, nothing produces NaN or a
+/// signed zero), where this equals `f32::min` exactly; it compiles to a single
+/// instruction instead of the NaN-handling sequence.
+#[inline(always)]
+fn positive_min(a: f32, b: f32) -> f32 {
+    if b < a {
+        b
+    } else {
+        a
+    }
+}
+
+/// Lowest attack-ramp envelope over the queued constraints, oldest first.
+///
+/// Every queued frame supplies `target + (1 - target) * fraction`; the scan
+/// stops at the first frame whose `fraction` exceeds the running envelope by
+/// more than two ulps (farther ramps cannot be lower). That stop test only
+/// ever turns from false to true along the queue: `fraction` never decreases
+/// and the running envelope never increases. So a block of eight needs one
+/// test, at its last frame, against the minimum of the block's other seven;
+/// only the block where the scan stops is walked one frame at a time. The
+/// result is bit-identical to the one-frame-at-a-time scan
+/// (`reference_ramp_envelope`, kept for the equivalence tests).
+fn ramp_envelope(mut envelope: f32, segments: [&[f32]; 2], fractions: &[f32]) -> f32 {
+    const LANES: usize = 8;
+    let slack = 2.0 * f32::EPSILON;
+    let mut distance = 0;
+    for targets in segments {
+        let mut chunks = targets.chunks_exact(LANES);
+        for chunk in &mut chunks {
+            let target: &[f32; LANES] = chunk.try_into().expect("exact chunk");
+            let fraction: &[f32; LANES] = fractions[distance..distance + LANES]
+                .try_into()
+                .expect("one fraction per queued frame");
+            let mut ramp = [0.0_f32; LANES];
+            for k in 0..LANES {
+                ramp[k] = target[k] + (1.0 - target[k]) * fraction[k];
+            }
+            let first_seven = positive_min(
+                positive_min(
+                    positive_min(ramp[0], ramp[1]),
+                    positive_min(ramp[2], ramp[3]),
+                ),
+                positive_min(positive_min(ramp[4], ramp[5]), ramp[6]),
+            );
+            if fraction[LANES - 1] > positive_min(envelope, first_seven) + slack {
+                for k in 0..LANES {
+                    if fraction[k] > envelope + slack {
+                        return envelope;
+                    }
+                    envelope = positive_min(envelope, ramp[k]);
+                }
+                unreachable!("the last frame of this block stops the scan");
+            }
+            envelope = positive_min(envelope, positive_min(first_seven, ramp[LANES - 1]));
+            distance += LANES;
+        }
+        for &target in chunks.remainder() {
+            let fraction = fractions[distance];
+            if fraction > envelope + slack {
+                return envelope;
+            }
+            envelope = positive_min(envelope, target + (1.0 - target) * fraction);
+            distance += 1;
+        }
+    }
+    envelope
+}
+
+/// The pre-2026-12-07 one-frame-at-a-time envelope scan, verbatim apart from
+/// its inputs. Tests hold `ramp_envelope` to this bit for bit.
+#[cfg_attr(not(test), allow(dead_code))]
+fn reference_ramp_envelope(
+    outgoing_required: f32,
+    limited_frames: usize,
+    lookahead_frames: usize,
+    after: &[f32],
+    before: &[f32],
+) -> f32 {
+    let ramp_frames = (lookahead_frames - TRUE_PEAK_TAPS).max(1) as f32;
+    let mut envelope = outgoing_required;
+    for (distance, &target) in after.iter().chain(before).enumerate() {
+        if limited_frames == 0 {
+            break;
+        }
+        let fraction = ((distance + 1) as f32 / ramp_frames).min(1.0);
+        if fraction > envelope + 2.0 * f32::EPSILON {
+            break;
+        }
+        let ramp = target + (1.0 - target) * fraction;
+        envelope = envelope.min(ramp);
+    }
+    envelope
 }
 
 impl Limiter {
@@ -1584,12 +1693,25 @@ impl Limiter {
             filled_frames: 0,
             gain: 1.0,
             oldest_frame_buf: vec![0.0; ch],
+            ramp_fractions: limiter_ramp_fractions(lookahead_frames),
         }
     }
 
     /// Process one frame in place. `frame.len()` must equal `self.channels`
     /// (smaller frames are zero-padded internally).
     pub fn process_frame_inplace(&mut self, frame: &mut [f32]) {
+        self.process_frame_with_scan::<false>(frame);
+    }
+
+    /// The same frame step with the pre-2026-12-07 envelope scan, so tests can
+    /// hold the whole limiter output and state to the original bit for bit.
+    #[cfg(test)]
+    fn process_frame_reference(&mut self, frame: &mut [f32]) {
+        self.process_frame_with_scan::<true>(frame);
+    }
+
+    #[inline(always)]
+    fn process_frame_with_scan<const REFERENCE_SCAN: bool>(&mut self, frame: &mut [f32]) {
         let ch = self.channels;
         if ch == 0 {
             return;
@@ -1651,23 +1773,23 @@ impl Limiter {
         // Each future constraint supplies a linear attack ramp. Taking their
         // minimum honors all peaks, including a smaller nearer peak. The
         // release envelope can only retain MORE attenuation than these ramps.
-        let ramp_frames = (self.lookahead_frames - TRUE_PEAK_TAPS).max(1) as f32;
-        let mut envelope = outgoing_required;
+        // For every target in [0,1], ramp >= fraction. Farther frames cannot
+        // lower the envelope once this bound exceeds it; `ramp_envelope`
+        // retains two ulps of slack for floating-point multiply/add rounding.
         let (before, after) = self.required_gains.split_at(self.head_frame);
-        for (distance, &target) in after.iter().chain(before).enumerate() {
-            if self.limited_frames == 0 {
-                break;
-            }
-            let fraction = ((distance + 1) as f32 / ramp_frames).min(1.0);
-            // For every target in [0,1], ramp >= fraction. Farther frames
-            // cannot lower the envelope once this bound exceeds it. Retain
-            // two ulps of slack for floating-point multiply/add rounding.
-            if fraction > envelope + 2.0 * f32::EPSILON {
-                break;
-            }
-            let ramp = target + (1.0 - target) * fraction;
-            envelope = envelope.min(ramp);
-        }
+        let envelope = if REFERENCE_SCAN {
+            reference_ramp_envelope(
+                outgoing_required,
+                self.limited_frames,
+                self.lookahead_frames,
+                after,
+                before,
+            )
+        } else if self.limited_frames == 0 {
+            outgoing_required
+        } else {
+            ramp_envelope(outgoing_required, [after, before], &self.ramp_fractions)
+        };
         if envelope < self.gain {
             self.gain = envelope;
         } else {
@@ -1693,6 +1815,7 @@ impl Limiter {
     fn copy_state_from(&mut self, prior: &Self) -> bool {
         if self.buffer.len() != prior.buffer.len()
             || self.oldest_frame_buf.len() != prior.oldest_frame_buf.len()
+            || self.ramp_fractions.len() != prior.ramp_fractions.len()
         {
             return false;
         }
@@ -1708,6 +1831,7 @@ impl Limiter {
         self.gain = prior.gain;
         self.oldest_frame_buf
             .copy_from_slice(&prior.oldest_frame_buf);
+        self.ramp_fractions.copy_from_slice(&prior.ramp_fractions);
         true
     }
 
@@ -5880,5 +6004,141 @@ mod tests {
             "reset must return to sentinel, got {}",
             meter.lufs()
         );
+    }
+
+    /// Deterministic xorshift stream for the envelope equivalence tests.
+    fn xorshift(state: &mut u64) -> f32 {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        (*state >> 40) as f32 / (1u64 << 24) as f32
+    }
+
+    /// 2026-12-07 speed-up: the blockwise envelope must equal the original
+    /// one-frame-at-a-time scan bit for bit for every queue shape, including
+    /// all-unity queues, partial chunks, both ring segments and the stop rule
+    /// landing in every lane.
+    #[test]
+    fn ramp_envelope_matches_the_reference_scan_exactly() {
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        for case in 0..200_000 {
+            let lookahead = TRUE_PEAK_TAPS + 1 + (case % 400);
+            let fractions = limiter_ramp_fractions(lookahead);
+            let unity_share = xorshift(&mut state);
+            let mut limited = 0;
+            let targets: Vec<f32> = (0..lookahead)
+                .map(|_| {
+                    if xorshift(&mut state) < unity_share {
+                        1.0
+                    } else {
+                        limited += 1;
+                        // Mostly mild reduction, sometimes deep or tiny.
+                        match case % 4 {
+                            0 => 0.5 + 0.5 * xorshift(&mut state),
+                            1 => xorshift(&mut state).max(1e-6),
+                            2 => 1.0 - 1e-6 * xorshift(&mut state).max(0.01),
+                            _ => 0.9 + 0.1 * xorshift(&mut state),
+                        }
+                    }
+                })
+                .collect();
+            let head = (xorshift(&mut state) * lookahead as f32) as usize % lookahead;
+            let outgoing = if case % 3 == 0 {
+                1.0
+            } else {
+                xorshift(&mut state).max(1e-6)
+            };
+            let (before, after) = targets.split_at(head);
+            let expected = reference_ramp_envelope(outgoing, limited, lookahead, after, before);
+            let actual = if limited == 0 {
+                outgoing
+            } else {
+                ramp_envelope(outgoing, [after, before], &fractions)
+            };
+            assert_eq!(
+                actual.to_bits(),
+                expected.to_bits(),
+                "case {case}: lookahead {lookahead}, head {head}, outgoing {outgoing}"
+            );
+        }
+    }
+
+    /// The whole limiter, not only the scan: output samples, gain envelope and
+    /// queued constraints stay identical to the original over hot programme
+    /// (constant limiting, near-Nyquist overs, silence, quiet passages) at
+    /// every supported rate and both channel counts.
+    #[test]
+    fn limiter_output_and_state_match_the_reference_scan_exactly() {
+        for rate in [44_100, 48_000, 96_000, 192_000] {
+            for channels in [1, 2] {
+                for ceiling_db in [-1.0, -0.1, -6.0] {
+                    let mut fast = Limiter::new(rate, channels, ceiling_db, 3.0, 50.0);
+                    let mut reference = fast.clone();
+                    let mut state = 0x2545_F491_4F6C_DD1D_u64 ^ u64::from(rate);
+                    let frames = rate as usize / 2;
+                    for n in 0..frames {
+                        let t = n as f32 / rate as f32;
+                        let section = (n * 8) / frames;
+                        let frame: Vec<f32> = (0..channels)
+                            .map(|c| {
+                                let noise = xorshift(&mut state) * 2.0 - 1.0;
+                                match section {
+                                    0 => {
+                                        1.6 * (std::f32::consts::TAU * 97.0 * t).sin() + 0.3 * noise
+                                    }
+                                    1 => {
+                                        if (n + c) % 2 == 0 {
+                                            1.3
+                                        } else {
+                                            -1.3
+                                        }
+                                    }
+                                    2 => 0.0,
+                                    3 => 0.05 * noise,
+                                    4 => 2.5 * noise,
+                                    5 => {
+                                        if n % 2_000 < 3 {
+                                            4.0
+                                        } else {
+                                            0.2 * noise
+                                        }
+                                    }
+                                    6 => {
+                                        (0.4 + 1.4 * t.fract())
+                                            * (std::f32::consts::TAU * 3_000.0 * t).sin()
+                                    }
+                                    _ => {
+                                        0.98 * (std::f32::consts::TAU * (rate as f32 * 0.49) * t)
+                                            .sin()
+                                    }
+                                }
+                            })
+                            .collect();
+                        let mut a = frame.clone();
+                        let mut b = frame;
+                        fast.process_frame_inplace(&mut a);
+                        reference.process_frame_reference(&mut b);
+                        assert_eq!(
+                            a.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+                            b.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+                            "{rate} Hz, {channels} ch, ceiling {ceiling_db}: frame {n}"
+                        );
+                        assert_eq!(fast.gain.to_bits(), reference.gain.to_bits());
+                        assert_eq!(fast.limited_frames, reference.limited_frames);
+                    }
+                    assert_eq!(
+                        fast.required_gains
+                            .iter()
+                            .map(|x| x.to_bits())
+                            .collect::<Vec<_>>(),
+                        reference
+                            .required_gains
+                            .iter()
+                            .map(|x| x.to_bits())
+                            .collect::<Vec<_>>()
+                    );
+                }
+            }
+        }
     }
 }
