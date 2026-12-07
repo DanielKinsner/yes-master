@@ -159,9 +159,41 @@ arm64 check); `npm run build:tryit-wasm` and `npm test -- src/tryit` (54
 passed, engine stamp current). Not run: `npm run verify:headless` (no rendered
 UI change; the demo engine's output is bit-identical).
 
+## How many cores it uses
+
+None of this needs a particular machine: each step takes what the shared
+offline budget grants and falls back to one thread, which is the old path.
+The budget (`peak_meter::worker_budget`) is the machine's logical cores minus
+two (left for the audio callback, the window and the system), at least 1 and
+at most 16. It has shipped since the 2026-09-22 measurement work and is in
+the released 0.9.3; this branch adds the chain render and the overlapped
+checks to it.
+
+| Logical cores | Budget | Chain render | Peak and loudness measurement |
+| ---: | ---: | --- | --- |
+| 24 (office PC) | 16 | 3 threads | up to 16 threads |
+| 16 | 14 | 3 threads | up to 14 threads |
+| 8 | 6 | 3 threads | up to 6 threads |
+| 4 | 2 | 2 threads (limiter on the helper) | up to 2 threads |
+| 2 or 3 | 1 | 1 thread, as before | 1 thread, as before |
+
+Live playback is one audio thread on every machine and is outside this
+budget. Only the preview render asks for helper threads
+(`render_preview_source`); Export and Album render the chain on one thread,
+as before. Only the office PC (24 logical cores) was timed: the waits on
+smaller machines are not measured.
+
 ## What the owner decides
 
-These change what you hear or see, so nothing here is built:
+**Decided 2026-12-07: (a), keep exact-only.** The owner tried build `633bb7f`
+in the window on the office PC (a release-optimised development build started
+from this branch's folder; the app log reads "YES Master 0.9.3 (build 633bb7f ·
+2026-12-07 11:33) starting") and said "its definitely faster" and "i like
+keeping it exact". (b) and (c) are not being built. No timing was taken in
+the window.
+
+The choices as they were put (they change what you hear or see, so none was
+built ahead of the decision):
 
 - **(a) Keep exact-only (my recommendation for now).** Feel the shorter wait
   first. During the wait the app keeps the previous level (never louder) and
@@ -188,8 +220,11 @@ other large exact saving is in view: the measurement needs the whole song first.
 ## How to try it
 
 Build the branch with release optimisation, so it compares fairly with the
-installed app: from the repository folder, `npm run tauri dev -- --release`
-(the first build takes several minutes). Import "It's a coat-original-test.wav"
+installed app: from a checkout of this branch (the main folder stays on `main`
+and does not have the change), `npm run tauri dev -- --release` (the first
+build takes several minutes; on 2026-12-07 it was started in PowerShell as
+`npm.cmd run tauri dev -- --release`). Close the installed app first: both
+use the same autosave file. Import "It's a coat-original-test.wav"
 from `tests for presets`, open Advanced, tick **Preview LUFS**, press Play,
 then move **Intensity** once. Count until "Measuring preview level…" in the
 right panel disappears: about 4 seconds here, against about 7 in the installed
@@ -197,8 +232,13 @@ right panel disappears: about 4 seconds here, against about 7 in the installed
 
 ## Not checked
 
-- Nothing by ear. No Mac, no installed build, no UI click-through (the owner was
-  using this PC; the native engine was exercised muted instead).
+- Nothing by ear as a listening check. No Mac, no installed build. The agent
+  did no UI click-through (the owner was using this PC; the native engine was
+  exercised muted instead); the owner then tried the release development
+  build in the window on 2026-12-07 and judged the wait shorter by feel,
+  untimed.
+- Small machines: see "How many cores it uses". Nothing below 24 logical
+  cores was timed.
 - Plain `npm run tauri dev` builds the app's own code at a lower optimisation
   level (`opt-level = 1`), so waits there will be longer than these numbers;
   not measured.

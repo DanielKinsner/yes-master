@@ -17,9 +17,15 @@
 > slower. New exactness regressions, strict Clippy, the fixture lane
 > (Doors Open: 755 passed, 0 failed), the iPhone (46) and Android (26, arm64
 > check) bridge lanes and the rebuilt demo engine's stamp (54) pass.
-> **Owner choice, nothing built:** (a) keep exact-only (my recommendation), (b) a
-> provisional level first, then the exact one, (c) measure only after a pause
-> in editing. Not checked: by ear, Mac, installed build, window UI. See the
+> **Owner decision, 2026-12-07: (a) keep exact-only** ("i like keeping it
+> exact"), after trying build `633bb7f` in the window on the office PC ("its
+> definitely faster"; untimed). (b) a provisional level first and (c)
+> measuring only after a pause in editing are not being built. The work
+> needs no particular machine: it uses the offline budget the released app
+> already has (logical cores minus two, at most 16) and falls back to one
+> thread; only the 24-core office PC was timed. Not checked: by ear, Mac,
+> installed build, smaller machines. A draft pull request carries the
+> branch through CI; not merged. See the
 > [review](reviews/2026-12-07-preview-lufs-wait.md).
 
 > **2026-12-03 — 0.9.3 is published and the site offers it.** On the owner's 2026-12-01 word
