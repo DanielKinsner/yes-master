@@ -1,5 +1,27 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-12-07 — Preview LUFS wait after each edit: about 1.7× shorter, results
+> bit-identical (branch `claude/preview-lufs-speed`, not merged).** Owner report:
+> with Preview LUFS ticked, every adjustment took a long time to reach playback.
+> Each cold edit renders and measures the whole song, as an export does. Four
+> exact fixes: the limiter's lookahead envelope scan (whose cost grew with the
+> square of the sample rate) now tests eight queued frames at once; the
+> background render runs EQ, dynamics and limiter on budgeted helper threads; a
+> device at the delivery rate shares the delivery's prepared facts instead of
+> re-measuring a copy; and the two final verifications overlap (sources within
+> 192 MiB). Release builds, office PC, one Intensity edit with fresh caches,
+> median of 12: No Ceiling 4.0 → 2.3 s, Doors Open 5.5 → 3.2 s, It's a coat
+> (4:05, 44.1 kHz) 6.9 → 4.0 s, a 4:05 96 kHz file 19.1 → 6.8 s. The muted
+> native player agrees (edit to emitted output 6.7 → 4.1 s and 19.2 → 6.9 s).
+> Every landing gain is bit-identical before and after; live playback is no
+> slower. New exactness regressions, strict Clippy, the fixture lane
+> (Doors Open: 755 passed, 0 failed), the iPhone (46) and Android (26, arm64
+> check) bridge lanes and the rebuilt demo engine's stamp (54) pass.
+> **Owner choice, nothing built:** (a) keep exact-only (my recommendation), (b) a
+> provisional level first, then the exact one, (c) measure only after a pause
+> in editing. Not checked: by ear, Mac, installed build, window UI. See the
+> [review](reviews/2026-12-07-preview-lufs-wait.md).
+
 > **2026-12-03 — 0.9.3 is published and the site offers it.** On the owner's 2026-12-01 word
 > ("please if you can publish it, do so"), draft
 > `yes-master-v0.9.3-manual-11` (release id `465817033`) was published from

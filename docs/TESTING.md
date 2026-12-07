@@ -155,6 +155,34 @@ compare single-thread and budgeted measurement on the same machine. Record the
 device and granted callback sizes; a large-buffer device does not establish
 low-latency interface headroom.
 
+Preview LUFS edit wait (December 7). Exactness regressions hold each speed-up
+to the previous results bit for bit: `ramp_envelope_matches_the_reference_scan_exactly`
+and `limiter_output_and_state_match_the_reference_scan_exactly` compare the
+blockwise limiter scan with the original one-frame scan (200,000 queue shapes;
+whole-limiter output, gain and queue at 44.1-192 kHz, mono and stereo);
+`offline_threaded_render_matches_process_interleaved_exactly` compares the
+offline render with zero, one and two spare threads against
+`process_interleaved` (output, flushed tail and final state);
+`planned_gain_is_exactly_the_gain_delivery_applies` and
+`same_rate_reuse_and_overlapped_verification_match_the_sequential_original`
+cover the early gain plan, same-rate device reuse and overlapped verification.
+Two opt-in timings, never CI assertions:
+
+```powershell
+# One cache-missing edit through the production preparation, per song.
+# Optional: _RUNS, _STAGES, _FILE_RATE, _DEVICE_RATE, _LOOP_SECS.
+$env:YES_MASTER_PREVIEW_BENCH = 'C:\path\a.wav;C:\path\b.wav'
+cargo test --release --lib preview_preparation_bench -- --ignored --nocapture
+# Muted native AudioPlayer: Intensity edits with Preview LUFS on, timed until
+# the measurement settles and the emitted output carries it.
+$env:YES_MASTER_BENCH_MUTE = '1'; $env:YES_MASTER_BENCH_FILE = 'C:\path\song.wav'
+$env:YES_MASTER_LANDING_WAIT_REPORT = 'C:\path\fresh-report.json'
+cargo test --release --lib mastering_quality_preview_lufs_edit_wait -- --ignored --nocapture
+```
+
+The bench prints each edit's gains as bit patterns, so a before/after pair of
+runs also shows whether the landing changed.
+
 ## Audio correctness regressions
 
 `cargo test` includes `tests/audio_invariants.rs` without private fixtures or
