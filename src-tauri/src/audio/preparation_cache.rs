@@ -437,6 +437,10 @@ fn measure_with_cache(
 }
 
 #[cfg(test)]
+#[path = "preparation_bench.rs"]
+mod bench;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::types::{DeliveryProfile, Preset};
