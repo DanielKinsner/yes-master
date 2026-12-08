@@ -16,13 +16,9 @@ import {
 import { PresetIcon, PRESET_ACCENT } from "./PresetIcon";
 import { intensityLabel } from "./Knob";
 import { reachedSentence } from "../lib/auto-gain-staging";
-import {
-  DELIVERY_PROFILE_SHORT,
-  DELIVERY_PROFILE_TARGET_LUFS,
-} from "../bindings";
+import { DELIVERY_PROFILE_SHORT } from "../bindings";
+import { effectiveLoudnessTarget } from "../lib/effective-settings";
 import type {
-  AnalysisResult,
-  DeliveryProfile,
   ImportedTrack,
   MasteringSettings,
   QualityCheck,
@@ -31,23 +27,15 @@ import type { ExportReceipt } from "../hooks/useTrackMaster";
 
 export function ExportReceiptCard({
   receipt,
-  track,
-  settings,
-  analysis,
   onClose,
   returnFocusRef,
 }: {
+  // Beta-fix S4: everything the card says comes from the receipt: the render
+  // job, plus the settings, track and source analysis captured when the render
+  // was submitted. Before S4 the card was handed the LIVE selectedSettings,
+  // selectedTrack and selectedAnalysis, so changing the style or target after
+  // an export rewrote what the receipt said about the finished file.
   receipt: ExportReceipt;
-  // The source track behind this receipt (selectedTrack at the render site).
-  // Supplies the Track section's identity line; the receipt payload itself
-  // never carried it. `null` only in the degenerate no-selection case.
-  track: ImportedTrack | null;
-  // The settings that produced this master (selectedSettings) — supplies the
-  // Mastering Style block (preset + intensity) and the delivery-profile target.
-  settings: MasteringSettings;
-  // The source analysis (selectedAnalysis) — supplies the Quality Check rows'
-  // source measurements. `null` if the analysis isn't available.
-  analysis: AnalysisResult | null;
   onClose: () => void;
   // Audit A-03: the PERSISTENT control focus returns to when the receipt
   // closes (App wires the rail's Export button). Never a conditional control
@@ -55,6 +43,7 @@ export function ExportReceiptCard({
   // reset to <body>.
   returnFocusRef?: RefObject<HTMLElement | null>;
 }) {
+  const { settings, track, analysis } = receipt;
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   // Real build stamp for the footer: version · git hash · build time, resolved
   // from the build_info command (same source as the Help build stamp). Absent
@@ -357,7 +346,7 @@ export function ExportReceiptCard({
                 <dt>Mastering target</dt>
                 <dd>
                   <span className="receipt-target-chip">
-                    {masteringTargetLabel(settings.delivery_profile)}
+                    {masteringTargetLabel(settings)}
                   </span>
                 </dd>
               </div>
@@ -730,9 +719,11 @@ function channelLabel(channels: number): string {
 // LUFS ("Streaming · -14.0 LUFS", D11b). The descriptive name stays in the
 // Delivery Profile dropdown where there is room. `custom` (and any profile
 // without a target) shows the name alone rather than inventing a number.
-function masteringTargetLabel(profile: DeliveryProfile): string {
-  const name = DELIVERY_PROFILE_SHORT[profile];
-  const target = DELIVERY_PROFILE_TARGET_LUFS[profile];
+function masteringTargetLabel(settings: MasteringSettings): string {
+  const name = DELIVERY_PROFILE_SHORT[settings.delivery_profile];
+  // The target the render used: the profile's, or for Custom the explicit
+  // one (Standard exports render as Custom at their snapped target).
+  const target = effectiveLoudnessTarget(settings);
   return target != null ? `${name} · ${target.toFixed(1)} LUFS` : name;
 }
 

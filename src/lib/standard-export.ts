@@ -7,7 +7,11 @@
 
 import type { MasteringSettings, QualityCheck } from "../bindings";
 import parity from "../standard-mapping-parity.json";
-import { effectiveLoudnessTarget } from "./effective-settings";
+import {
+  effectiveBitDepth,
+  effectiveLoudnessTarget,
+  effectiveSampleRate,
+} from "./effective-settings";
 import { STANDARD_LOUDNESS } from "./standard-mapping";
 
 export const STANDARD_EXPORT_DELIVERY: {
@@ -55,22 +59,53 @@ function snapStandardTarget(target: number | null): number | null {
   ).lufs;
 }
 
+/// The loudness target Standard delivers: the stored effective target,
+/// clamped and snapped to Low/Medium/High. Beta-fix S3: the highlighted
+/// loudness button, audition and export all read this one value.
+export function standardLoudnessTarget(s: MasteringSettings): number | null {
+  return snapStandardTarget(effectiveLoudnessTarget(s));
+}
+
 /// Wrap the live Standard settings into the known-safe delivery format,
 /// landing the loudness on Standard's Low/Medium/High grid even when the
 /// live settings came back from Advanced with an off-grid profile/target.
 /// Mirrors apps/iphone-native/rust/src/lib.rs::export_settings_for_options
 /// for the fixed delivery recipe.
 export function standardExportSettings(s: MasteringSettings): MasteringSettings {
-  const target = snapStandardTarget(effectiveLoudnessTarget(s));
   return {
     ...s,
     delivery_profile: "custom",
     advanced: {
       ...s.advanced,
-      lufs_offset_db: target,
+      lufs_offset_db: standardLoudnessTarget(s),
       ceiling_dbtp: STANDARD_EXPORT_DELIVERY.ceilingDbtp,
       bit_depth: STANDARD_EXPORT_DELIVERY.bitDepth,
       target_sample_rate: STANDARD_EXPORT_DELIVERY.sampleRate,
+    },
+  };
+}
+
+/// What Standard auditions (beta-fix S3): the export recipe's loudness
+/// target, delivery profile and ceiling, so what you hear in Standard is
+/// landed and limited exactly as Standard exports it. Before S3 audition
+/// sent the raw stored settings, so a Broadcast US profile chosen in
+/// Advanced auditioned at -24 LUFS / -2 dBTP while Standard exported
+/// -14 LUFS / -1 dBTP.
+///
+/// The delivery FORMAT (sample rate, bit depth) is deliberately left as the
+/// stored settings resolve it. The native audition renders the mastered
+/// path at that file rate and precision (output_route::preview_settings and
+/// the play path's `effective_sample_rate`), so swapping in the export's
+/// 44.1 kHz / 24-bit would change how audition itself behaves, not just
+/// which loudness it lands on. Stored settings are never rewritten.
+export function standardAuditionSettings(s: MasteringSettings): MasteringSettings {
+  const exported = standardExportSettings(s);
+  return {
+    ...exported,
+    advanced: {
+      ...exported.advanced,
+      bit_depth: effectiveBitDepth(s),
+      target_sample_rate: effectiveSampleRate(s),
     },
   };
 }

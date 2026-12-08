@@ -83,15 +83,62 @@ function ogg(view: DataView): number | null {
   return null;
 }
 
-function mp4(view: DataView): number | null {
-  if (ascii(view, 4, 4) !== "ftyp") return null;
-  // Find the AudioSampleEntry ("mp4a"); its sample rate is a 16.16 fixed-point
-  // at byte 32 of the box. A moov placed after a large mdat isn't scanned.
-  const end = Math.min(view.byteLength - 36, 4 * 1024 * 1024);
-  for (let i = 4; i < end; i++) {
-    if (ascii(view, i, 4) !== "mp4a") continue;
-    const rate = PLAUSIBLE(view.getUint16(i - 4 + 32, false));
-    if (rate) return rate;
+type Mp4Box = { type: string; body: number; end: number };
+
+/** The boxes laid end to end in [from, to). Stops at the first malformed one. */
+function mp4Boxes(view: DataView, from: number, to: number): Mp4Box[] {
+  const out: Mp4Box[] = [];
+  let at = from;
+  while (at + 8 <= to) {
+    let size = view.getUint32(at, false);
+    let body = at + 8;
+    if (size === 1) {
+      if (at + 16 > to) break;
+      size = view.getUint32(at + 8, false) * 2 ** 32 + view.getUint32(at + 12, false);
+      body = at + 16;
+    } else if (size === 0) {
+      size = to - at;
+    }
+    if (size < body - at || at + size > to) break;
+    out.push({ type: ascii(view, at + 4, 4), body, end: at + size });
+    at += size;
+  }
+  return out;
+}
+
+const mp4Child = (view: DataView, box: Mp4Box | null | undefined, type: string) =>
+  box ? mp4Boxes(view, box.body, box.end).find((b) => b.type === type) ?? null : null;
+
+/** Beta-fix S14: an MP4/M4A's audio rate from its box tree, wherever `moov`
+ *  sits. Returns `undefined` when the file is not MP4 at all, and `null` when
+ *  it is MP4 but the rate cannot be found: never a guess from another format.
+ *  The old probe scanned the first 4 MiB for "mp4a"; with the metadata after a
+ *  large `mdat` it found nothing, and the MP3 probe then read an MP3-like sync
+ *  pattern inside the AAC data and answered 44.1 kHz for a 48 kHz file. */
+function mp4(view: DataView): number | null | undefined {
+  const top = mp4Boxes(view, 0, view.byteLength);
+  if (top.length === 0 || (top[0].type !== "ftyp" && top[0].type !== "moov")) return undefined;
+  const moov = top.find((b) => b.type === "moov");
+  if (!moov) return null;
+  for (const trak of mp4Boxes(view, moov.body, moov.end)) {
+    if (trak.type !== "trak") continue;
+    const mdia = mp4Child(view, trak, "mdia");
+    const hdlr = mp4Child(view, mdia, "hdlr");
+    // hdlr: version/flags (4), pre_defined (4), handler_type (4).
+    if (!hdlr || hdlr.body + 12 > hdlr.end || ascii(view, hdlr.body + 8, 4) !== "soun") continue;
+    // The audio sample entry's rate: 16.16 fixed point, 32 bytes into the entry.
+    const stsd = mp4Child(view, mp4Child(view, mp4Child(view, mdia, "minf"), "stbl"), "stsd");
+    const entry = stsd && stsd.body + 8 <= stsd.end ? mp4Boxes(view, stsd.body + 8, stsd.end)[0] : undefined;
+    const entryStart = entry ? entry.body - 8 : -1;
+    const fromEntry = entry && entryStart + 34 <= entry.end ? PLAUSIBLE(view.getUint16(entryStart + 32, false)) : null;
+    if (fromEntry) return fromEntry;
+    // Fallback: the media header's timescale (v0 at +12, v1 at +20).
+    const mdhd = mp4Child(view, mdia, "mdhd");
+    if (mdhd && mdhd.body + 24 <= mdhd.end) {
+      const at = view.getUint8(mdhd.body) === 1 ? mdhd.body + 20 : mdhd.body + 12;
+      return PLAUSIBLE(view.getUint32(at, false));
+    }
+    return null;
   }
   return null;
 }
@@ -100,10 +147,17 @@ function mp4(view: DataView): number | null {
 export function sniffSampleRate(buffer: ArrayBuffer): number | null {
   const view = new DataView(buffer);
   if (view.byteLength < 12) return null;
-  for (const probe of [wav, aiff, flac, ogg, mp4, mp3]) {
+  for (const probe of [wav, aiff, flac, ogg]) {
     try { const rate = probe(view); if (rate) return rate; } catch { /* keep probing */ }
   }
-  return null;
+  // An MP4 answers for itself: its own rate or unknown, never an MP3 guess.
+  try {
+    const rate = mp4(view);
+    if (rate !== undefined) return rate;
+  } catch {
+    if (ascii(view, 4, 4) === "ftyp") return null;
+  }
+  try { return mp3(view); } catch { return null; }
 }
 
 export type Decoded = { audio: AudioBuffer; fileRate: number | null; decodedRate: number };

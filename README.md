@@ -89,7 +89,7 @@ only human gates:
    enabled only after a by-ear A/B calibration session. Spec:
    `docs/plans/2026-06-12-adaptive-compressor-mvp-spec.md`.
 4. **Public desktop release** (desktop-first, in progress): a free public
-   beta (Mac + Windows together, current candidate v0.9.2) from GitHub
+   beta (Mac + Windows together, current release v0.9.4) from GitHub
    Releases with a cryptographically signed Tauri updater, then a paid 1.0.
    Final pricing and purchase terms remain open. The $0 beta may use ad-hoc/unsigned OS installers
    with clear install guidance; paid Apple notarization and Windows

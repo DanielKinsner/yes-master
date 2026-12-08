@@ -11,7 +11,6 @@ use crate::peak_meter::{
     self,
     pcm::{PcmSource, WavPcm},
 };
-use crate::sample_rate::convert_interleaved;
 use crate::types::*;
 use crate::wav_writer::{
     finalize_never_overwrite, wav_spec, write_samples_into_writer, write_wav_with_cancel,
@@ -662,6 +661,20 @@ pub fn render_album_plan_impl_with_cancel(
     cancel_flag: Option<&AtomicBool>,
     job_id: Option<&str>,
 ) -> CommandResult<AlbumRenderReport> {
+    render_album_plan_staged(request, out_dir, on_progress, cancel_flag, job_id, &|_| {})
+}
+
+/// `render_album_plan_impl_with_cancel` with a stage observer (tests only;
+/// beta-fix S7).
+#[doc(hidden)]
+pub fn render_album_plan_staged(
+    request: &AlbumPlanRenderRequest,
+    out_dir: &Path,
+    on_progress: Option<&dyn Fn(f32)>,
+    cancel_flag: Option<&AtomicBool>,
+    job_id: Option<&str>,
+    on_stage: &dyn Fn(crate::engine::RenderStage),
+) -> CommandResult<AlbumRenderReport> {
     let job_id = job_id
         .map(ToOwned::to_owned)
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
@@ -887,28 +900,29 @@ pub fn render_album_plan_impl_with_cancel(
             let channels_usize = source_channel_count as usize;
             let mut chain =
                 crate::dsp::MasteringChain::new(pcm.sample_rate, channels_usize, &shadowed);
-            const CHUNK_FRAMES: usize = 4096;
-            let chunk_samples = CHUNK_FRAMES * channels_usize;
-            let track_total = samples.len();
-            let mut processed = 0;
             let t_chain = std::time::Instant::now();
-            while processed < track_total {
-                if render_cancelled(cancel_flag) {
-                    return Err(CommandError::Other("album render cancelled".to_string()));
-                }
-                let end = (processed + chunk_samples).min(track_total);
-                chain.process_interleaved(&mut samples[processed..end], channels_usize);
-                processed = end;
-                if let Some(cb) = on_progress {
-                    let within_track = processed as f32 / track_total.max(1) as f32;
-                    let overall = ((i as f32 + within_track) / total_tracks.max(1) as f32).min(1.0);
-                    // ≥1% throttle (F9) — the final 1.0 is emitted once after
-                    // pass 2, so no terminal event is lost to the threshold.
-                    if overall - last_emitted_overall >= 0.01 {
-                        last_emitted_overall = overall;
-                        cb(overall);
+            // Speed hunt 2026-12-08: the threaded offline render Track export
+            // and the Preview LUFS render use; bit-identical to one thread.
+            let rendered = crate::engine::render_chain_offline(
+                &mut chain,
+                &mut samples,
+                channels_usize,
+                cancel_flag,
+                |within_track| {
+                    if let Some(cb) = on_progress {
+                        let overall =
+                            ((i as f32 + within_track) / total_tracks.max(1) as f32).min(1.0);
+                        // ≥1% throttle (F9) — the final 1.0 is emitted once after
+                        // pass 2, so no terminal event is lost to the threshold.
+                        if overall - last_emitted_overall >= 0.01 {
+                            last_emitted_overall = overall;
+                            cb(overall);
+                        }
                     }
-                }
+                },
+            );
+            if rendered.is_err() {
+                return Err(CommandError::Other("album render cancelled".to_string()));
             }
             // RS-09 fix (2026-07-03): drain the limiter's lookahead so each
             // album track keeps its final ~3 ms and stays sample-aligned —
@@ -924,11 +938,13 @@ pub fn render_album_plan_impl_with_cancel(
             // land. `convert_interleaved` would copy even on a match, so guard
             // it to avoid a needless full-buffer clone on already-matching tracks.
             if pcm.sample_rate != album_sample_rate {
-                samples = convert_interleaved(
+                // Beta-fix S7: cancellable (same conversion when not cancelled).
+                samples = crate::sample_rate::convert_interleaved_cancellable(
                     &samples,
                     pcm.sample_rate,
                     album_sample_rate,
                     source_channel_count,
+                    || render_cancelled(cancel_flag),
                 )?;
             }
 
@@ -1056,6 +1072,7 @@ pub fn render_album_plan_impl_with_cancel(
         let album_path = unique_album_path(out_dir, &source_paths)?;
         let spec = wav_spec(album_channels, album_sample_rate, bit_depth)?;
         let mut album_tmp_path = staging.path().join("programme.wav");
+        on_stage(crate::engine::RenderStage::AlbumAssembly);
         assemble_programme(&album_tmp_path, &staged_tracks, request, spec, cancel_flag)?;
         let (programme_frames, upper) = measure_programme(&album_tmp_path, cancel_flag)?;
         // Per-track overrides retain their own ceiling. The programme cannot

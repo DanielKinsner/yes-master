@@ -243,3 +243,38 @@ describe("resolveBandHz / formatHz", () => {
     expect(formatHz(2200)).toBe("2.2k");
   });
 });
+
+describe("the drawn curve is the engine's filter response (beta-fix S12)", () => {
+  /// dB at the drawn curve point nearest `hz`.
+  function drawnDbAt(container: HTMLElement, hz: number): number {
+    const d = container.querySelector(".eq-response-line")!.getAttribute("d")!;
+    const points = Array.from(d.matchAll(/[ML] ([-\d.]+) ([-\d.]+)/g)).map((m) => ({
+      x: Number(m[1]),
+      y: Number(m[2]),
+    }));
+    const target = xForHz(hz);
+    const nearest = points.reduce((a, b) => (Math.abs(b.x - target) < Math.abs(a.x - target) ? b : a));
+    return 12 - ((nearest.y - PAD_TOP) / PLOT_H) * 24;
+  }
+
+  it("shows +6 dB at 1.5 kHz (48 kHz) lifting 1 kHz by ~4.1 dB and 3 kHz by ~2.4 dB", () => {
+    const container = mount({
+      settings: settings({ eq_mid_db: 6 }),
+      onEq: () => {},
+      compact: true,
+      sampleRate: 48_000,
+    });
+    expect(drawnDbAt(container, 1500)).toBeCloseTo(6, 0);
+    expect(Math.abs(drawnDbAt(container, 1000) - 4.11)).toBeLessThan(0.2);
+    expect(Math.abs(drawnDbAt(container, 3000) - 2.43)).toBeLessThan(0.2);
+  });
+
+  it("is flat for an untouched EQ, and the nodes stay where they were", () => {
+    const container = mount({ settings: settings(), onEq: () => {}, compact: true });
+    for (const hz of [30, 200, 1000, 5000, 15000]) {
+      expect(Math.abs(drawnDbAt(container, hz))).toBeLessThan(1e-6);
+    }
+    const node = container.querySelector('[data-band="mid"], .eq-node');
+    expect(node).not.toBeNull();
+  });
+});

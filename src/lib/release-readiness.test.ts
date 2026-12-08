@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
+  BETA_LAUNCHED_AT,
   RELEASE_METADATA,
   RELEASES_INDEX_URL,
   REPO_URL,
@@ -699,12 +700,21 @@ describe("release state model (U5)", () => {
     expect(mac.url).toContain(`_${metadata.version}_`);
     expect(windows.sha256).not.toBe(mac.sha256);
 
-    // Eight weeks, owner decision of September 14: publication plus 56 days.
+    // Eight weeks from launch, owner decision of September 14: the day the
+    // beta opened plus 56 days. Until 0.9.3 this was derived from
+    // `publishedAt`, which was the same day. 0.9.3 was published inside the
+    // running beta (2026-12-03) and the owner kept the end date, so the window
+    // is pinned to the launch date itself: publishing a newer release must not
+    // extend the beta, and neither may an edit to the launch constant.
     const day = 24 * 60 * 60 * 1000;
-    const published = Date.parse(`${metadata.publishedAt}T00:00:00Z`);
+    expect(BETA_LAUNCHED_AT).toBe("2026-11-24");
+    const launched = Date.parse(`${BETA_LAUNCHED_AT}T00:00:00Z`);
     expect(metadata.betaEndsAt).toBe(
-      new Date(published + 56 * day).toISOString().slice(0, 10),
+      new Date(launched + 56 * day).toISOString().slice(0, 10),
     );
+    // The offered release was published inside that window.
+    expect(metadata.publishedAt >= BETA_LAUNCHED_AT).toBe(true);
+    expect(metadata.publishedAt <= metadata.betaEndsAt!).toBe(true);
 
     // Open from publication day through the last day, closed the day after.
     const onPublication = resolveRelease(

@@ -935,6 +935,266 @@
     ],
     "view_by_track_id": {}
   },
+  "recent_session_load": {
+    "autosave_enabled": true,
+    "kept_as": "session.unreadable-20261201T120000Z.json",
+    "state": {
+      "album_arc_kind": "cinematic",
+      "album_bit_depth": 24,
+      "album_intensity": 1.0,
+      "album_intent": {
+        "advanced": {
+          "adaptive_strength": 0.5,
+          "auto_gain_staging": {
+            "enabled": true,
+            "priority": "clean"
+          },
+          "bit_depth": 24,
+          "ceiling_dbtp": -1.0,
+          "compression_density": 0.5,
+          "compression_high_attack_ms": 5.0,
+          "compression_high_ratio": 2.5,
+          "compression_high_release_ms": 90.0,
+          "compression_high_threshold_db": -20.0,
+          "compression_link_stereo": true,
+          "compression_low_attack_ms": 10.0,
+          "compression_low_ratio": 2.0,
+          "compression_low_release_ms": 120.0,
+          "compression_low_threshold_db": -24.0,
+          "compression_mid_attack_ms": 8.0,
+          "compression_mid_ratio": 2.0,
+          "compression_mid_release_ms": 110.0,
+          "compression_mid_threshold_db": -22.0,
+          "compression_mode": "manual",
+          "lufs_offset_db": -12.5,
+          "presence_air": 0.25,
+          "smart_match": {
+            "amount": 0.5,
+            "enabled": true,
+            "reference": {
+              "name": "Wire sample",
+              "spectral_6": {
+                "air": 0.125,
+                "low": 0.25,
+                "low_mid": 0.1875,
+                "mid": 0.1875,
+                "presence": 0.125,
+                "sub": 0.125
+              }
+            }
+          },
+          "source_profile": {
+            "dynamic_range_lu": 8.5,
+            "dynamic_range_p95_p10_db": 9.5,
+            "spectral_6": {
+              "air": 0.125,
+              "low": 0.25,
+              "low_mid": 0.1875,
+              "mid": 0.1875,
+              "presence": 0.125,
+              "sub": 0.125
+            },
+            "stereo_correlation": 0.5,
+            "stereo_width": 0.5
+          },
+          "target_sample_rate": 48000,
+          "warmth": 0.25,
+          "width": 1.25
+        },
+        "album": {
+          "arc": {
+            "kind": "preset",
+            "preset": "cinematic"
+          },
+          "delivery_bit_depth": 24,
+          "delivery_sample_rate": 48000,
+          "intensity": 1.0,
+          "title": "Wire Sample",
+          "tracks": [
+            {
+              "album_character": "heavy-djent",
+              "arc_lufs_offset_db": -1.5,
+              "intensity_scale": 1.0,
+              "position": 1,
+              "role": "opener",
+              "role_locked": true,
+              "track_id": "wire-sample"
+            }
+          ],
+          "transitions": [
+            {
+              "duration_seconds": 1.5,
+              "kind": "gap"
+            }
+          ]
+        },
+        "delivery_profile": "custom",
+        "eq_bands": {
+          "high_hz": 6000.0,
+          "high_mid_hz": 3500.0,
+          "low_hz": 200.0,
+          "low_mid_hz": 400.0,
+          "mid_hz": 1500.0,
+          "sparkle_hz": 12000.0,
+          "sub_hz": 80.0
+        },
+        "eq_high_db": 0.0,
+        "eq_high_mid_db": 0.0,
+        "eq_low_db": 0.0,
+        "eq_low_mid_db": 0.0,
+        "eq_mid_db": 0.0,
+        "eq_sparkle_db": 0.0,
+        "eq_sub_db": 0.0,
+        "input_gain_db": 0.0,
+        "intensity": 0.5,
+        "output_gain_db": 0.0,
+        "preset": {
+          "kind": "universal"
+        },
+        "source_lufs_integrated": -12.5,
+        "volume_match": false
+      },
+      "album_sample_rate": 48000,
+      "album_title": "Wire Sample",
+      "last_saved_iso": "2026-06-09T00:00:00+00:00",
+      "mode": "track",
+      "schema_version": 1,
+      "selected_track_id": "wire-sample",
+      "track_order": [
+        "wire-sample"
+      ],
+      "track_override_album": [
+        "wire-sample"
+      ],
+      "track_settings": {
+        "wire-sample": {
+          "advanced": {
+            "adaptive_strength": 0.5,
+            "auto_gain_staging": {
+              "enabled": true,
+              "priority": "clean"
+            },
+            "bit_depth": 24,
+            "ceiling_dbtp": -1.0,
+            "compression_density": 0.5,
+            "compression_high_attack_ms": 5.0,
+            "compression_high_ratio": 2.5,
+            "compression_high_release_ms": 90.0,
+            "compression_high_threshold_db": -20.0,
+            "compression_link_stereo": true,
+            "compression_low_attack_ms": 10.0,
+            "compression_low_ratio": 2.0,
+            "compression_low_release_ms": 120.0,
+            "compression_low_threshold_db": -24.0,
+            "compression_mid_attack_ms": 8.0,
+            "compression_mid_ratio": 2.0,
+            "compression_mid_release_ms": 110.0,
+            "compression_mid_threshold_db": -22.0,
+            "compression_mode": "manual",
+            "lufs_offset_db": -12.5,
+            "presence_air": 0.25,
+            "smart_match": {
+              "amount": 0.5,
+              "enabled": true,
+              "reference": {
+                "name": "Wire sample",
+                "spectral_6": {
+                  "air": 0.125,
+                  "low": 0.25,
+                  "low_mid": 0.1875,
+                  "mid": 0.1875,
+                  "presence": 0.125,
+                  "sub": 0.125
+                }
+              }
+            },
+            "source_profile": {
+              "dynamic_range_lu": 8.5,
+              "dynamic_range_p95_p10_db": 9.5,
+              "spectral_6": {
+                "air": 0.125,
+                "low": 0.25,
+                "low_mid": 0.1875,
+                "mid": 0.1875,
+                "presence": 0.125,
+                "sub": 0.125
+              },
+              "stereo_correlation": 0.5,
+              "stereo_width": 0.5
+            },
+            "target_sample_rate": 48000,
+            "warmth": 0.25,
+            "width": 1.25
+          },
+          "album": {
+            "arc": {
+              "kind": "preset",
+              "preset": "cinematic"
+            },
+            "delivery_bit_depth": 24,
+            "delivery_sample_rate": 48000,
+            "intensity": 1.0,
+            "title": "Wire Sample",
+            "tracks": [
+              {
+                "album_character": "heavy-djent",
+                "arc_lufs_offset_db": -1.5,
+                "intensity_scale": 1.0,
+                "position": 1,
+                "role": "opener",
+                "role_locked": true,
+                "track_id": "wire-sample"
+              }
+            ],
+            "transitions": [
+              {
+                "duration_seconds": 1.5,
+                "kind": "gap"
+              }
+            ]
+          },
+          "delivery_profile": "custom",
+          "eq_bands": {
+            "high_hz": 6000.0,
+            "high_mid_hz": 3500.0,
+            "low_hz": 200.0,
+            "low_mid_hz": 400.0,
+            "mid_hz": 1500.0,
+            "sparkle_hz": 12000.0,
+            "sub_hz": 80.0
+          },
+          "eq_high_db": 0.0,
+          "eq_high_mid_db": 0.0,
+          "eq_low_db": 0.0,
+          "eq_low_mid_db": 0.0,
+          "eq_mid_db": 0.0,
+          "eq_sparkle_db": 0.0,
+          "eq_sub_db": 0.0,
+          "input_gain_db": 0.0,
+          "intensity": 0.5,
+          "output_gain_db": 0.0,
+          "preset": {
+            "kind": "universal"
+          },
+          "source_lufs_integrated": -12.5,
+          "volume_match": false
+        }
+      },
+      "tracks": [
+        {
+          "channels": 2,
+          "display_name": "wire-sample",
+          "duration_seconds": 1.0,
+          "id": "wire-sample",
+          "path": "C:/music/wire-sample.wav",
+          "sample_rate": 44100,
+          "source_format": "wav"
+        }
+      ],
+      "view_by_track_id": {}
+    },
+    "status": "unreadable"
+  },
   "render_job": {
     "delivered_format": {
       "bit_depth": 24,

@@ -18,6 +18,13 @@ deepened: 2026-07-24
 
 # YES Master Public Beta Quality Program
 
+> **December 7 preview speed:** each Preview LUFS edit settles about 1.7×
+> sooner on ordinary songs and 2.8× on a 96 kHz file, with bit-identical
+> landing gains (limiter envelope scan, budgeted render threads, same-rate
+> device facts, overlapped checks). On branch `claude/preview-lufs-speed`, not
+> merged; owner hand check and the provisional-level choice remain. See
+> [open threads](../OPEN_THREADS_AND_DECISIONS.md).
+
 > **September 22 resumed Mac completion:** pulled newer main before testing.
 > The previously postponed native/offline journeys now pass. Fixed an actual
 > off-screen startup race and verified clean installed ARM build `9379feb`

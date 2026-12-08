@@ -1,0 +1,37 @@
+R7 AFTER the fix
+commit: 1cdd631 + the R7 fix and tests (committed as the R7 commit)
+command: npx vitest run --config vite.config.ts src/components/RightRail.test.tsx -t repair R7 --reporter=verbose
+output:
+
+ RUN  v4.1.12 C:/Users/SM - Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815
+
+ ↓ src/components/RightRail.test.tsx > MasterOutPanel > does not show source analysis as live output while idle
+ ↓ src/components/RightRail.test.tsx > MasterOutPanel > shows live playback tick values only while playing
+ ↓ src/components/RightRail.test.tsx > MasterOutPanel > renders a peak-hold pip per channel while playing
+ ↓ src/components/RightRail.test.tsx > MasterOutPanel > hides the peak-hold pip while idle
+ ↓ src/components/RightRail.test.tsx > MasterOutPanel > flags a hold above the -1 dBFS ceiling
+ ↓ src/components/RightRail.test.tsx > MasterOutPanel > uses simpler readout labels in Standard mode
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > keeps the primary action as Export Master when current checks are clean
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > labels the primary action Export With Review when source checks warn
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > opens review instead of exporting when warnings are present
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > exports from the review panel when the user chooses Export Anyway
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > does not double-fire Export Anyway while an export is already in flight (§6)
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > exports immediately when current checks are clean
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > uses the Album export action directly in album mode
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > shows render progress with a cancel action while exporting
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > says Finishing… (not 100%) and keeps Cancel while the export is still writing (beta-fix S7)
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > offers only export actions in track mode
+ ↓ src/components/RightRail.test.tsx > RightRail source checks > offers only export actions in album mode
+ ✓ src/components/RightRail.test.tsx > Export With Review keeps keyboard focus inside (repair R7) > Tab and Shift+Tab cycle inside the dialog and never reach the page behind 56ms
+ ✓ src/components/RightRail.test.tsx > Export With Review keeps keyboard focus inside (repair R7) > Escape means Adjust Settings and focus returns to Export With Review 15ms
+ ✓ src/components/RightRail.test.tsx > Export With Review keeps keyboard focus inside (repair R7) > Adjust Settings returns focus to Export With Review 15ms
+ ↓ src/components/RightRail.test.tsx > MasterOutPanel landing note > shows the landing note while the corrective gain is pending
+ ↓ src/components/RightRail.test.tsx > MasterOutPanel landing note > hides the note once the landing has settled (and by default)
+ ↓ src/components/RightRail.test.tsx > RightRail export-in-progress tooltip (Q27) > explains the disabled export button while an export is running
+
+ Test Files  1 passed (1)
+      Tests  3 passed | 20 skipped (23)
+   Start at  11:58:00
+   Duration  990ms (transform 108ms, setup 26ms, import 130ms, tests 87ms, environment 601ms)
+
+exit 0

@@ -1,0 +1,53 @@
+R2 BEFORE the fix
+commit: ff6c989 (project.rs recovery code unchanged since S1 0829c4c) + the R2 tests (uncommitted)
+command: bash -c cd src-tauri && cargo +stable test --target-dir target/codex-rc --lib project::tests
+output:
+   Compiling yes-master v0.9.2 (C:\Users\SM - Dan\Documents\GitHub\yes-master\.claude\worktrees\beta-fixes-90f815\src-tauri)
+    Finished `test` profile [optimized + debuginfo] target(s) in 3.93s
+     Running unittests src\lib.rs (target/codex-rc\debug\build\yes-master/09945011b78926b0\out\yes_master_lib-09945011b78926b0.exe)
+
+running 17 tests
+test project::tests::copy_names_are_recognised_strictly ... ok
+test project::tests::session_tmp_path_is_unique_and_adjacent_to_target ... ok
+test project::tests::non_finite_state_is_refused_at_save_instead_of_writing_unloadable_json ... ok
+test project::tests::autosave_is_refused_until_the_startup_load_has_decided ... ok
+test project::tests::a_copy_that_is_not_there_afterwards_is_not_reported_and_autosave_stays_off ... FAILED
+test project::tests::recent_session_reports_none_and_opens_the_gate_when_there_is_no_autosave ... ok
+test project::tests::when_no_copy_can_be_made_autosave_stays_off_and_the_original_is_untouched ... ok
+test project::tests::a_second_copy_in_the_same_second_gets_a_counter_and_keeps_the_first ... ok
+test project::tests::recent_session_restores_a_supported_autosave_and_leaves_it_in_place ... ok
+test project::tests::an_autosave_with_an_unsupported_schema_is_kept_aside_too ... ok
+test project::tests::view_by_track_id_round_trips_and_defaults_for_older_sessions ... ok
+test project::tests::selected_track_id_round_trips_and_defaults_for_older_sessions ... ok
+test project::tests::the_copy_made_now_survives_pruning_when_older_copies_are_dated_later ... FAILED
+test project::tests::an_unreadable_autosave_is_kept_byte_for_byte_and_survives_the_next_autosave ... ok
+test project::tests::out_of_f32_range_floats_in_the_file_load_clamped_and_finite ... ok
+test project::tests::only_the_newest_three_copies_are_kept_and_other_files_are_never_touched ... ok
+test project::tests::concurrent_distinct_project_saves_do_not_collide_on_tmp_file ... ok
+
+failures:
+
+---- project::tests::a_copy_that_is_not_there_afterwards_is_not_reported_and_autosave_stays_off stdout ----
+[ERROR] autosaved session unreadable: session parse: expected ident at line 1 column 2
+[WARN] autosave that could not be reopened kept as session.unreadable-20261201T120000Z.json
+
+thread 'project::tests::a_copy_that_is_not_there_afterwards_is_not_reported_and_autosave_stays_off' (42160) panicked at src\project.rs:760:9:
+assertion failed: load.kept_as.is_none()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- project::tests::the_copy_made_now_survives_pruning_when_older_copies_are_dated_later stdout ----
+[ERROR] autosaved session unreadable: session parse: expected ident at line 1 column 2
+[WARN] autosave that could not be reopened kept as session.unreadable-20261201T120000Z.json
+
+thread 'project::tests::the_copy_made_now_survives_pruning_when_older_copies_are_dated_later' (46924) panicked at src\project.rs:734:51:
+the promised copy exists: Os { code: 2, kind: NotFound, message: "The system cannot find the file specified." }
+
+
+failures:
+    project::tests::a_copy_that_is_not_there_afterwards_is_not_reported_and_autosave_stays_off
+    project::tests::the_copy_made_now_survives_pruning_when_older_copies_are_dated_later
+
+test result: FAILED. 15 passed; 2 failed; 0 ignored; 0 measured; 536 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `--lib`
+exit 101

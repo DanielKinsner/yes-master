@@ -121,68 +121,106 @@ pub(crate) fn analyze_one_with_progress(
     if pcm.samples.is_empty() {
         return Err(CommandError::Decode("no samples decoded".to_string()));
     }
+    let spare = crate::peak_meter::lease_offline_workers(3);
+    analyze_decoded(track_id, &pcm, deep, progress, spare.extra())
+}
 
-    progress(0.35, "Checking dynamics");
-    let SourceLevel {
-        lufs_integrated,
-        lra,
-        true_peak_dbtp,
-    } = measure_source_level(&pcm.samples, pcm.sample_rate, pcm.channels)?;
+/// Everything `analyze_one_with_progress` measures, from decoded PCM, with up
+/// to `spare_threads` helper threads (tests pass exact counts).
+pub(crate) fn analyze_decoded(
+    track_id: TrackId,
+    pcm: &crate::decode::DecodedPcm,
+    deep: bool,
+    progress: &dyn Fn(f32, &'static str),
+    spare_threads: usize,
+) -> CommandResult<AnalysisResult> {
+    // The whole-song measurements below are independent pure functions of the
+    // decoded samples. Up to three of them run on spare threads from the
+    // shared offline budget (logical cores minus two, at most 16); with none
+    // spare, each runs here at its original place in this sequence. Either
+    // way every value is computed by the same code from the same samples, so
+    // the result is identical; only the wall clock changes.
+    let samples = &pcm.samples[..];
+    let (rate, channels) = (pcm.sample_rate, pcm.channels as usize);
+    let (
+        SourceLevel {
+            lufs_integrated,
+            lra,
+            true_peak_dbtp,
+        },
+        lufs_short_term_max_3s,
+        (spectral_balance_6band, bands31),
+        stereo_width,
+        spectral_balance,
+        transient_density,
+        transient_flux,
+        stereo_correlation,
+        dynamic_range_p95_p10_db,
+        windows,
+    ) = std::thread::scope(|scope| {
+        progress(0.35, "Checking dynamics");
+        let loudness = Stage::start(scope, spare_threads >= 1, || {
+            measure_source_level(samples, rate, pcm.channels)
+        });
+        progress(0.55, "Evaluating stereo field");
+        let stereo_width = compute_stereo_width(samples, channels);
+        let spectral_balance = compute_spectral_balance(samples, rate, channels);
+        let transient_density = compute_transient_density(samples, channels);
 
-    progress(0.55, "Evaluating stereo field");
-    let stereo_width = compute_stereo_width(&pcm.samples, pcm.channels as usize);
-    let spectral_balance =
-        compute_spectral_balance(&pcm.samples, pcm.sample_rate, pcm.channels as usize);
-    let transient_density = compute_transient_density(&pcm.samples, pcm.channels as usize);
+        progress(0.65, "Reading tonal balance");
+        // Phase A5: richer measurements. All Optional — they degrade
+        // gracefully when the signal is too short or silent. The 6-band
+        // balance and (for deep analysis) the 31-band curve come from one
+        // shared Welch pass.
+        let welch = Stage::start(scope, spare_threads >= 2, || {
+            welch_band_balances(samples, rate, channels, true, deep)
+        });
+        let short_term = Stage::start(scope, spare_threads >= 3, || {
+            compute_short_term_max_lufs(samples, rate, pcm.channels)
+        });
+        let transient_flux = compute_transient_flux(samples, rate, channels);
+        let stereo_correlation = compute_stereo_correlation(samples, channels);
+        let dynamic_range_p95_p10_db = compute_dynamic_range_p95_p10(samples, rate, channels);
 
-    progress(0.65, "Reading tonal balance");
-    // Phase A5: richer measurements. All Optional — they degrade
-    // gracefully when the signal is too short or silent.
-    let spectral_balance_6band =
-        compute_spectral_balance_6band(&pcm.samples, pcm.sample_rate, pcm.channels as usize);
-    let transient_flux =
-        compute_transient_flux(&pcm.samples, pcm.sample_rate, pcm.channels as usize);
-    let stereo_correlation = compute_stereo_correlation(&pcm.samples, pcm.channels as usize);
-    let dynamic_range_p95_p10_db =
-        compute_dynamic_range_p95_p10(&pcm.samples, pcm.sample_rate, pcm.channels as usize);
-    let lufs_short_term_max_3s =
-        compute_short_term_max_lufs(&pcm.samples, pcm.sample_rate, pcm.channels);
+        progress(0.8, "Building mastering context");
+        // Tier-2 Phase A: dual-resolution deep analysis (additive; never on the wire).
+        // Task 9: callers can still pass `deep == false` for low-cost/mobile-lite
+        // analysis, but desktop and the current iPhone native bridge both use the
+        // deep-capable path when they need adaptive render/live parity.
+        // Sub-progress across the windowed scan: 0.8 → 0.98 so the bar moves
+        // through the most expensive stage instead of parking at 80%.
+        let windows = deep.then(|| {
+            crate::deep_analysis::scan_windows_with_progress(samples, rate, channels, &mut |frac| {
+                progress(
+                    0.8 + 0.18 * frac.clamp(0.0, 1.0),
+                    "Building mastering context",
+                )
+            })
+        });
+        Ok::<_, CommandError>((
+            loudness.join()?,
+            short_term.join(),
+            welch.join(),
+            stereo_width,
+            spectral_balance,
+            transient_density,
+            transient_flux,
+            stereo_correlation,
+            dynamic_range_p95_p10_db,
+            windows,
+        ))
+    })?;
     let energy_density_score = compute_energy_density_score(
         lufs_integrated,
         spectral_balance_6band.as_ref(),
         dynamic_range_p95_p10_db,
         transient_flux,
     );
-
-    progress(0.8, "Building mastering context");
-    // Tier-2 Phase A: dual-resolution deep analysis (additive; never on the wire).
-    // Task 9: callers can still pass `deep == false` for low-cost/mobile-lite
-    // analysis, but desktop and the current iPhone native bridge both use the
-    // deep-capable path when they need adaptive render/live parity.
-    let deep_analysis = if deep {
-        let bands31 =
-            compute_spectral_balance_31band(&pcm.samples, pcm.sample_rate, pcm.channels as usize);
-        // Sub-progress across the windowed scan: 0.8 → 0.98 so the bar moves
-        // through the most expensive stage instead of parking at 80%.
-        let windows = crate::deep_analysis::scan_windows_with_progress(
-            &pcm.samples,
-            pcm.sample_rate,
-            pcm.channels as usize,
-            &mut |frac| {
-                progress(
-                    0.8 + 0.18 * frac.clamp(0.0, 1.0),
-                    "Building mastering context",
-                )
-            },
-        );
-        match bands31 {
-            Some(bands) if !windows.is_empty() => Some(std::sync::Arc::new(
-                crate::deep_analysis::DeepAnalysis::from_parts(bands, windows),
-            )),
-            _ => None, // too short / silent -> DeepAnalysis absent (SourceProfile still derives)
-        }
-    } else {
-        None
+    let deep_analysis = match (bands31, windows) {
+        (Some(bands), Some(windows)) if !windows.is_empty() => Some(std::sync::Arc::new(
+            crate::deep_analysis::DeepAnalysis::from_parts(bands, windows),
+        )),
+        _ => None, // not requested / too short / silent -> DeepAnalysis absent (SourceProfile still derives)
     };
 
     // Prefer the true 3 s short-term max from ebur128 Mode::S when
@@ -258,6 +296,58 @@ pub(crate) fn analyze_one_with_progress(
         energy_density_score,
         deep_analysis,
     })
+}
+
+/// One analysis measurement: running on a scoped helper thread, or already
+/// computed on the calling thread (no spare thread, or none could start).
+enum Stage<'scope, T> {
+    Running(std::thread::ScopedJoinHandle<'scope, T>),
+    Done(T),
+}
+
+impl<'scope, T: Send + 'scope> Stage<'scope, T> {
+    fn start<'env, F>(scope: &'scope std::thread::Scope<'scope, 'env>, spawn: bool, work: F) -> Self
+    where
+        F: FnOnce() -> T + Send + 'scope,
+    {
+        if !spawn {
+            return Self::Done(work());
+        }
+        // `spawn_scoped` hands `work` back only by running it, so keep a
+        // fallback path that never loses the measurement: if the thread
+        // cannot start, run the same closure here.
+        let slot = std::sync::Arc::new(std::sync::Mutex::new(Some(work)));
+        let helper_slot = slot.clone();
+        match std::thread::Builder::new()
+            .name("analysis-stage".into())
+            .spawn_scoped(scope, move || {
+                let work = helper_slot
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take()
+                    .expect("stage runs once");
+                work()
+            }) {
+            Ok(handle) => Self::Running(handle),
+            Err(_) => {
+                let work = slot
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take()
+                    .expect("stage runs once");
+                Self::Done(work())
+            }
+        }
+    }
+
+    fn join(self) -> T {
+        match self {
+            Self::Running(handle) => handle
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            Self::Done(value) => value,
+        }
+    }
 }
 
 fn infer_role(
@@ -419,15 +509,54 @@ pub(crate) fn third_octave_band(freq: f32) -> Option<usize> {
 /// signal is too short for a meaningful FFT (< 1024 frames after
 /// power-of-two truncation) or has no energy.
 // NOTE: byte-exact/golden-pinned (see spectral_balance_6band_is_byte_exact_golden).
-// The 31-band sibling is a deliberate copy, not a shared abstraction — keep them
-// separate.
+// Speed hunt 2026-12-08: computed by the shared Welch pass below, which is held
+// to the original standalone loop bit for bit by
+// `welch_pass_matches_the_original_band_loops_exactly`.
 pub(crate) fn compute_spectral_balance_6band(
     samples: &[f32],
     sample_rate: u32,
     channels: usize,
 ) -> Option<crate::types::SpectralBalance6> {
-    if channels == 0 || samples.is_empty() || sample_rate == 0 {
-        return None;
+    welch_band_balances(samples, sample_rate, channels, true, false).0
+}
+
+/// 31-band one-third-octave tonal curve: the same Welch sliding-window FFT as
+/// `compute_spectral_balance_6band`, accumulating per-bin power into
+/// one-third-octave bands (via `third_octave_band`) and normalizing to a fixed
+/// `[f32; 31]` summing to ~1. This is the finer-resolution whole-track tonal
+/// curve for `DeepAnalysis` (Phase A long-pass; backend-internal — never
+/// serialized).
+// Analysis now takes the 31-band curve from the shared pass; the standalone
+// reading stays for the tests and research callers.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn compute_spectral_balance_31band(
+    samples: &[f32],
+    sample_rate: u32,
+    channels: usize,
+) -> Option<[f32; 31]> {
+    welch_band_balances(samples, sample_rate, channels, false, true).1
+}
+
+/// Both whole-track Welch readings (6-band balance, 31-band curve).
+///
+/// The two used to be standalone copies of one loop, so analysis transformed
+/// every window of the song twice with the same FFT. This pass transforms each
+/// window once and feeds both band sums. It keeps every arithmetic step of the
+/// original loops: the same FFT plan size, the same Hann weights (now looked up
+/// from a table built with the original expression), the same bin-to-band
+/// decisions (likewise tabulated), and each band sum still adds the same
+/// per-bin powers in the same window, channel and bin order. The results are
+/// therefore bit-identical to the original loops, which the tests keep as a
+/// reference.
+pub(crate) fn welch_band_balances(
+    samples: &[f32],
+    sample_rate: u32,
+    channels: usize,
+    want_6band: bool,
+    want_31band: bool,
+) -> (Option<crate::types::SpectralBalance6>, Option<[f32; 31]>) {
+    if channels == 0 || samples.is_empty() || sample_rate == 0 || !(want_6band || want_31band) {
+        return (None, None);
     }
     let total_frames = samples.len() / channels;
     // Welch-style WHOLE-TRACK average. The largest power-of-two window <= the
@@ -444,7 +573,7 @@ pub(crate) fn compute_spectral_balance_6band(
         fft_size *= 2;
     }
     if fft_size < 1024 {
-        return None;
+        return (None, None);
     }
 
     use rustfft::num_complex::Complex;
@@ -454,22 +583,53 @@ pub(crate) fn compute_spectral_balance_6band(
 
     let bins = fft_size / 2;
     let bin_hz = sample_rate as f32 / fft_size as f32;
+    let two_pi = 2.0 * std::f32::consts::PI;
+    // Hann window — reduces spectral leakage. Same expression per index as the
+    // original per-sample computation, evaluated once per index.
+    let window: Vec<f32> = (0..fft_size)
+        .map(|i| 0.5 * (1.0 - (two_pi * i as f32 / (fft_size as f32 - 1.0)).cos()))
+        .collect();
+    // Bin -> band decisions, made with the original per-bin expressions.
+    // `NO_BAND` drops the bin, as the original `continue` did.
+    const NO_BAND: u8 = u8::MAX;
     // Edge frequencies for the 6 bands (sub / low / low_mid / mid /
     // presence / air). Top edge clamped to min(Nyquist, 16 kHz).
     let top = (sample_rate as f32 / 2.0).min(16_000.0);
     let edges = [20.0, 80.0, 250.0, 800.0, 2500.0, 6500.0, top];
-    let two_pi = 2.0 * std::f32::consts::PI;
+    let band6: Vec<u8> = (0..bins)
+        .map(|bin| {
+            let freq = bin as f32 * bin_hz;
+            if freq >= edges[0] && freq < edges[1] {
+                0
+            } else if freq >= edges[1] && freq < edges[2] {
+                1
+            } else if freq >= edges[2] && freq < edges[3] {
+                2
+            } else if freq >= edges[3] && freq < edges[4] {
+                3
+            } else if freq >= edges[4] && freq < edges[5] {
+                4
+            } else if freq >= edges[5] && freq < edges[6] {
+                5
+            } else {
+                NO_BAND
+            }
+        })
+        .collect();
+    let band31: Vec<u8> = (0..bins)
+        .map(|bin| third_octave_band(bin as f32 * bin_hz).map_or(NO_BAND, |idx| idx as u8))
+        .collect();
+
     let hop = (fft_size / 2).max(1);
-    let mut bands = [0.0_f64; 6];
+    let mut bands6 = [0.0_f64; 6];
+    let mut bands31 = [0.0_f64; 31];
     let mut buf: Vec<Complex<f32>> = Vec::with_capacity(fft_size);
     let mut start = 0_usize;
     while start + fft_size <= total_frames {
         for channel in 0..channels {
             buf.clear();
-            for i in 0..fft_size {
+            for (i, &w) in window.iter().enumerate() {
                 let mono = samples[(start + i) * channels + channel];
-                // Hann window — reduces spectral leakage.
-                let w = 0.5 * (1.0 - (two_pi * i as f32 / (fft_size as f32 - 1.0)).cos());
                 buf.push(Complex {
                     re: mono * w,
                     im: 0.0,
@@ -477,110 +637,49 @@ pub(crate) fn compute_spectral_balance_6band(
             }
             fft.process(&mut buf);
             for (bin, c) in buf.iter().copied().enumerate().take(bins).skip(1) {
-                let freq = bin as f32 * bin_hz;
-                let idx = if freq >= edges[0] && freq < edges[1] {
-                    0
-                } else if freq >= edges[1] && freq < edges[2] {
-                    1
-                } else if freq >= edges[2] && freq < edges[3] {
-                    2
-                } else if freq >= edges[3] && freq < edges[4] {
-                    3
-                } else if freq >= edges[4] && freq < edges[5] {
-                    4
-                } else if freq >= edges[5] && freq < edges[6] {
-                    5
-                } else {
-                    continue;
-                };
-                bands[idx] += (c.re as f64) * (c.re as f64) + (c.im as f64) * (c.im as f64);
+                let power = (c.re as f64) * (c.re as f64) + (c.im as f64) * (c.im as f64);
+                if want_6band {
+                    let idx = band6[bin];
+                    if idx != NO_BAND {
+                        bands6[usize::from(idx)] += power;
+                    }
+                }
+                if want_31band {
+                    let idx = band31[bin];
+                    if idx != NO_BAND {
+                        bands31[usize::from(idx)] += power;
+                    }
+                }
             }
         }
         start += hop;
     }
-    let total: f64 = bands.iter().sum();
-    if total <= 1.0e-12 {
-        return None;
-    }
-    Some(crate::types::SpectralBalance6 {
-        sub: (bands[0] / total) as f32,
-        low: (bands[1] / total) as f32,
-        low_mid: (bands[2] / total) as f32,
-        mid: (bands[3] / total) as f32,
-        presence: (bands[4] / total) as f32,
-        air: (bands[5] / total) as f32,
-    })
-}
-
-/// 31-band one-third-octave tonal curve. Mirrors `compute_spectral_balance_6band`'s
-/// Welch sliding-window FFT pass verbatim, but accumulates per-bin power into
-/// one-third-octave bands (via `third_octave_band`) and normalizes to a fixed
-/// `[f32; 31]` summing to ~1. This is the finer-resolution whole-track tonal curve
-/// for `DeepAnalysis` (Phase A long-pass; backend-internal — never serialized).
-// Deliberately a standalone copy of the 6-band Welch loop — do NOT factor the two
-// together: compute_spectral_balance_6band is byte-exact/golden-pinned and shared
-// extraction would risk silent byte-drift.
-pub(crate) fn compute_spectral_balance_31band(
-    samples: &[f32],
-    sample_rate: u32,
-    channels: usize,
-) -> Option<[f32; 31]> {
-    if channels == 0 || samples.is_empty() || sample_rate == 0 {
-        return None;
-    }
-    let total_frames = samples.len() / channels;
-    let mut fft_size = 1_usize;
-    while fft_size * 2 <= total_frames && fft_size < 1 << 18 {
-        fft_size *= 2;
-    }
-    if fft_size < 1024 {
-        return None;
-    }
-
-    use rustfft::num_complex::Complex;
-    use rustfft::FftPlanner;
-    let mut planner = FftPlanner::<f32>::new();
-    let fft = planner.plan_fft_forward(fft_size);
-
-    let bins = fft_size / 2;
-    let bin_hz = sample_rate as f32 / fft_size as f32;
-    let two_pi = 2.0 * std::f32::consts::PI;
-    let hop = (fft_size / 2).max(1);
-    let mut bands = [0.0_f64; 31];
-    let mut buf: Vec<Complex<f32>> = Vec::with_capacity(fft_size);
-    let mut start = 0_usize;
-    while start + fft_size <= total_frames {
-        for channel in 0..channels {
-            buf.clear();
-            for i in 0..fft_size {
-                let mono = samples[(start + i) * channels + channel];
-                // Hann window — reduces spectral leakage.
-                let w = 0.5 * (1.0 - (two_pi * i as f32 / (fft_size as f32 - 1.0)).cos());
-                buf.push(Complex {
-                    re: mono * w,
-                    im: 0.0,
-                });
-            }
-            fft.process(&mut buf);
-            for (bin, c) in buf.iter().copied().enumerate().take(bins).skip(1) {
-                let freq = bin as f32 * bin_hz;
-                let Some(idx) = third_octave_band(freq) else {
-                    continue;
-                };
-                bands[idx] += (c.re as f64) * (c.re as f64) + (c.im as f64) * (c.im as f64);
-            }
-        }
-        start += hop;
-    }
-    let total: f64 = bands.iter().sum();
-    if total <= 1.0e-12 {
-        return None;
-    }
-    let mut out = [0.0_f32; 31];
-    for (o, b) in out.iter_mut().zip(bands.iter()) {
-        *o = (*b / total) as f32;
-    }
-    Some(out)
+    let six = want_6band
+        .then(|| {
+            let total: f64 = bands6.iter().sum();
+            (total > 1.0e-12).then(|| crate::types::SpectralBalance6 {
+                sub: (bands6[0] / total) as f32,
+                low: (bands6[1] / total) as f32,
+                low_mid: (bands6[2] / total) as f32,
+                mid: (bands6[3] / total) as f32,
+                presence: (bands6[4] / total) as f32,
+                air: (bands6[5] / total) as f32,
+            })
+        })
+        .flatten();
+    let thirty_one = want_31band
+        .then(|| {
+            let total: f64 = bands31.iter().sum();
+            (total > 1.0e-12).then(|| {
+                let mut out = [0.0_f32; 31];
+                for (o, b) in out.iter_mut().zip(bands31.iter()) {
+                    *o = (*b / total) as f32;
+                }
+                out
+            })
+        })
+        .flatten();
+    (six, thirty_one)
 }
 
 /// Pearson correlation between L and R channels. `None` for mono.
@@ -666,7 +765,11 @@ pub(crate) fn compute_dynamic_range_p95_p10(
 /// Maximum short-term LUFS via ebur128 Mode::S (3 s sliding window).
 /// Feeds the signal in ~100 ms chunks and samples loudness_shortterm()
 /// at each boundary, returning the max.
-fn compute_short_term_max_lufs(samples: &[f32], sample_rate: u32, channels: u16) -> Option<f32> {
+pub(crate) fn compute_short_term_max_lufs(
+    samples: &[f32],
+    sample_rate: u32,
+    channels: u16,
+) -> Option<f32> {
     if samples.is_empty() || channels == 0 {
         return None;
     }
@@ -774,7 +877,7 @@ pub(crate) fn compute_energy_density_score(
     )
 }
 
-fn compute_transient_density(samples: &[f32], channels: usize) -> f32 {
+pub(crate) fn compute_transient_density(samples: &[f32], channels: usize) -> f32 {
     if samples.is_empty() || channels == 0 {
         return 0.0;
     }
@@ -804,8 +907,608 @@ fn compute_transient_density(samples: &[f32], channels: usize) -> f32 {
 }
 
 #[cfg(test)]
+mod reference_welch {
+    //! The original standalone Welch loops (before 2026-12-08), kept verbatim as
+    //! the exactness reference for `welch_band_balances`.
+    use super::third_octave_band;
+
+    /// 6-band spectral balance via Hann-windowed FFT. Returns `None` if the
+    /// signal is too short for a meaningful FFT (< 1024 frames after
+    /// power-of-two truncation) or has no energy.
+    // NOTE: byte-exact/golden-pinned (see spectral_balance_6band_is_byte_exact_golden).
+    // The 31-band sibling is a deliberate copy, not a shared abstraction — keep them
+    // separate.
+    pub(super) fn reference_spectral_balance_6band(
+        samples: &[f32],
+        sample_rate: u32,
+        channels: usize,
+    ) -> Option<crate::types::SpectralBalance6> {
+        if channels == 0 || samples.is_empty() || sample_rate == 0 {
+            return None;
+        }
+        let total_frames = samples.len() / channels;
+        // Welch-style WHOLE-TRACK average. The largest power-of-two window <= the
+        // track length (hard-capped at `1 << 18` ~= 5.5 s @48k for FFT cost and
+        // low-frequency resolution) is slid across the ENTIRE track at 50% overlap,
+        // and per-band power is accumulated over every window. This keeps the tonal
+        // read representative of the whole track — matching the whole-track DR / LRA /
+        // correlation measures — instead of only the leading ~5.5 s, so a bright (or
+        // dark) intro can no longer bias the adaptive guardrail trims for the whole
+        // song. A track no longer than one window collapses to a single window,
+        // identical to the prior leading-window read (keeps stationary fixtures pinned).
+        let mut fft_size = 1_usize;
+        while fft_size * 2 <= total_frames && fft_size < 1 << 18 {
+            fft_size *= 2;
+        }
+        if fft_size < 1024 {
+            return None;
+        }
+
+        use rustfft::num_complex::Complex;
+        use rustfft::FftPlanner;
+        let mut planner = FftPlanner::<f32>::new();
+        let fft = planner.plan_fft_forward(fft_size);
+
+        let bins = fft_size / 2;
+        let bin_hz = sample_rate as f32 / fft_size as f32;
+        // Edge frequencies for the 6 bands (sub / low / low_mid / mid /
+        // presence / air). Top edge clamped to min(Nyquist, 16 kHz).
+        let top = (sample_rate as f32 / 2.0).min(16_000.0);
+        let edges = [20.0, 80.0, 250.0, 800.0, 2500.0, 6500.0, top];
+        let two_pi = 2.0 * std::f32::consts::PI;
+        let hop = (fft_size / 2).max(1);
+        let mut bands = [0.0_f64; 6];
+        let mut buf: Vec<Complex<f32>> = Vec::with_capacity(fft_size);
+        let mut start = 0_usize;
+        while start + fft_size <= total_frames {
+            for channel in 0..channels {
+                buf.clear();
+                for i in 0..fft_size {
+                    let mono = samples[(start + i) * channels + channel];
+                    // Hann window — reduces spectral leakage.
+                    let w = 0.5 * (1.0 - (two_pi * i as f32 / (fft_size as f32 - 1.0)).cos());
+                    buf.push(Complex {
+                        re: mono * w,
+                        im: 0.0,
+                    });
+                }
+                fft.process(&mut buf);
+                for (bin, c) in buf.iter().copied().enumerate().take(bins).skip(1) {
+                    let freq = bin as f32 * bin_hz;
+                    let idx = if freq >= edges[0] && freq < edges[1] {
+                        0
+                    } else if freq >= edges[1] && freq < edges[2] {
+                        1
+                    } else if freq >= edges[2] && freq < edges[3] {
+                        2
+                    } else if freq >= edges[3] && freq < edges[4] {
+                        3
+                    } else if freq >= edges[4] && freq < edges[5] {
+                        4
+                    } else if freq >= edges[5] && freq < edges[6] {
+                        5
+                    } else {
+                        continue;
+                    };
+                    bands[idx] += (c.re as f64) * (c.re as f64) + (c.im as f64) * (c.im as f64);
+                }
+            }
+            start += hop;
+        }
+        let total: f64 = bands.iter().sum();
+        if total <= 1.0e-12 {
+            return None;
+        }
+        Some(crate::types::SpectralBalance6 {
+            sub: (bands[0] / total) as f32,
+            low: (bands[1] / total) as f32,
+            low_mid: (bands[2] / total) as f32,
+            mid: (bands[3] / total) as f32,
+            presence: (bands[4] / total) as f32,
+            air: (bands[5] / total) as f32,
+        })
+    }
+
+    /// 31-band one-third-octave tonal curve. Mirrors `compute_spectral_balance_6band`'s
+    /// Welch sliding-window FFT pass verbatim, but accumulates per-bin power into
+    /// one-third-octave bands (via `third_octave_band`) and normalizes to a fixed
+    /// `[f32; 31]` summing to ~1. This is the finer-resolution whole-track tonal curve
+    /// for `DeepAnalysis` (Phase A long-pass; backend-internal — never serialized).
+    // Deliberately a standalone copy of the 6-band Welch loop — do NOT factor the two
+    // together: compute_spectral_balance_6band is byte-exact/golden-pinned and shared
+    // extraction would risk silent byte-drift.
+    pub(super) fn reference_spectral_balance_31band(
+        samples: &[f32],
+        sample_rate: u32,
+        channels: usize,
+    ) -> Option<[f32; 31]> {
+        if channels == 0 || samples.is_empty() || sample_rate == 0 {
+            return None;
+        }
+        let total_frames = samples.len() / channels;
+        let mut fft_size = 1_usize;
+        while fft_size * 2 <= total_frames && fft_size < 1 << 18 {
+            fft_size *= 2;
+        }
+        if fft_size < 1024 {
+            return None;
+        }
+
+        use rustfft::num_complex::Complex;
+        use rustfft::FftPlanner;
+        let mut planner = FftPlanner::<f32>::new();
+        let fft = planner.plan_fft_forward(fft_size);
+
+        let bins = fft_size / 2;
+        let bin_hz = sample_rate as f32 / fft_size as f32;
+        let two_pi = 2.0 * std::f32::consts::PI;
+        let hop = (fft_size / 2).max(1);
+        let mut bands = [0.0_f64; 31];
+        let mut buf: Vec<Complex<f32>> = Vec::with_capacity(fft_size);
+        let mut start = 0_usize;
+        while start + fft_size <= total_frames {
+            for channel in 0..channels {
+                buf.clear();
+                for i in 0..fft_size {
+                    let mono = samples[(start + i) * channels + channel];
+                    // Hann window — reduces spectral leakage.
+                    let w = 0.5 * (1.0 - (two_pi * i as f32 / (fft_size as f32 - 1.0)).cos());
+                    buf.push(Complex {
+                        re: mono * w,
+                        im: 0.0,
+                    });
+                }
+                fft.process(&mut buf);
+                for (bin, c) in buf.iter().copied().enumerate().take(bins).skip(1) {
+                    let freq = bin as f32 * bin_hz;
+                    let Some(idx) = third_octave_band(freq) else {
+                        continue;
+                    };
+                    bands[idx] += (c.re as f64) * (c.re as f64) + (c.im as f64) * (c.im as f64);
+                }
+            }
+            start += hop;
+        }
+        let total: f64 = bands.iter().sum();
+        if total <= 1.0e-12 {
+            return None;
+        }
+        let mut out = [0.0_f32; 31];
+        for (o, b) in out.iter_mut().zip(bands.iter()) {
+            *o = (*b / total) as f32;
+        }
+        Some(out)
+    }
+}
+
+#[cfg(test)]
+mod reference_analysis {
+    //! `analyze_one_with_progress` as it stood before 2026-12-08 (one thread,
+    //! two separate Welch loops), kept verbatim as the exactness reference for
+    //! the shared-pass, multi-thread analysis.
+    use super::reference_welch::{
+        reference_spectral_balance_31band, reference_spectral_balance_6band,
+    };
+    use super::*;
+
+    pub(super) fn reference_analyze_one_with_progress(
+        track_id: TrackId,
+        path: &Path,
+        deep: bool,
+        progress: &dyn Fn(f32, &'static str),
+    ) -> CommandResult<AnalysisResult> {
+        if crate::files::has_parent_dir_component(path) {
+            return Err(CommandError::InvalidPath(format!(
+                "path traversal not allowed: {}",
+                path.display()
+            )));
+        }
+        if !path.exists() {
+            return Err(CommandError::Io(format!(
+                "source file not found: {}",
+                path.display()
+            )));
+        }
+
+        progress(0.0, "Analyzing audio");
+        let pcm = crate::decode::decode_full(path)?;
+        if pcm.samples.is_empty() {
+            return Err(CommandError::Decode("no samples decoded".to_string()));
+        }
+
+        progress(0.35, "Checking dynamics");
+        let channels_u32 = u32::from(pcm.channels.max(1));
+        let mut ebu = EbuR128::new(
+            channels_u32,
+            pcm.sample_rate,
+            Mode::I | Mode::LRA | Mode::TRUE_PEAK,
+        )
+        .map_err(|e| CommandError::Other(format!("ebur128 init: {e}")))?;
+        ebu.add_frames_f32(&pcm.samples)
+            .map_err(|e| CommandError::Other(format!("ebur128 feed: {e}")))?;
+
+        let lufs_integrated = sanitize_lufs(
+            ebu.loudness_global()
+                .map_err(|e| CommandError::Other(format!("ebur128 global: {e}")))?
+                as f32,
+        );
+        let lra =
+            ebu.loudness_range()
+                .map_err(|e| CommandError::Other(format!("ebur128 lra: {e}")))? as f32;
+
+        let mut peak_lin: f64 = 0.0;
+        for ch in 0..channels_u32 {
+            let tp = ebu
+                .true_peak(ch)
+                .map_err(|e| CommandError::Other(format!("ebur128 tp: {e}")))?;
+            if tp > peak_lin {
+                peak_lin = tp;
+            }
+        }
+        let true_peak_dbtp = if peak_lin > 0.0 {
+            (20.0 * peak_lin.log10()) as f32
+        } else {
+            -60.0
+        };
+
+        progress(0.55, "Evaluating stereo field");
+        let stereo_width = compute_stereo_width(&pcm.samples, pcm.channels as usize);
+        let spectral_balance =
+            compute_spectral_balance(&pcm.samples, pcm.sample_rate, pcm.channels as usize);
+        let transient_density = compute_transient_density(&pcm.samples, pcm.channels as usize);
+
+        progress(0.65, "Reading tonal balance");
+        // Phase A5: richer measurements. All Optional — they degrade
+        // gracefully when the signal is too short or silent.
+        let spectral_balance_6band =
+            reference_spectral_balance_6band(&pcm.samples, pcm.sample_rate, pcm.channels as usize);
+        let transient_flux =
+            compute_transient_flux(&pcm.samples, pcm.sample_rate, pcm.channels as usize);
+        let stereo_correlation = compute_stereo_correlation(&pcm.samples, pcm.channels as usize);
+        let dynamic_range_p95_p10_db =
+            compute_dynamic_range_p95_p10(&pcm.samples, pcm.sample_rate, pcm.channels as usize);
+        let lufs_short_term_max_3s =
+            compute_short_term_max_lufs(&pcm.samples, pcm.sample_rate, pcm.channels);
+        let energy_density_score = compute_energy_density_score(
+            lufs_integrated,
+            spectral_balance_6band.as_ref(),
+            dynamic_range_p95_p10_db,
+            transient_flux,
+        );
+
+        progress(0.8, "Building mastering context");
+        // Tier-2 Phase A: dual-resolution deep analysis (additive; never on the wire).
+        // Task 9: callers can still pass `deep == false` for low-cost/mobile-lite
+        // analysis, but desktop and the current iPhone native bridge both use the
+        // deep-capable path when they need adaptive render/live parity.
+        let deep_analysis = if deep {
+            let bands31 = reference_spectral_balance_31band(
+                &pcm.samples,
+                pcm.sample_rate,
+                pcm.channels as usize,
+            );
+            // Sub-progress across the windowed scan: 0.8 → 0.98 so the bar moves
+            // through the most expensive stage instead of parking at 80%.
+            let windows = crate::deep_analysis::scan_windows_with_progress(
+                &pcm.samples,
+                pcm.sample_rate,
+                pcm.channels as usize,
+                &mut |frac| {
+                    progress(
+                        0.8 + 0.18 * frac.clamp(0.0, 1.0),
+                        "Building mastering context",
+                    )
+                },
+            );
+            match bands31 {
+                Some(bands) if !windows.is_empty() => Some(std::sync::Arc::new(
+                    crate::deep_analysis::DeepAnalysis::from_parts(bands, windows),
+                )),
+                _ => None, // too short / silent -> DeepAnalysis absent (SourceProfile still derives)
+            }
+        } else {
+            None
+        };
+
+        // Prefer the true 3 s short-term max from ebur128 Mode::S when
+        // available; fall back to the prior estimate (integrated + LRA / 2)
+        // for short signals where Mode::S doesn't have enough material.
+        let short_term_max = lufs_short_term_max_3s.unwrap_or_else(|| {
+            if lra.is_finite() {
+                lufs_integrated + (lra * 0.5).max(0.0)
+            } else {
+                lufs_integrated
+            }
+        });
+
+        let recommended_universal = MasteringSettings {
+            preset: Preset::Universal,
+            intensity: 0.5,
+            eq_sub_db: 0.0,
+            eq_low_db: 0.0,
+            eq_low_mid_db: 0.0,
+            eq_mid_db: 0.0,
+            eq_high_mid_db: 0.0,
+            eq_high_db: 0.0,
+            eq_sparkle_db: 0.0,
+            eq_bands: crate::types::EqBandFrequencies::default(),
+            volume_match: false,
+            source_lufs_integrated: None,
+            input_gain_db: 0.0,
+            output_gain_db: 0.0,
+            delivery_profile: DeliveryProfile::default(),
+            album: None,
+            advanced: AdvancedSettings {
+                lufs_offset_db: Some(-14.0 - lufs_integrated),
+                ceiling_dbtp: Some(-1.0),
+                bit_depth: Some(24),
+                target_sample_rate: Some(pcm.sample_rate),
+                ..Default::default()
+            },
+        };
+
+        let duration_sec = if pcm.sample_rate > 0 && pcm.channels > 0 {
+            (pcm.samples.len() as f64) / (pcm.channels.max(1) as f64 * pcm.sample_rate as f64)
+        } else {
+            0.0
+        };
+        // Phase A5: role inference prefers transient_flux when available
+        // (spectral-flux is a stronger Single-track signal than ZCR), and
+        // falls back to transient_density for backward compatibility.
+        let role_transient_signal = transient_flux.unwrap_or(transient_density);
+        let (role, role_conf) = infer_role(lufs_integrated, role_transient_signal, duration_sec);
+        let (character, character_conf) = infer_character(&spectral_balance, transient_density);
+
+        progress(1.0, "Building mastering context");
+        Ok(AnalysisResult {
+            track_id,
+            lufs_integrated,
+            lufs_short_term_max: short_term_max,
+            true_peak_dbtp,
+            dynamic_range_lu: if lra.is_finite() { lra } else { 0.0 },
+            spectral_balance,
+            transient_density,
+            stereo_width,
+            recommended_universal,
+            measured_at_iso: now_iso(),
+            inferred_role: Some(role),
+            role_confidence: Some(role_conf),
+            inferred_character: Some(character),
+            character_confidence: Some(character_conf),
+            spectral_balance_6band,
+            transient_flux,
+            stereo_correlation,
+            dynamic_range_p95_p10_db,
+            lufs_short_term_max_3s,
+            energy_density_score,
+            deep_analysis,
+        })
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    fn write_test_wav(path: &std::path::Path, samples: &[f32], rate: u32, channels: u16) {
+        let spec = hound::WavSpec {
+            channels,
+            sample_rate: rate,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let mut writer = hound::WavWriter::create(path, spec).unwrap();
+        for &x in samples {
+            writer.write_sample(x).unwrap();
+        }
+        writer.finalize().unwrap();
+    }
+
+    /// Every field of the analysis (including the backend-only deep analysis)
+    /// as text; `{:?}` prints each float in a form that round-trips exactly.
+    fn analysis_fingerprint(mut result: AnalysisResult) -> String {
+        result.measured_at_iso = String::new();
+        format!("{result:?}")
+    }
+
+    fn assert_analysis_matches_reference(path: &std::path::Path, what: &str) {
+        let reference = super::reference_analysis::reference_analyze_one_with_progress(
+            TrackId("x".into()),
+            path,
+            true,
+            &|_, _| {},
+        )
+        .unwrap();
+        let reference = analysis_fingerprint(reference);
+        let pcm = crate::decode::decode_full(path).unwrap();
+        for spare in 0..=4 {
+            let labels = std::cell::RefCell::new(Vec::new());
+            let actual = analyze_decoded(
+                TrackId("x".into()),
+                &pcm,
+                true,
+                &|f, l| labels.borrow_mut().push((f, l)),
+                spare,
+            )
+            .unwrap();
+            assert_eq!(
+                analysis_fingerprint(actual),
+                reference,
+                "{what}: {spare} spare threads"
+            );
+            // The bar still moves forward through the stages.
+            let labels = labels.into_inner();
+            assert!(
+                labels.windows(2).all(|w| w[1].0 >= w[0].0),
+                "{what}: {labels:?}"
+            );
+        }
+        let production = analyze_one(TrackId("x".into()), path, true).unwrap();
+        assert_eq!(
+            analysis_fingerprint(production),
+            reference,
+            "{what}: production"
+        );
+    }
+
+    /// Speed hunt 2026-12-08: analysis with the shared Welch pass and its
+    /// measurements on 0-4 helper threads equals the original one-thread
+    /// analysis in every field, bit for bit.
+    #[test]
+    fn analysis_matches_the_original_one_thread_analysis_exactly() {
+        let dir = tempfile::tempdir().unwrap();
+        for (rate, channels, seconds) in [
+            (44_100_u32, 2_u16, 9.0_f32),
+            (48_000, 1, 4.0),
+            (96_000, 2, 2.5),
+        ] {
+            let frames = (rate as f32 * seconds) as usize;
+            let mut samples = noise(frames * usize::from(channels), rate, 0.2);
+            for (i, frame) in samples.chunks_mut(usize::from(channels)).enumerate() {
+                let t = i as f32 / rate as f32;
+                // A kick-like burst every half second over a tone: transients,
+                // loudness movement and tonal energy for every measurement.
+                let burst = if (t * 2.0).fract() < 0.05 { 0.6 } else { 0.0 };
+                for (c, x) in frame.iter_mut().enumerate() {
+                    *x += burst
+                        + 0.2 * (t * (220.0 + 110.0 * c as f32) * std::f32::consts::TAU).sin();
+                }
+            }
+            let path = dir.path().join(format!("{rate}-{channels}.wav"));
+            write_test_wav(&path, &samples, rate, channels);
+            assert_analysis_matches_reference(&path, &format!("{rate} Hz {channels} ch"));
+        }
+        // Too short for the Welch window and the deep scan; and silence.
+        let short = dir.path().join("short.wav");
+        write_test_wav(&short, &noise(900, 3, 0.4), 48_000, 1);
+        assert_analysis_matches_reference(&short, "short");
+        let silent = dir.path().join("silent.wav");
+        write_test_wav(&silent, &vec![0.0; 96_000], 48_000, 2);
+        assert_analysis_matches_reference(&silent, "silent");
+    }
+
+    /// The same on the owner's real song in the slow fixture lane.
+    #[test]
+    fn analysis_matches_the_original_one_thread_analysis_on_the_real_fixture() {
+        if std::env::var("AMS_RUN_REAL_FIXTURE").map_or(true, |v| v.is_empty()) {
+            return;
+        }
+        let Some(path) = std::env::var_os("AMS_REAL_FIXTURE_PATH") else {
+            return;
+        };
+        let path = std::path::PathBuf::from(path);
+        eprintln!(
+            "Analysis exactness fixture file: {}",
+            path.file_name().unwrap().to_string_lossy()
+        );
+        assert_analysis_matches_reference(&path, "real fixture");
+    }
+
+    /// Seeded noise in [-amp, amp).
+    fn noise(len: usize, seed: u32, amp: f32) -> Vec<f32> {
+        let mut state = seed | 1;
+        (0..len)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                (state as f32 / u32::MAX as f32 * 2.0 - 1.0) * amp
+            })
+            .collect()
+    }
+
+    fn assert_welch_matches_reference(samples: &[f32], rate: u32, channels: usize, what: &str) {
+        let six = super::reference_welch::reference_spectral_balance_6band(samples, rate, channels);
+        let thirty_one =
+            super::reference_welch::reference_spectral_balance_31band(samples, rate, channels);
+        let bits6 = |b: &Option<crate::types::SpectralBalance6>| {
+            b.as_ref()
+                .map(|b| [b.sub, b.low, b.low_mid, b.mid, b.presence, b.air].map(f32::to_bits))
+        };
+        let bits31 = |b: &Option<[f32; 31]>| b.map(|b| b.map(f32::to_bits));
+        let (both6, both31) = welch_band_balances(samples, rate, channels, true, true);
+        assert_eq!(bits6(&both6), bits6(&six), "6-band, shared pass: {what}");
+        assert_eq!(
+            bits31(&both31),
+            bits31(&thirty_one),
+            "31-band, shared pass: {what}"
+        );
+        assert_eq!(
+            bits6(&compute_spectral_balance_6band(samples, rate, channels)),
+            bits6(&six),
+            "6-band alone: {what}"
+        );
+        assert_eq!(
+            bits31(&compute_spectral_balance_31band(samples, rate, channels)),
+            bits31(&thirty_one),
+            "31-band alone: {what}"
+        );
+    }
+
+    /// Speed hunt 2026-12-08: the shared Welch pass (one FFT per window for
+    /// both band sets, tabulated Hann weights and bin-to-band decisions) must
+    /// equal the original standalone loops bit for bit: every band of both
+    /// readings, and the same `None` cases.
+    #[test]
+    fn welch_pass_matches_the_original_band_loops_exactly() {
+        for rate in [22_050_u32, 44_100, 48_000, 96_000] {
+            for channels in [1_usize, 2, 3] {
+                for frames in [0_usize, 1, 1023, 1024, 1500, 4096, 70_001, 600_000] {
+                    let mut samples = noise(frames * channels, rate ^ frames as u32, 0.5);
+                    // A sine plus a DC offset in the first channel: tonal
+                    // energy that lands in one band, and bin-0 energy the
+                    // loops must keep skipping.
+                    for (i, frame) in samples.chunks_mut(channels).enumerate() {
+                        frame[0] += 0.3
+                            * (i as f32 * 997.0 * std::f32::consts::TAU / rate as f32).sin()
+                            + 0.05;
+                    }
+                    assert_welch_matches_reference(
+                        &samples,
+                        rate,
+                        channels,
+                        &format!("{rate} Hz, {channels} ch, {frames} frames"),
+                    );
+                }
+            }
+        }
+        // No energy, energy below the 1e-12 floor, and one isolated click.
+        assert_welch_matches_reference(&vec![0.0; 50_000], 48_000, 2, "silence");
+        assert_welch_matches_reference(&vec![1.0e-9; 50_000], 48_000, 1, "below the floor");
+        let mut click = vec![0.0_f32; 300_000];
+        click[123_457] = 1.0;
+        assert_welch_matches_reference(&click, 44_100, 1, "one click");
+        assert_welch_matches_reference(&[0.25; 8], 0, 1, "zero rate");
+        assert_welch_matches_reference(&[0.25; 8], 48_000, 0, "zero channels");
+        assert_eq!(
+            welch_band_balances(&noise(9000, 7, 0.5), 48_000, 1, false, false),
+            (None, None)
+        );
+    }
+
+    /// The same equality on the owner's real song in the slow fixture lane
+    /// (`AMS_RUN_REAL_FIXTURE=1 AMS_REAL_FIXTURE_PATH=...`).
+    #[test]
+    fn welch_pass_matches_the_original_band_loops_on_the_real_fixture() {
+        if std::env::var("AMS_RUN_REAL_FIXTURE").map_or(true, |v| v.is_empty()) {
+            return;
+        }
+        let Some(path) = std::env::var_os("AMS_REAL_FIXTURE_PATH") else {
+            return;
+        };
+        let path = std::path::PathBuf::from(path);
+        eprintln!(
+            "Welch exactness fixture file: {}",
+            path.file_name().unwrap().to_string_lossy()
+        );
+        let pcm = crate::decode::decode_full(&path).expect("decode fixture");
+        assert_welch_matches_reference(
+            &pcm.samples,
+            pcm.sample_rate,
+            usize::from(pcm.channels),
+            "real fixture",
+        );
+    }
 
     /// 2026-08-19 (owner: "the bar parks at 80% and looks stuck"): the deep
     /// scan is the most expensive stage, so it reports sub-progress — the

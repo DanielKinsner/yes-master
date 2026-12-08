@@ -54,6 +54,10 @@ function receipt(checks: QualityCheck[]): ExportReceipt {
     checks,
     job: job(),
     kind: "track",
+    // Beta-fix S4: the render's own snapshot, which the card reads.
+    settings: settings(),
+    track: track(),
+    analysis: analysis(),
   };
 }
 
@@ -153,7 +157,7 @@ describe("ExportReceiptCard", () => {
       sample_rate: 48000, channels: 2, bit_depth: null,
       requested_sample_rate: 96000, requested_bit_depth: 32,
     };
-    const container = render(<ExportReceiptCard receipt={delivered} track={track()} settings={settings()} analysis={analysis()} onClose={() => {}} />);
+    const container = render(<ExportReceiptCard receipt={delivered} onClose={() => {}} />);
     expect(container.querySelector(".receipt-audio-format")?.textContent ?? container.textContent).toContain("AAC / M4A");
     expect(container.textContent).toContain("192 kbps");
     expect(container.textContent).toContain("48 kHz");
@@ -162,13 +166,7 @@ describe("ExportReceiptCard", () => {
 
   it("renders the clean medallion with delivered measurements", () => {
     const container = render(
-      <ExportReceiptCard
-        receipt={receipt([])}
-        track={track()}
-        settings={settings()}
-        analysis={analysis()}
-        onClose={() => {}}
-      />,
+      <ExportReceiptCard receipt={receipt([])} onClose={() => {}} />,
     );
     expect(container.querySelector(".receipt-verified-clean")).not.toBeNull();
     expect(container.textContent).toContain("Export complete");
@@ -188,9 +186,6 @@ describe("ExportReceiptCard", () => {
     const container = render(
       <ExportReceiptCard
         receipt={withMatch}
-        track={track()}
-        settings={settings()}
-        analysis={analysis()}
         onClose={() => {}}
       />,
     );
@@ -201,9 +196,6 @@ describe("ExportReceiptCard", () => {
     const without = render(
       <ExportReceiptCard
         receipt={receipt([])}
-        track={track()}
-        settings={settings()}
-        analysis={analysis()}
         onClose={() => {}}
       />,
     );
@@ -232,9 +224,6 @@ describe("ExportReceiptCard", () => {
       render(
         <ExportReceiptCard
           receipt={r}
-          track={track()}
-          settings={settings()}
-          analysis={analysis()}
           onClose={() => {}}
         />,
       );
@@ -306,13 +295,7 @@ describe("ExportReceiptCard", () => {
       divertedFrom: "out/track.master.wav",
     };
     const renamed = render(
-      <ExportReceiptCard
-        receipt={diverted}
-        track={track()}
-        settings={settings()}
-        analysis={analysis()}
-        onClose={() => {}}
-      />,
+      <ExportReceiptCard receipt={diverted} onClose={() => {}} />,
     );
     expect(renamed.textContent).toContain(
       "Saved as track.master__1.wav — track.master.wav already existed and was left untouched.",
@@ -322,26 +305,14 @@ describe("ExportReceiptCard", () => {
     document.body.innerHTML = "";
 
     const plain = render(
-      <ExportReceiptCard
-        receipt={receipt([])}
-        track={track()}
-        settings={settings()}
-        analysis={analysis()}
-        onClose={() => {}}
-      />,
+      <ExportReceiptCard receipt={receipt([])} onClose={() => {}} />,
     );
     expect(plain.textContent).not.toContain("already existed");
   });
 
   it("labels the engine's EBU loudness range accurately in the delivered results", () => {
     const container = render(
-      <ExportReceiptCard
-        receipt={receipt([])}
-        track={track()}
-        settings={settings({ delivery_profile: "streaming-universal" })}
-        analysis={analysis()}
-        onClose={() => {}}
-      />,
+      <ExportReceiptCard receipt={{ ...receipt([]), settings: settings({ delivery_profile: "streaming-universal" }) }} onClose={() => {}} />,
     );
     const rows = [...container.querySelectorAll(".receipt-result-row")].map(
       (r) => r.textContent,
@@ -358,26 +329,25 @@ describe("ExportReceiptCard", () => {
 
   it("shows the Mastering Target name alone for a profile with no target (custom)", () => {
     const container = render(
-      <ExportReceiptCard
-        receipt={receipt([])}
-        track={track()}
-        settings={settings({ delivery_profile: "custom" })}
-        analysis={analysis()}
-        onClose={() => {}}
-      />,
+      <ExportReceiptCard receipt={{ ...receipt([]), settings: settings({ delivery_profile: "custom" }) }} onClose={() => {}} />,
     );
     expect(container.querySelector(".receipt-target-chip")?.textContent).toBe("Custom");
   });
 
+  it("names a Custom render's own target (beta-fix S4: Standard renders as Custom)", () => {
+    const standardRender = settings({ delivery_profile: "custom" });
+    standardRender.advanced = { ...standardRender.advanced, lufs_offset_db: -11 };
+    const container = render(
+      <ExportReceiptCard receipt={{ ...receipt([]), settings: standardRender }} onClose={() => {}} />,
+    );
+    expect(container.querySelector(".receipt-target-chip")?.textContent).toBe(
+      "Custom · -11.0 LUFS",
+    );
+  });
+
   it("renders the Track section identity line from the source track", () => {
     const container = render(
-      <ExportReceiptCard
-        receipt={receipt([])}
-        track={track()}
-        settings={settings()}
-        analysis={analysis()}
-        onClose={() => {}}
-      />,
+      <ExportReceiptCard receipt={receipt([])} onClose={() => {}} />,
     );
     expect(container.querySelector(".receipt-track-name")?.textContent).toBe(
       "lumberjack-final",
@@ -395,13 +365,7 @@ describe("ExportReceiptCard", () => {
       configurable: true,
     });
     const container = render(
-      <ExportReceiptCard
-        receipt={receipt([])}
-        track={track()}
-        settings={settings()}
-        analysis={analysis()}
-        onClose={() => {}}
-      />,
+      <ExportReceiptCard receipt={receipt([])} onClose={() => {}} />,
     );
     const copyBtn = container.querySelector<HTMLButtonElement>(".receipt-file-copy");
     expect(copyBtn).not.toBeNull();
@@ -422,13 +386,7 @@ describe("ExportReceiptCard", () => {
     const openOutput = vi.mocked(api.openOutput);
     openOutput.mockClear();
     const container = render(
-      <ExportReceiptCard
-        receipt={receipt([])}
-        track={track()}
-        settings={settings()}
-        analysis={analysis()}
-        onClose={() => {}}
-      />,
+      <ExportReceiptCard receipt={receipt([])} onClose={() => {}} />,
     );
     const openBtn = container.querySelector<HTMLButtonElement>(".receipt-file-open");
     expect(openBtn).not.toBeNull();
@@ -447,13 +405,7 @@ describe("ExportReceiptCard", () => {
     openOutput.mockClear();
     const onClose = vi.fn();
     const container = render(
-      <ExportReceiptCard
-        receipt={receipt([])}
-        track={track()}
-        settings={settings()}
-        analysis={analysis()}
-        onClose={onClose}
-      />,
+      <ExportReceiptCard receipt={receipt([])} onClose={onClose} />,
     );
     const show = container.querySelector<HTMLButtonElement>(".receipt-action-show");
     const done = container.querySelector<HTMLButtonElement>(".receipt-action-done");
@@ -490,13 +442,7 @@ describe("ExportReceiptCard", () => {
     };
 
     const container = render(
-      <ExportReceiptCard
-        receipt={multi}
-        track={track()}
-        settings={settings()}
-        analysis={analysis()}
-        onClose={() => {}}
-      />,
+      <ExportReceiptCard receipt={multi} onClose={() => {}} />,
     );
 
     const rows = container.querySelectorAll(".receipt-file");
@@ -530,13 +476,7 @@ describe("ExportReceiptCard", () => {
 
   it("renders the preset's real name + blurb and the real intensity label", () => {
     const container = render(
-      <ExportReceiptCard
-        receipt={receipt([])}
-        track={track()}
-        settings={settings({ preset: { kind: "warmth" }, intensity: 0.5 })}
-        analysis={analysis()}
-        onClose={() => {}}
-      />,
+      <ExportReceiptCard receipt={{ ...receipt([]), settings: settings({ preset: { kind: "warmth" }, intensity: 0.5 }) }} onClose={() => {}} />,
     );
     expect(container.querySelector(".receipt-style-name")?.textContent).toBe("Warmth");
     // Real blurb, not the mock's marketing paragraph.
@@ -553,15 +493,9 @@ describe("ExportReceiptCard", () => {
 
   it("renders the review medallion for a single warning without double-pluralizing", () => {
     const container = render(
-      <ExportReceiptCard
-        receipt={receipt([
+      <ExportReceiptCard receipt={receipt([
           { level: "warning", code: "lufs_very_loud", message: "loud" },
-        ])}
-        track={track()}
-        settings={settings()}
-        analysis={analysis()}
-        onClose={() => {}}
-      />,
+        ])} onClose={() => {}} />,
     );
     expect(container.querySelector(".receipt-verified-review")).not.toBeNull();
     expect(container.textContent).toContain("1 item to review");
@@ -570,16 +504,10 @@ describe("ExportReceiptCard", () => {
 
   it("pluralizes only the noun for multiple warnings", () => {
     const container = render(
-      <ExportReceiptCard
-        receipt={receipt([
+      <ExportReceiptCard receipt={receipt([
           { level: "warning", code: "lufs_very_loud", message: "loud" },
           { level: "warning", code: "true_peak_high", message: "peak" },
-        ])}
-        track={track()}
-        settings={settings()}
-        analysis={analysis()}
-        onClose={() => {}}
-      />,
+        ])} onClose={() => {}} />,
     );
     expect(container.querySelector(".receipt-verified-review")).not.toBeNull();
     expect(container.textContent).toContain("2 items to review");
@@ -588,15 +516,9 @@ describe("ExportReceiptCard", () => {
 
   it("renders needs-attention and qualifies the header for criticals", () => {
     const container = render(
-      <ExportReceiptCard
-        receipt={receipt([
+      <ExportReceiptCard receipt={receipt([
           { level: "critical", code: "sample_rate_mismatch", message: "rate" },
-        ])}
-        track={track()}
-        settings={settings()}
-        analysis={analysis()}
-        onClose={() => {}}
-      />,
+        ])} onClose={() => {}} />,
     );
     expect(container.querySelector(".receipt-verified-attention")).not.toBeNull();
     expect(container.textContent).toContain("Export saved — needs attention");
@@ -604,13 +526,7 @@ describe("ExportReceiptCard", () => {
 
   it("renders three clean source rows when the export has no flags", () => {
     const container = render(
-      <ExportReceiptCard
-        receipt={receipt([])}
-        track={track()}
-        settings={settings()}
-        analysis={analysis()}
-        onClose={() => {}}
-      />,
+      <ExportReceiptCard receipt={receipt([])} onClose={() => {}} />,
     );
     const rows = container.querySelectorAll(".receipt-quality-row");
     expect(rows).toHaveLength(3);
@@ -625,19 +541,13 @@ describe("ExportReceiptCard", () => {
 
   it("renders the warning-state Quality Check variant — never all-green when flagged", () => {
     const container = render(
-      <ExportReceiptCard
-        receipt={receipt([
+      <ExportReceiptCard receipt={receipt([
           {
             level: "warning",
             code: "lufs_very_loud",
             message: "Integrated loudness is -6.0 LUFS.",
           },
-        ])}
-        track={track()}
-        settings={settings()}
-        analysis={analysis()}
-        onClose={() => {}}
-      />,
+        ])} onClose={() => {}} />,
     );
     // The honest state + colour reaches the loudness row and its message shows.
     const warned = container.querySelector(".receipt-quality-row.is-warning");
@@ -652,13 +562,7 @@ describe("ExportReceiptCard", () => {
 
   it("renders the footer with the export timestamp and real build stamp, no external link", async () => {
     const container = render(
-      <ExportReceiptCard
-        receipt={receipt([])}
-        track={track()}
-        settings={settings()}
-        analysis={analysis()}
-        onClose={() => {}}
-      />,
+      <ExportReceiptCard receipt={receipt([])} onClose={() => {}} />,
     );
     // Flush the async build_info effect.
     await act(async () => {});
@@ -674,13 +578,7 @@ describe("ExportReceiptCard", () => {
 
   it("renders the Audio Format panel (bit depth, sample rate, file type; no channels)", () => {
     const container = render(
-      <ExportReceiptCard
-        receipt={receipt([])}
-        track={track()}
-        settings={settings()}
-        analysis={analysis()}
-        onClose={() => {}}
-      />,
+      <ExportReceiptCard receipt={receipt([])} onClose={() => {}} />,
     );
     const format = container.querySelector('[aria-label="Audio format"]');
     expect(format?.textContent).toContain("Bit depth");
@@ -695,19 +593,13 @@ describe("ExportReceiptCard", () => {
 
   it("surfaces a format-only critical (sample-rate mismatch) as its own honest row", () => {
     const container = render(
-      <ExportReceiptCard
-        receipt={receipt([
+      <ExportReceiptCard receipt={receipt([
           {
             level: "critical",
             code: "sample_rate_mismatch",
             message: "Rendered 44100 Hz does not match 48000 Hz.",
           },
-        ])}
-        track={track()}
-        settings={settings()}
-        analysis={analysis()}
-        onClose={() => {}}
-      />,
+        ])} onClose={() => {}} />,
     );
     const critical = container.querySelector(".receipt-quality-row.is-critical");
     expect(critical).not.toBeNull();
@@ -749,14 +641,7 @@ function FocusHarness() {
         Background control
       </button>
       {open && (
-        <ExportReceiptCard
-          receipt={receipt([])}
-          track={track()}
-          settings={settings()}
-          analysis={analysis()}
-          onClose={() => setOpen(false)}
-          returnFocusRef={exportRef}
-        />
+        <ExportReceiptCard receipt={receipt([])} onClose={() => setOpen(false)} returnFocusRef={exportRef} />
       )}
     </div>
   );
@@ -800,13 +685,7 @@ describe("ExportReceiptCard fixed shell (audit U-02)", () => {
     // geometry is proven by the browser probe (receiptGeometryProbe in
     // verify-app-headless.mjs); this pins the structure that makes it true.
     const container = render(
-      <ExportReceiptCard
-        receipt={receipt([])}
-        track={track()}
-        settings={settings()}
-        analysis={analysis()}
-        onClose={() => {}}
-      />,
+      <ExportReceiptCard receipt={receipt([])} onClose={() => {}} />,
     );
     const card = container.querySelector(".receipt");
     const children = Array.from(card?.children ?? []).map(

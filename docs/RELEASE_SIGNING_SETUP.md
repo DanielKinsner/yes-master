@@ -164,6 +164,10 @@ partial state and no override.
 3. Set the beta end date to the actual publication date plus 56 calendar days
    (eight weeks, owner decision September 14). Candidate preparation does not
    start the clock. Record the concrete ISO date in the release metadata.
+   That was done once, at launch: `BETA_LAUNCHED_AT` is `2026-11-24` and the
+   beta ends `2027-01-19`. For a later release inside the running beta
+   (0.9.3 onward) update `publishedAt` and `verifiedAt` and leave
+   `betaEndsAt` alone; a contract test holds it to the launch date.
 4. Populate `RELEASE_METADATA`, run `npm test` and `npm run verify:headless`,
    and confirm the landing lane now reports `verified-public`.
 5. Deploy (U17). Pushes to `main` do not deploy (`vercel.json`). Create the

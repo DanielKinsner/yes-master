@@ -37,6 +37,8 @@ pub mod smart_match_reference;
 pub mod sources;
 pub mod spectrum;
 #[cfg(test)]
+mod speed_bench;
+#[cfg(test)]
 mod test_allocations;
 pub mod types;
 pub mod wav_writer;
@@ -309,6 +311,7 @@ pub fn run() {
         .manage(player)
         .manage(engine::RenderJobRegistry::default())
         .manage(UpdateAvailability::default())
+        .manage(project::AutosaveGate::default())
         .setup(|app| {
             // Local-first diagnostics: rotating log + panic capture. Init
             // first so everything below (sweep included) can log.

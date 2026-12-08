@@ -12,6 +12,130 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
+## 2026-12-08 — YES Master 0.9.4 published
+
+Release `yes-master-v0.9.4-manual-12`, built from `main` at `e22a63f` by
+release run `47960168285`, was published as GitHub's latest release at
+2026-12-08T02:49:12Z (the evening of 2026-12-07 at the office) on the owner's
+word ("if its ready for the live release please do that"). The public
+`latest.json` that installed copies read now says 0.9.4.
+
+- **What it carries to users.**
+  - *The dependency update held back from 0.9.3:* Tauri 2.12.7 and
+    `tauri-plugin-updater` 2.14.1 with the patched `zip`, `rustls`, `url`,
+    `cookie`, `serde_json`, `tokio` and `rustix` releases. CI's "Dependency
+    advisories (npm + RustSec)" job passes on `main` again. Lockfiles only.
+  - *A shorter Preview LUFS wait.* With Preview LUFS on, the wait after each
+    settings change is about 1.7× shorter on ordinary songs and 2.8× on a
+    96 kHz file (office PC, 24 logical cores), with bit-identical landing
+    gains. Write-up: `docs/reviews/2026-12-07-preview-lufs-wait.md`. The
+    owner tried a build and chose to keep the exact whole-song measurement.
+- **Checked before publication.** The export-identity harness on the
+  release code: 987 fields, 0 differences against the recorded baseline, so
+  exported masters are unchanged. CI on `e22a63f`: all 11 jobs passed on the
+  first attempt, the Windows and macOS desktop lanes included (run
+  `47960104728`). Release run 12 and its audit passed; all 13 listed files
+  matched `SHA256SUMS.txt`. The verifier used by the updater inside 0.9.3
+  accepted the three update files and rejected a tampered copy. The Windows
+  installer was installed over 0.9.3 on the office PC; the app started as
+  0.9.4, restored the session and logged no warning or error.
+- **Checked after publication.** `latest.json`, both installers, the `.msi`
+  and the Mac update archive downloaded without credentials match
+  `SHA256SUMS.txt`. The public 0.9.3 installed on the office PC logged
+  "update available: 0.9.4" a third of a second after starting.
+- **Not checked.** Nobody has opened the Mac build. The five-step hand check
+  through the screen was not run on this build, and the in-app update was
+  offered but not installed: both need screen control, which only the owner
+  can allow at the PC. He was told and chose to publish ("Sure. Your
+  recommendation is the way"). No listening. Nothing below 24 logical cores
+  has been timed.
+- **Website.** yesdsp.com offers 0.9.4 since 2026-12-08 (`8a5cce9`,
+  deployed from `de0f5eb`; the production smoke check passed). The beta end
+  date stays 2027-01-19.
+
+## 2026-12-03 — YES Master 0.9.3 published
+
+Release `yes-master-v0.9.3-manual-11`, built from `main` at `22f6dc0` by
+release run `46804032507`, was published as GitHub's latest release at
+2026-12-03T17:03:31Z on the owner's word. It carries the two entries below
+(the December beta fixes and the project basics) to users. The public
+`latest.json` that installed copies read now says 0.9.3.
+
+- **Checked.** The draft was unchanged since the build. After publication
+  the public `latest.json` is `0.9.3`, and the Windows installer, the Mac
+  disk image, the `.msi` and the Mac update archive downloaded without
+  credentials match `SHA256SUMS.txt`. The Windows installer was installed on
+  the office PC; the five-step basics hand test, an import and an export
+  passed in the installed app.
+- **In-app update, Windows.** The public 0.9.2, installed again on the
+  office PC, offered 0.9.3 and updated itself in about three seconds after
+  one click. First end-to-end proof of the updater against a public release.
+- **Not checked.** The Mac build has not been installed by anyone, and the
+  in-app update has not been observed on a Mac. No listening.
+- **Dependency advisories (owner decision, 2026-12-02).** 0.9.3 ships on the
+  same tested Tauri and updater packages as 0.9.2, with CI's RustSec step
+  still failing. The dependency update moves to 0.9.4 so it can be
+  install-tested first.
+- **Website.** yesdsp.com offers 0.9.3 since 2026-12-03 (`6cc84cd`,
+  deployed from `57a1382`; the production smoke check passed). The deploy
+  also took the December website demo fixes live. The beta end date stays
+  2027-01-19: it is now counted from the launch date (`BETA_LAUNCHED_AT`),
+  so a new release does not extend the beta.
+
+## 2026-12-02 — Project basics and version 0.9.3
+
+Merged into `main` from `claude/beta-fixes-90f815`; published as 0.9.3 on
+2026-12-03 (entry above). Details and the hand test are in
+`docs/reviews/2026-12-01-beta-fixes.md` ("Project basics and version 0.9.3").
+
+- **Unsaved changes.** The app knows when the project differs from what was
+  last saved or opened. Open project and New project ask first (Cancel,
+  Don't Save, Save) instead of silently replacing unsaved work.
+- **Window title.** Shows the project's name, "Untitled" when it has no
+  file, and a dot when there are unsaved changes.
+- **Keys.** Ctrl+O opens a project; Ctrl+N (and a new button) starts a new
+  one. After Ctrl+S, focus returns to the box that was being typed in.
+- **Version.** 0.9.3 everywhere the build reads it.
+
+## 2026-12-01 — Beta fixes from the December audits
+
+Integrated into `main` (merge `6b482fd`) while the version was still 0.9.2;
+published as part of 0.9.3 on 2026-12-03. The work was done on `claude/beta-fixes-90f815`. The
+plan, the review note and the evidence are
+`docs/plans/2026-12-01-beta-fixes-execution-plan.md` and
+`docs/reviews/2026-12-01-beta-fixes.md`.
+
+- **Session and projects.** An autosave that cannot be reopened is kept as a
+  `session.unreadable-<time>.json` copy instead of being overwritten. Opening
+  a project is one clean replacement: playback stops, Undo is emptied, and
+  nothing of the old project carries over. The user's latest Open wins, and an
+  Open that fails supersedes nothing. A structural test pins that every wait
+  in the project hook is followed by a guarded write.
+- **Audition and export agree.** Standard auditions the recipe it exports, and
+  the export report describes the file that was rendered, not the controls as
+  they are now.
+- **Export.** One export at a time across Track and Album. Its progress and
+  Cancel stay visible in both views, and Cancel is offered until the file is
+  written and never after.
+- **Files.** A chained Ogg delivers every section or fails with a clear
+  message. Tagged multichannel files fold to stereo by speaker position.
+- **Display.** The waveform draws the louder channel. Its dB scale and the EQ
+  curve are drawn where the levels and the filter response really are; the EQ
+  curve is pinned to the engine by a parity file.
+- **Controls.** Escape discards a typed number, including after the box was
+  cleared. The Back to Standard and Export With Review dialogs keep keyboard
+  focus inside.
+- **Website demo (code only, nothing deployed).** Analytics carries no file
+  name or error text, an M4A is decoded at its real rate, the reported
+  loudness is that of the returned audio, and Volume Match plays both sides at
+  a level both can reach.
+
+Ordinary exports are unchanged: the export baseline compared 987 fields with 0
+differences. Graded by the planning session at `de8e325` (frontend 1,063
+tests; engine 749 with the private-fixture lane; 44 headless checks), and
+hand-tested by the owner on the unsigned Windows installer built from
+`de8e325`.
+
 ## 2026-12-01 — A song switch no longer carries the last song's limiter drive (branch)
 
 Internal entry, not a release. On `claude/advanced-layout-06d0cc` from merge

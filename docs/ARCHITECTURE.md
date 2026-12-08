@@ -94,6 +94,20 @@ worker plus the latest pending edit avoids duplicate jobs on the same source.
 Source epochs reject old results after track/device changes, independently of
 playback coefficient generations. Same-source A/B switching reuses in-flight work.
 
+Each cache-missing edit renders the whole track, prepares the delivery-rate
+facts (qualified peak, loudness) and verifies the delivered PCM, as an export
+does. Since 2026-12-07 that work is shorter with identical results: the
+offline render runs the dynamics stages and the limiter on up to two spare
+threads from the shared offline worker budget, each one block behind the stage
+before (`MasteringChain::process_interleaved_offline`; per-channel EQ and
+dynamics memory are separate for this); the limiter's lookahead envelope scan
+tests eight queued frames at once; a device at the delivery rate shares the
+delivery buffer and its prepared facts instead of copying and re-measuring
+them; and the delivery and device verifications run side by side for sources
+within the 192 MiB device-cache budget (longer ones keep the sequential order
+to bound memory). Export, Album and live playback still render on one thread.
+See the [review](reviews/2026-12-07-preview-lufs-wait.md).
+
 Live integrated metering uses bounded 0.1 LU histogram history and fixed batches;
 feed/reset allocate nothing. Export receipts measure delivered PCM with exact
 history. Album assembly streams delivered tracks into the continuous WAV.

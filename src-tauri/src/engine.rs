@@ -1,7 +1,6 @@
 use crate::analysis::{analyze_one_with_progress, nudge_role_by_position, sanitize_lufs};
 use crate::sample_rate::convert_interleaved;
 use crate::types::*;
-use crate::wav_writer::write_wav;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -422,6 +421,31 @@ impl PreparedPreviewAudio {
         &self.samples
     }
 
+    /// The delivery-rate response itself, for consumers that need the same
+    /// immutable samples rather than a copy.
+    pub(crate) fn raw_shared(&self) -> Arc<Vec<f32>> {
+        Arc::clone(&self.samples)
+    }
+
+    pub(crate) fn delivery_rate(&self) -> u32 {
+        self.file_rate
+    }
+
+    pub(crate) fn measurements(&self) -> &crate::output_protection::PreparedMeasurements {
+        &self.measurements
+    }
+
+    /// The gain `finish` applies and reports, decided before its whole-file
+    /// verification. `finish` recomputes it from the same immutable facts.
+    pub(crate) fn planned_gain(&self, settings: &MasteringSettings) -> CommandResult<f32> {
+        crate::output_protection::planned_prepared_gain(
+            &self.measurements,
+            settings.effective_bit_depth(),
+            settings.effective_target_lufs(),
+            settings.effective_ceiling_dbtp(),
+        )
+    }
+
     pub(crate) fn pcm_bytes(&self) -> usize {
         let source_bytes = if Arc::ptr_eq(&self.samples, &self.source_samples) {
             0
@@ -674,13 +698,22 @@ fn render_preview_source(
     let channels_usize = channels.max(1) as usize;
     // A quiet middle window cannot bound peaks or loudness elsewhere. This
     // runs on the landing worker; mirror export's processing and tail flush.
-    let mut rendered = Vec::with_capacity(samples.len());
+    // The offline render may run chain stages on budgeted helper threads; its
+    // output is bit-identical to `process_interleaved` (dsp.rs tests).
+    let mut rendered = samples.to_vec();
     let mut chain = crate::dsp::MasteringChain::new(sample_rate, channels_usize, settings);
-    for block in samples.chunks(8192 * channels_usize) {
-        check_preview_cancel(cancel)?;
-        let start = rendered.len();
-        rendered.extend_from_slice(block);
-        chain.process_interleaved(&mut rendered[start..], channels_usize);
+    let cancelled = || cancel.is_some_and(|flag| flag.load(Ordering::Relaxed));
+    // Up to two spare threads from the shared offline budget, held for the
+    // render: the dynamics stages and the limiter run beside the EQ.
+    let workers = crate::peak_meter::lease_offline_workers(2);
+    if !chain.process_interleaved_offline(
+        &mut rendered,
+        channels_usize,
+        8192,
+        &cancelled,
+        workers.extra(),
+    ) {
+        return Err(CommandError::Render("preview measurement cancelled".into()));
     }
     check_preview_cancel(cancel)?;
     chain.flush_render_tail(&mut rendered, channels_usize);
@@ -1185,6 +1218,21 @@ pub fn mastering_render_encoded_with_cancel(
     )
 }
 
+/// The points in a render where a cancel request is honoured (beta-fix S7).
+/// Production renders pass a no-op observer; the cancellation tests use it to
+/// raise the cancel flag at exactly one stage.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RenderStage {
+    Decode,
+    Dsp,
+    Tail,
+    SampleRate,
+    Verify,
+    Write,
+    AlbumAssembly,
+}
+
 pub fn mastering_render_format_with_cancel(
     track_id: TrackId,
     source_path: &Path,
@@ -1193,6 +1241,31 @@ pub fn mastering_render_format_with_cancel(
     kind: RenderKind,
     options: RenderJobOptions<'_>,
     encoding: crate::export_format::ExportEncoding,
+) -> CommandResult<RenderJob> {
+    mastering_render_format_staged(
+        track_id,
+        source_path,
+        settings,
+        out_dir,
+        kind,
+        options,
+        encoding,
+        &|_| {},
+    )
+}
+
+/// `mastering_render_format_with_cancel` with a stage observer (tests only).
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub fn mastering_render_format_staged(
+    track_id: TrackId,
+    source_path: &Path,
+    settings: &MasteringSettings,
+    out_dir: &Path,
+    kind: RenderKind,
+    options: RenderJobOptions<'_>,
+    encoding: crate::export_format::ExportEncoding,
+    on_stage: &dyn Fn(RenderStage),
 ) -> CommandResult<RenderJob> {
     encoding.validate()?;
     if encoding.needs_sidecar() && !matches!(settings.effective_bit_depth(), 16 | 24 | 32) {
@@ -1255,9 +1328,29 @@ pub fn mastering_render_format_with_cancel(
     let t_render_start = std::time::Instant::now();
     let stage_ms = |t: std::time::Instant| t.elapsed().as_millis();
 
+    // Beta-fix S7: publish the job before the source decode. The first
+    // progress event is what carries the job identity to the interface, and it
+    // used to come only after the decode, so Cancel could not reach a job that
+    // was still decoding a long source.
+    if let Some(cb) = options.on_progress {
+        cb(0.0);
+    }
+    let cancelled_at = |progress: f32| {
+        cancelled_render_job(
+            job_id.clone(),
+            kind,
+            vec![track_id.clone()],
+            progress,
+            started_at_iso.clone(),
+        )
+    };
     let t_stage = std::time::Instant::now();
+    on_stage(RenderStage::Decode);
     let pcm = crate::decode::decode_full(source_path)?;
     let decode_ms = stage_ms(t_stage);
+    if render_cancelled(options.cancel_flag) {
+        return Ok(cancelled_at(0.0));
+    }
     if pcm.samples.is_empty() {
         return Err(CommandError::Decode(
             "no samples decoded from source".to_string(),
@@ -1275,14 +1368,22 @@ pub fn mastering_render_format_with_cancel(
     let rendered_sample_rate = encoding.delivery_rate(requested_rate);
     let bit_depth = encoding.delivery_bits(render_settings.effective_bit_depth());
 
+    on_stage(RenderStage::Dsp);
+    if render_cancelled(options.cancel_flag) {
+        return Ok(cancelled_render_job(
+            job_id,
+            kind,
+            vec![track_id],
+            0.0,
+            started_at_iso,
+        ));
+    }
+
     // Auto gain staging (Beta): when active it resolves level in and the
     // limiter drive on the delivered loudness and returns the delivered,
     // protected PCM. Inert (switch off, no target, no usable measurement)
     // falls through to the unchanged render below.
     let staged = if render_settings.auto_gain_staging_enabled() {
-        if let Some(cb) = options.on_progress {
-            cb(0.0);
-        }
         let t_stage = std::time::Instant::now();
         let last_emitted = std::cell::Cell::new(0.0_f32);
         let progress = |fraction: f32| {
@@ -1326,53 +1427,34 @@ pub fn mastering_render_format_with_cancel(
     } else {
         let mut chain =
             crate::dsp::MasteringChain::new(pcm.sample_rate, channels_max, &render_settings);
-
-        // Process in 4096-frame chunks (~93 ms at 44.1 kHz) so progress callbacks
-        // fire ~10 times per second. The chain's per-frame state (limiter
-        // lookahead, biquad memory) flows through chunk boundaries because we
-        // call into the same `chain` instance for each chunk.
-        const CHUNK_FRAMES: usize = 4096;
-        let chunk_samples = CHUNK_FRAMES * channels_max;
-        let total_samples = samples.len();
-        let mut processed = 0;
-        if let Some(cb) = options.on_progress {
-            cb(0.0);
-        }
-        if render_cancelled(options.cancel_flag) {
+        let t_stage = std::time::Instant::now();
+        // Speed hunt 2026-12-08: the chain renders like the Preview LUFS render,
+        // on up to two spare threads from the shared offline budget: the EQ here,
+        // the dynamics stages and the limiter one block behind on helpers. Each
+        // stage keeps its own state and sees the same frames in the same order,
+        // so every output sample is bit-identical to rendering on one thread
+        // (dsp.rs tests), which is what happens when no thread is spare. The
+        // chain's per-frame state flows through block boundaries, so the block
+        // size does not change the output either.
+        let rendered = render_chain_offline(
+            &mut chain,
+            &mut samples,
+            channels_max,
+            options.cancel_flag,
+            |fraction| {
+                if let Some(cb) = options.on_progress {
+                    cb(fraction);
+                }
+            },
+        );
+        if let Err(fraction) = rendered {
             return Ok(cancelled_render_job(
                 job_id,
                 kind,
                 vec![track_id],
-                0.0,
+                fraction,
                 started_at_iso,
             ));
-        }
-        let t_stage = std::time::Instant::now();
-        // Progress emits are throttled to ≥1% fraction steps (or the final 1.0):
-        // the chain runs many times faster than realtime, so an unthrottled emit
-        // per 4096-frame chunk produced hundreds of IPC events per second — pure
-        // overhead for a progress bar nobody can read that fast (F9).
-        let mut last_emitted_fraction = 0.0_f32;
-        while processed < total_samples {
-            if render_cancelled(options.cancel_flag) {
-                return Ok(cancelled_render_job(
-                    job_id,
-                    kind,
-                    vec![track_id],
-                    processed as f32 / total_samples.max(1) as f32,
-                    started_at_iso,
-                ));
-            }
-            let end = (processed + chunk_samples).min(total_samples);
-            chain.process_interleaved(&mut samples[processed..end], channels_max);
-            processed = end;
-            if let Some(cb) = options.on_progress {
-                let fraction = (processed as f32 / total_samples.max(1) as f32).min(1.0);
-                if fraction >= 1.0 || fraction - last_emitted_fraction >= 0.01 {
-                    last_emitted_fraction = fraction;
-                    cb(fraction);
-                }
-            }
         }
         let chain_ms = stage_ms(t_stage);
         if render_cancelled(options.cancel_flag) {
@@ -1388,18 +1470,35 @@ pub fn mastering_render_format_with_cancel(
         // ~3 ms of the master isn't dropped and the output stays sample-aligned
         // with the source. Must run BEFORE sample-rate conversion/measurement.
         let t_stage = std::time::Instant::now();
+        on_stage(RenderStage::Tail);
         chain.flush_render_tail(&mut samples, channels_max);
+        // Beta-fix S7: the final DSP chunk reports 100%, but sample-rate
+        // conversion, verification and the write still follow. Each of them
+        // honours a cancel request now, not only the DSP loop.
+        if render_cancelled(options.cancel_flag) {
+            return Ok(cancelled_at(1.0));
+        }
 
+        on_stage(RenderStage::SampleRate);
         if rendered_sample_rate != pcm.sample_rate {
-            samples = convert_interleaved(
+            samples = match crate::sample_rate::convert_interleaved_cancellable(
                 &samples,
                 pcm.sample_rate,
                 rendered_sample_rate,
                 pcm.channels,
-            )?;
+                || render_cancelled(options.cancel_flag),
+            ) {
+                Ok(converted) => converted,
+                Err(_) if render_cancelled(options.cancel_flag) => return Ok(cancelled_at(1.0)),
+                Err(error) => return Err(error),
+            };
+        }
+        if render_cancelled(options.cancel_flag) {
+            return Ok(cancelled_at(1.0));
         }
         let tail_and_src_ms = stage_ms(t_stage);
         let t_stage = std::time::Instant::now();
+        on_stage(RenderStage::Verify);
 
         // Final-rate qualified peak preparation, optional LUFS landing, then exact
         // deterministic delivery verification. Every delivered sample is scanned;
@@ -1493,6 +1592,7 @@ pub fn mastering_render_format_with_cancel(
     // export), the write diverts to a `__{n}` sibling — report where the
     // render actually landed.
     let t_stage = std::time::Instant::now();
+    on_stage(RenderStage::Write);
     let actual_out_path = if let Some(encoder) = encoder.as_ref() {
         crate::export_encoding::write(
             encoder,
@@ -1521,12 +1621,15 @@ pub fn mastering_render_format_with_cancel(
             options.cancel_flag,
         )
     } else {
-        write_wav(
+        // Beta-fix S7: the same writer with its cancel check, so a long WAV
+        // write stops (and removes its temporary file) when cancelled.
+        crate::wav_writer::write_wav_with_cancel(
             &out_path,
             &samples,
             rendered_sample_rate,
             pcm.channels,
             bit_depth,
+            options.cancel_flag,
         )
     };
     let actual_out_path = match actual_out_path {
@@ -1611,6 +1714,55 @@ pub fn mastering_render_format_with_cancel(
         output_paths: vec![actual_out_path.to_string_lossy().to_string()],
         measurements: Some(measurements),
     })
+}
+
+/// Frames per block of an offline chain render (export, Album, preview).
+pub(crate) const OFFLINE_RENDER_BLOCK_FRAMES: usize = 8192;
+
+/// Render `samples` through `chain` with `process_interleaved_offline` on the
+/// shared offline budget, reporting progress before each block in at least
+/// 1% steps and 1.0 at the end. `Err(fraction rendered)` when cancelled; the
+/// buffer must then be discarded.
+pub(crate) fn render_chain_offline(
+    chain: &mut crate::dsp::MasteringChain,
+    samples: &mut [f32],
+    channels: usize,
+    cancel_flag: Option<&AtomicBool>,
+    mut progress: impl FnMut(f32),
+) -> Result<(), f32> {
+    let frames = samples.len() / channels.max(1);
+    let blocks = frames.div_ceil(OFFLINE_RENDER_BLOCK_FRAMES).max(1);
+    let started = std::cell::Cell::new(0_usize);
+    let last_reported = std::cell::Cell::new(0.0_f32);
+    let progress = std::cell::RefCell::new(&mut progress);
+    let before_block = || {
+        if render_cancelled(cancel_flag) {
+            return true;
+        }
+        let fraction = (started.get() as f32 / blocks as f32).min(1.0);
+        if fraction - last_reported.get() >= 0.01 {
+            last_reported.set(fraction);
+            (progress.borrow_mut())(fraction);
+        }
+        started.set(started.get() + 1);
+        false
+    };
+    let workers = crate::peak_meter::lease_offline_workers(2);
+    let completed = chain.process_interleaved_offline(
+        samples,
+        channels,
+        OFFLINE_RENDER_BLOCK_FRAMES,
+        &before_block,
+        workers.extra(),
+    );
+    drop(workers);
+    if !completed {
+        // `started` counts the blocks the stages finished before the check
+        // that stopped the render, as the old loop's `processed` fraction did.
+        return Err((started.get() as f32 / blocks as f32).min(1.0));
+    }
+    (progress.borrow_mut())(1.0);
+    Ok(())
 }
 
 pub fn render_cancelled(cancel_flag: Option<&AtomicBool>) -> bool {
@@ -1863,6 +2015,116 @@ mod tests {
             out_path.parent().expect("parent").is_dir(),
             "Windows backslash output parent should be created"
         );
+    }
+
+    /// Speed hunt 2026-12-08: Track and Album export render their chain with
+    /// `render_chain_offline` (the threaded offline render) instead of the
+    /// one-thread 4096-frame loop. Same samples and final chain state as that
+    /// loop, for every preset, rate and channel shape here; progress starts
+    /// above 0, never goes back, ends at 1.0; a cancel returns no audio.
+    #[test]
+    fn export_chain_render_matches_the_one_thread_export_loop_exactly() {
+        let mut variants = Vec::new();
+        for (preset, intensity, width) in [
+            (Preset::Universal, 0.5, None),
+            (Preset::Punch, 0.9, Some(1.3)),
+            (Preset::Warmth, 0.3, None),
+            (Preset::Clarity, 1.0, Some(0.8)),
+        ] {
+            let mut settings = MasteringSettings {
+                preset,
+                intensity,
+                eq_sub_db: 0.0,
+                eq_low_db: 1.5,
+                eq_low_mid_db: 0.0,
+                eq_mid_db: -1.0,
+                eq_high_mid_db: 0.0,
+                eq_high_db: 2.0,
+                eq_sparkle_db: 0.0,
+                eq_bands: crate::types::EqBandFrequencies::default(),
+                volume_match: false,
+                source_lufs_integrated: None,
+                input_gain_db: 3.0,
+                output_gain_db: 0.0,
+                delivery_profile: DeliveryProfile::Custom,
+                album: None,
+                advanced: AdvancedSettings {
+                    lufs_offset_db: Some(-14.0),
+                    ceiling_dbtp: Some(-1.0),
+                    ..Default::default()
+                },
+            };
+            settings.advanced.width = width;
+            variants.push(settings);
+        }
+        for (index, settings) in variants.iter().enumerate() {
+            for (rate, channels) in [(44_100_u32, 2_usize), (48_000, 1), (96_000, 2)] {
+                for frames in [0_usize, 1, 4_095, 8_192, 3 * 8_192 + 513, rate as usize * 2] {
+                    let input: Vec<f32> = (0..frames * channels)
+                        .map(|i| {
+                            let t = (i / channels) as f32 / rate as f32;
+                            let burst = if (t * 4.0).fract() < 0.03 { 0.9 } else { 0.0 };
+                            1.1 * (std::f32::consts::TAU * 70.0 * t).sin()
+                                + 0.3 * (std::f32::consts::TAU * 5_000.0 * t).sin()
+                                + burst
+                        })
+                        .collect();
+                    // The export loop as it was: 4096-frame chunks, one thread.
+                    let mut reference = input.clone();
+                    let mut reference_chain =
+                        crate::dsp::MasteringChain::new(rate, channels, settings);
+                    for chunk in reference.chunks_mut(4096 * channels) {
+                        reference_chain.process_interleaved(chunk, channels);
+                    }
+                    reference_chain.flush_render_tail(&mut reference, channels);
+
+                    let mut rendered = input;
+                    let mut chain = crate::dsp::MasteringChain::new(rate, channels, settings);
+                    let mut reported = Vec::new();
+                    render_chain_offline(&mut chain, &mut rendered, channels, None, |f| {
+                        reported.push(f)
+                    })
+                    .expect("not cancelled");
+                    chain.flush_render_tail(&mut rendered, channels);
+                    let what =
+                        format!("variant {index}, {rate} Hz, {channels} ch, {frames} frames");
+                    assert_eq!(
+                        rendered.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+                        reference.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+                        "{what}"
+                    );
+                    // The next render after this one starts from the same state.
+                    let mut next = vec![0.25_f32; 64 * channels];
+                    let mut reference_next = next.clone();
+                    chain.process_interleaved(&mut next, channels);
+                    reference_chain.process_interleaved(&mut reference_next, channels);
+                    assert_eq!(next, reference_next, "{what}: chain state");
+                    assert_eq!(reported.last(), Some(&1.0), "{what}: {reported:?}");
+                    assert!(
+                        reported.windows(2).all(|w| w[1] >= w[0]) && reported[0] > 0.0,
+                        "{what}: {reported:?}"
+                    );
+                }
+            }
+        }
+        // Cancelled before any block, and part-way through.
+        let settings = &variants[0];
+        let mut samples = vec![0.3_f32; 48_000 * 2 * 3];
+        let mut chain = crate::dsp::MasteringChain::new(48_000, 2, settings);
+        let cancel = AtomicBool::new(true);
+        assert_eq!(
+            render_chain_offline(&mut chain, &mut samples, 2, Some(&cancel), |_| {}),
+            Err(0.0)
+        );
+        let cancel = AtomicBool::new(false);
+        let mut chain = crate::dsp::MasteringChain::new(48_000, 2, settings);
+        let result = render_chain_offline(&mut chain, &mut samples, 2, Some(&cancel), |f| {
+            if f > 0.2 {
+                cancel.store(true, Ordering::SeqCst);
+            }
+        });
+        let fraction = result.expect_err("cancelled part-way");
+        assert!(fraction > 0.2 && fraction < 1.0, "{fraction}");
     }
 
     #[test]

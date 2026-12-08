@@ -322,17 +322,16 @@ describe("U10(a) DUP-2 — the export receipt owns its checks while it is up", (
 
   it("is a real modal, not a visual-only overlay", async () => {
     const { container, root } = await renderNode(
-      <ExportReceiptCard
-        receipt={{
+      <ExportReceiptCard receipt={{
           trackId: "track-1",
           outputPath: "/out/master.wav",
           checks: WARNING_CHECKS,
           job: receiptJob,
           kind: "track",
+          track,
+          settings: SETTINGS,
+          analysis: HOT_ANALYSIS,
         }}
-        track={track}
-        settings={SETTINGS}
-        analysis={HOT_ANALYSIS}
         onClose={vi.fn()}
       />,
     );
@@ -356,17 +355,16 @@ describe("U10(a) DUP-2 — the export receipt owns its checks while it is up", (
   it("closes on Escape", async () => {
     const onClose = vi.fn();
     const { root } = await renderNode(
-      <ExportReceiptCard
-        receipt={{
+      <ExportReceiptCard receipt={{
           trackId: "track-1",
           outputPath: "/out/master.wav",
           checks: WARNING_CHECKS,
           job: receiptJob,
           kind: "track",
+          track,
+          settings: SETTINGS,
+          analysis: HOT_ANALYSIS,
         }}
-        track={track}
-        settings={SETTINGS}
-        analysis={HOT_ANALYSIS}
         onClose={onClose}
       />,
     );

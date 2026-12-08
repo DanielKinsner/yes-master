@@ -1,0 +1,24 @@
+R6 AFTER the fix
+commit: 9858afc + the R6 fix and tests (committed as the R6 commit)
+command: npx vitest run --config vite.config.ts src/components/fields.test.tsx --reporter=verbose
+output:
+
+ RUN  v4.1.12 C:/Users/SM - Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815
+
+ ✓ src/components/fields.test.tsx > NumberField typed value (beta-fix S5) > Escape discards the typed number and shows the stored value again 25ms
+ ✓ src/components/fields.test.tsx > NumberField typed value (beta-fix S5) > Escape on an Auto field leaves it on Auto 4ms
+ ✓ src/components/fields.test.tsx > NumberField typed value (beta-fix S5) > Enter commits the typed number exactly once 4ms
+ ✓ src/components/fields.test.tsx > NumberField typed value (beta-fix S5) > Tab (focus moves on) commits exactly once 3ms
+ ✓ src/components/fields.test.tsx > NumberField typed value (beta-fix S5) > a pointer blur commits exactly once, clamped to the range 3ms
+ ✓ src/components/fields.test.tsx > NumberField typed value (beta-fix S5) > clearing the field publishes nothing until the edit is committed (repair R6) 2ms
+ ✓ src/components/fields.test.tsx > NumberField typed value (beta-fix S5) > a cleared field commits Auto on Enter, once (repair R6) 3ms
+ ✓ src/components/fields.test.tsx > NumberField typed value (beta-fix S5) > a cleared field commits Auto when focus moves on, once (repair R6) 3ms
+ ✓ src/components/fields.test.tsx > NumberField typed value (beta-fix S5) > a later blur after Escape still commits a new edit 7ms
+ ✓ src/components/fields.test.tsx > NumberField: Escape after clearing the field (repair R6) > Width 1.35, clear, type 0.4, Escape: back to 1.35, never Auto 4ms
+
+ Test Files  1 passed (1)
+      Tests  10 passed (10)
+   Start at  11:49:28
+   Duration  924ms (transform 50ms, setup 28ms, import 64ms, tests 60ms, environment 620ms)
+
+exit 0

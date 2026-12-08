@@ -253,3 +253,15 @@ The local source is 206.72 s (SHA-256 `80b6974095a9d0ff838854498dd63a69866b06c1d
 not the 252.36 s Windows source. No controlled cross-machine speedup is claimed.
 Evidence remains ignored under `test-output/mac-resume-2026-09-22/`. The
 completion-boundary audible hiccup and Focusrite hardware checks remain open.
+
+## Follow-up, 2026-12-07: per-edit wait
+
+Priority 1 above is implemented: a device at the delivery rate now shares the
+delivery buffer and its prepared facts instead of copying and re-measuring
+them. The same pass found that the limiter's lookahead envelope scan cost grew
+with the square of the sample rate (most of the chain time on loud 96 kHz
+material), made that scan blockwise, ran the offline render's stages on
+budgeted helper threads, and overlapped the two final verifications. Every
+landing gain is bit-identical before and after. Priorities 3 and 4 and the
+completion-boundary hiccup diagnostic remain open. See
+[the review](2026-12-07-preview-lufs-wait.md).

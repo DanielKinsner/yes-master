@@ -37,13 +37,15 @@ import {
   resetForStandardReturn as resetForStandardReturnSettings,
   resetToStandardManaged as resetToStandardManagedSettings,
 } from "../lib/standard-managed";
-import { standardExportSettings } from "../lib/standard-export";
+import { standardAuditionSettings, standardExportSettings } from "../lib/standard-export";
+import { recentSessionNotice } from "../lib/recent-session";
 import {
   SEEK_STEP_LARGE_SEC,
   SEEK_STEP_SEC,
   isModalDialogOpen,
   isTextEntryTarget,
   isValueControlTarget,
+  leaveEntryField,
 } from "../lib/shortcuts";
 import { buildExportReport } from "../lib/export-receipt";
 import {
@@ -130,6 +132,54 @@ function buildProjectState(args: {
     view_by_track_id: args.viewByTrackId,
     last_saved_iso: new Date().toISOString(),
   };
+}
+
+/// Project basics B1 (owner-approved 2026-12-01): a canonical text of what a
+/// save would write, so "unsaved" means the content differs from what was
+/// last saved or opened (and Undo back to it reads as saved again). Left out:
+/// the save time, the selected track and each track's remembered
+/// Standard/Advanced view (looking around is not a change to the work), and
+/// the order of the album-override set. Keys are sorted, so the same content
+/// always gives the same text.
+function projectContentKey(state: ProjectState): string {
+  const content: Record<string, unknown> = { ...state };
+  delete content.last_saved_iso;
+  delete content.selected_track_id;
+  delete content.view_by_track_id;
+  content.track_override_album = [...(state.track_override_album ?? [])].sort();
+  return stableStringify(content);
+}
+
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value) ?? "null";
+  }
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record)
+    .filter((key) => record[key] !== undefined)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`)
+    .join(",")}}`;
+}
+
+/// Project basics B4: the project New project adopts, the same as the app's
+/// state before anything is imported.
+function emptyProjectState(): ProjectState {
+  return buildProjectState({
+    mode: "track",
+    tracks: [],
+    settingsMap: {},
+    albumIntent: DEFAULT_SETTINGS,
+    albumArcKind: "cinematic",
+    albumIntensity: 1.0,
+    albumTitle: "",
+    albumSampleRate: null,
+    albumBitDepth: null,
+    overrideAlbum: [],
+    selectedTrackId: null,
+    viewByTrackId: {},
+  });
 }
 
 /// Band id (as the UI names it) → the `eq_bands` key it edits.
@@ -254,11 +304,29 @@ export interface ExportReceipt {
   /// diverted to a `__{n}` sibling (ship review S6.4, 2026-09-01). Absent
   /// when the render landed exactly where the user pointed.
   divertedFrom?: string;
+  /// Beta-fix S4: the exact settings object submitted to the render, and the
+  /// track and source analysis it was rendered from, captured at submission.
+  /// Every receipt surface reads these, never the live controls, so changing
+  /// the style, target or selected track afterwards cannot change what the
+  /// receipt says about the finished file.
+  settings: MasteringSettings;
+  track: ImportedTrack;
+  analysis: AnalysisResult;
 }
 
 export interface ProjectFeedback {
   tone: "ok" | "info" | "warn";
   message: string;
+}
+
+/// What adopting a project left unrecovered (beta-fix S2). `superseded` means
+/// another replacement started before this one finished: its caller reports
+/// nothing, because the project it would describe is no longer on screen.
+interface ProjectRecovery {
+  superseded: boolean;
+  analysisRecoveryFailed: boolean;
+  missingAnalysis: ImportedTrack[];
+  waveformRecoveryFailures: number;
 }
 
 type RenderProgressKind = "preview" | "master" | "album";
@@ -267,6 +335,10 @@ export interface RenderProgressState {
   job_id: string;
   fraction: number;
   kind: RenderProgressKind;
+  /** Repair R4: the file is written and only the report checks remain, so
+   *  there is nothing left for Cancel to stop. Show the finishing state, no
+   *  Cancel. */
+  finishing?: boolean;
 }
 
 export interface RenderFeedback {
@@ -424,6 +496,9 @@ export function useTrackMaster() {
   const [mode, setMode] = useState<ProjectMode>("track");
   const [albumIntent, setAlbumIntent] = useState<MasteringSettings>(DEFAULT_SETTINGS);
   const [sessionLoaded, setSessionLoaded] = useState(false);
+  // Beta-fix S1: false for the rest of the run when an unreadable autosave
+  // could not be kept aside, so nothing ever writes over the only copy.
+  const [autosaveEnabled, setAutosaveEnabled] = useState(true);
   const [hadPriorSession, setHadPriorSession] = useState<boolean | null>(null);
   const [overrideAlbum, setOverrideAlbum] = useState<Set<TrackId>>(new Set());
   // Phase B — Album Master mode controls. Stored on the hook because the
@@ -482,6 +557,74 @@ export function useTrackMaster() {
     },
     [],
   );
+  // Beta-fix S7: the progress bar and its Cancel belong to the render COMMAND,
+  // not to the progress fraction. The engine reports 100% when its DSP loop
+  // ends, but sample-rate conversion, verification, encoding and the write
+  // still follow; the old 600 ms "clear at 100%" timer dropped the job id
+  // during that tail, so Cancel sent nothing. Now the bar (showing
+  // "Finishing…") and Cancel stay until the command settles, and are cleared
+  // exactly then.
+  // Beta-fix S2 / repair R3: the project identity (see `adoptProject`).
+  const projectGeneration = useRef(0);
+  // Repair R3: the project an action belongs to, captured at the START of the
+  // action, before its first await. The returned check is true until a
+  // project replacement; check it before dispatching native work and before
+  // publishing a result. Reusable from any callback (the feature stack's
+  // reference picker needs the same guard).
+  const captureProject = useCallback(() => {
+    const generation = projectGeneration.current;
+    return () => projectGeneration.current === generation;
+  }, []);
+  const pendingRenderCommands = useRef(new Map<RenderProgressKind, number>());
+  const beginRenderCommand = useCallback((kind: RenderProgressKind) => {
+    const map = pendingRenderCommands.current;
+    map.set(kind, (map.get(kind) ?? 0) + 1);
+  }, []);
+  const settleRenderCommand = useCallback((kind: RenderProgressKind) => {
+    const map = pendingRenderCommands.current;
+    const left = (map.get(kind) ?? 1) - 1;
+    if (left > 0) {
+      map.set(kind, left);
+      return;
+    }
+    map.delete(kind);
+    setRenderProgress((prev) => (prev?.kind === kind ? null : prev));
+    setCancelRequestedJobId(null);
+  }, []);
+  // Repair R10: render jobs whose command has returned. The last progress
+  // message and the command's reply are not ordered, so a progress event can
+  // arrive after the reply; for these jobs it is ignored (it would otherwise
+  // replace the "Finishing…" state, or create a fresh bar, and bring Cancel
+  // back for a file already written). Job ids are unique per render, so a
+  // later export still shows its own progress and Cancel.
+  const returnedRenderJobs = useRef(new Set<string>());
+  const noteRenderReturned = useCallback((jobId: string | null | undefined) => {
+    if (jobId) returnedRenderJobs.current.add(jobId);
+  }, []);
+  // Repair R4: the render command returned with the file written; the bar
+  // stays on "Finishing…" until the export call ends, without Cancel.
+  const markRenderFinishing = useCallback((kind: RenderProgressKind) => {
+    setRenderProgress((prev) =>
+      prev?.kind === kind ? { ...prev, fraction: 1, finishing: true } : prev,
+    );
+    setCancelRequestedJobId(null);
+  }, []);
+  // Repair R4 (owner decision: one active export across Track and Album; an
+  // album export is one job). The export is owned from the click until its
+  // call ends: a second Track or Album export, a double click included,
+  // returns before opening any dialog, and only the owning call clears the
+  // busy state. A ref, because the click and a double click land before any
+  // re-render.
+  const exportOwner = useRef<number | null>(null);
+  const exportOwnerSeq = useRef(0);
+  const claimExport = useCallback((): number | null => {
+    if (exportOwner.current !== null) return null;
+    exportOwner.current = ++exportOwnerSeq.current;
+    return exportOwner.current;
+  }, []);
+  const releaseExport = useCallback((token: number) => {
+    if (exportOwner.current === token) exportOwner.current = null;
+  }, []);
   // Requested preview landing or Volume Match is being measured in the
   // background. Edge-triggered from the backend, including while paused.
   const [exportFormat,setExportFormat] = useState<ExportFormat>("wav");
@@ -644,10 +787,31 @@ export function useTrackMaster() {
   // React-state glue around `applyChainDispatchOverrides` (Vitest-
   // tested). Pulls volumeMatchRef + analysisMap from the hook's
   // closure; the override rules themselves live in the pure helper.
+  // Beta-fix S3: in Standard (the forced-WYSIWYG flag; Standard is Track-only)
+  // audition carries the Standard recipe's loudness target, delivery profile
+  // and ceiling: exactly what `exportStandardMaster` renders with. Before S3
+  // audition sent the raw stored settings, so a profile picked in Advanced
+  // (say Broadcast US, -24 LUFS / -2 dBTP) was auditioned in Standard while
+  // Standard exported -14 LUFS / -1 dBTP. Stored settings are never rewritten;
+  // Advanced and Album audition them as before. Read from the ref so a push
+  // made inside setForceWysiwyg already sees the new view.
+  const auditionSettingsFor = useCallback(
+    (settings: MasteringSettings): MasteringSettings =>
+      forceWysiwygRef.current && mode !== "album"
+        ? standardAuditionSettings(settings)
+        : settings,
+    [mode],
+  );
+
   const withSourceLufs = useCallback(
     (id: TrackId | null, settings: MasteringSettings): MasteringSettings =>
-      applyChainDispatchOverrides(settings, id, analysisMap, volumeMatchRef.current),
-    [analysisMap],
+      applyChainDispatchOverrides(
+        auditionSettingsFor(settings),
+        id,
+        analysisMap,
+        volumeMatchRef.current,
+      ),
+    [analysisMap, auditionSettingsFor],
   );
 
   // Live-edit updateChain dispatcher: rAF-gated, single-in-flight, latest-
@@ -714,6 +878,9 @@ export function useTrackMaster() {
         }
         updateChainPending.current = null;
         updateChainInFlight.current = true;
+        // Repair R9 (sweep): a failure reports only into the project the
+        // update was sent for.
+        const stillCurrent = captureProject();
         api
           .updateChain(next.settings, next.preview, next.album, ...previewEncodingArgs(next.encoding))
           .then(() => {
@@ -721,7 +888,7 @@ export function useTrackMaster() {
           })
           .catch((err) => {
             updateChainInFlight.current = false;
-            setError(messageOf(err));
+            if (stillCurrent()) setError(messageOf(err));
             // Drain anyway — a fresher setting may have arrived during
             // the failed call and should still try to land.
             if (updateChainPending.current) drain();
@@ -741,7 +908,7 @@ export function useTrackMaster() {
         setTimeout(scheduleDrain, 16);
       }
     },
-    [mode,previewEncoding],
+    [mode,previewEncoding,captureProject],
   );
 
   useEffect(() => {
@@ -903,6 +1070,9 @@ export function useTrackMaster() {
       unlistenDeviceLost = fn;
     });
     onRenderProgress((evt) => {
+      // Repair R10: a late event for a render whose command already
+      // returned changes nothing.
+      if (returnedRenderJobs.current.has(evt.job_id)) return;
       // Any fresh progress supersedes a still-pending "clear the bar" timer
       // from a prior completion. Without cancelling on EVERY event, render A
       // reaching 1.0 schedules a 600ms clear that can fire mid render B (which
@@ -914,9 +1084,12 @@ export function useTrackMaster() {
       }
       setCancelRequestedJobId((prev) => (prev === evt.job_id ? prev : null));
       setRenderProgress({ job_id: evt.job_id, fraction: evt.fraction, kind: evt.kind });
-      // Clear the bar shortly after reaching 1.0 so it doesn't linger.
+      // Clear the bar shortly after reaching 1.0 so it doesn't linger, but
+      // never while its render command is still pending (beta-fix S7): the
+      // command's own settle clears it then.
       if (evt.fraction >= 1.0) {
         renderProgressClearTimer = setTimeout(() => {
+          if ((pendingRenderCommands.current.get(evt.kind) ?? 0) > 0) return;
           setRenderProgress(null);
           setCancelRequestedJobId(null);
         }, 600);
@@ -968,84 +1141,295 @@ export function useTrackMaster() {
   // Live chain updates inject source LUFS through `withSourceLufs`; if analysis
   // arrives later, the normal settings/update path rebuilds the chain.)
 
+  // Beta-fix S2: the ONE routine that replaces the whole project. Open Project
+  // and the startup restore both go through it. It stops native playback,
+  // empties undo/redo (opening a project is not undoable), drops everything
+  // derived from the old project (analysis, waveforms, stale flags, loop
+  // regions, receipts, readouts, pending live-chain and preview work, the
+  // backend's per-track profiles), then adopts `state` and re-analyses it.
+  //
+  // `projectGeneration` is what keeps the old project out of the new one:
+  // every writer that can outlive a replacement (import, analysis, waveforms,
+  // exports, preview renders, playback starts) captures it before awaiting
+  // and drops its result if a replacement happened meanwhile. Before S2 an
+  // opened project kept the previous project's Undo history, kept playing
+  // its audio, and a repeated track id kept its old analysis when the new
+  // re-analysis failed.
+  // (`projectGeneration` and `captureProject` are declared earlier, with
+  // the render bookkeeping, so every callback can use them.)
+  // Repair R3: open requests are numbered in the order the user made them.
+  // Open Project takes a number once the user has chosen a file (a dismissed
+  // dialog takes none), and the startup restore takes one when it starts.
+  // Repair R8: a finished read is compared with the request that was last
+  // ADOPTED, not the one last MADE. A read is dropped only when a newer
+  // request has actually replaced the project, so a request that never
+  // adopts (a failed read, an unsupported schema) supersedes nothing: the
+  // project shown stays, and an earlier pending read (or the startup
+  // restore) still loads. Before R8 a failed Open B made a pending restore or
+  // Open A count as superseded, leaving an empty project that autosave then
+  // wrote over a healthy session.
+  const projectRequest = useRef(0);
+  const adoptedRequest = useRef(0);
+  const isSupersededRequest = useCallback(
+    (request: number) => adoptedRequest.current > request,
+    [],
+  );
+  // Ctrl+S (owner request, 2026-12-01): the project file the current project
+  // was opened from or last saved to, so Save can write over it without
+  // asking. It changes with the project: adoption sets it (Open Project passes
+  // the file it read; the startup restore passes none), and a save sets it
+  // only while the project it saved is still the one open. Kept for this run
+  // only, not persisted, so the project file and session are unchanged.
+  const currentProjectFile = useRef<string | null>(null);
+  // Project basics B1/B3: the same file as render state (for the window title
+  // and the unsaved check), and the content key of what was last saved or
+  // opened. Both change together, once the content they describe is in place
+  // (adoption's step 4, or a save that finished in its own project).
+  const [projectFile, setProjectFile] = useState<string | null>(null);
+  const [savedContentKey, setSavedContentKey] = useState<string | null>(null);
+  const currentContentKey = useMemo(
+    () =>
+      projectContentKey(
+        buildProjectState({
+          mode,
+          tracks,
+          settingsMap,
+          albumIntent,
+          albumArcKind,
+          albumIntensity,
+          albumTitle,
+          albumSampleRate,
+          albumBitDepth,
+          overrideAlbum,
+          selectedTrackId: null,
+          viewByTrackId: {},
+        }),
+      ),
+    [
+      mode,
+      tracks,
+      settingsMap,
+      albumIntent,
+      albumArcKind,
+      albumIntensity,
+      albumTitle,
+      albumSampleRate,
+      albumBitDepth,
+      overrideAlbum,
+    ],
+  );
+  // A project with no file is unsaved once it has tracks; the empty app never
+  // is. A project with a file is unsaved when its content differs from what
+  // was last saved or opened.
+  const isUnsaved =
+    projectFile === null ? tracks.length > 0 : currentContentKey !== savedContentKey;
+  const adoptProject = useCallback(
+    async (
+      state: ProjectState,
+      isCurrent: () => boolean = () => true,
+      file: string | null = null,
+    ): Promise<ProjectRecovery> => {
+      const generation = ++projectGeneration.current;
+      currentProjectFile.current = file;
+      const stillCurrent = () =>
+        projectGeneration.current === generation && isCurrent();
+      const recovery: ProjectRecovery = {
+        superseded: false,
+        analysisRecoveryFailed: false,
+        missingAnalysis: [],
+        waveformRecoveryFailures: 0,
+      };
+      const previousTracks = tracksRef.current;
+
+      // 1. Transport: the old project's audio stops and its loop disarms.
+      playbackKindRequestRef.current += 1;
+      reportedPlaybackFailure.current = null;
+      updateChainPending.current = null;
+      api.stopPlayback().catch(() => {
+        /* swallow — best-effort */
+      });
+      api.setLoopRegion(null).catch(() => {
+        /* swallow — best-effort */
+      });
+      setLoadedTrackId(null);
+      setLoadedKindByTrack({});
+      setLandingPending(false);
+      lastPlaybackTickRef.current = {
+        trackId: null,
+        positionSec: 0,
+        isPlaying: false,
+        receivedAtMs: Date.now(),
+      };
+      setTransport((t) => ({
+        ...t,
+        isPlaying: false,
+        currentTimeSec: 0,
+        loop: false,
+        peakDbfs: -120,
+        peakLeftDbfs: -120,
+        peakRightDbfs: -120,
+        compressionGr: { low: -120, mid: -120, high: -120 },
+        lufsMomentary: -120,
+        lufsIntegrated: -120,
+        spectrumDb: [],
+      }));
+
+      // 2. Undo/redo, including the coalescing window.
+      historyPast.current = [];
+      historyFuture.current = [];
+      lastCommitAt.current = 0;
+      setHistoryVersion((v) => v + 1);
+
+      // 3. Everything derived from the old project.
+      latestAnalysisBatch.current.clear();
+      preparedWaveformBatch.current.clear();
+      inFlightAnalysisBatchesRef.current.clear();
+      publishAnalyzingTrackIds();
+      setRealAnalysisProgress(null);
+      setAnalysisMap({});
+      setWaveformMap({});
+      setStaleSet(new Set());
+      setRegionByTrack({});
+      setLastExportReceipt(null);
+      setAlbumExportReport(null);
+      setRenderFeedback(null);
+      setResolvedReadout(null);
+      setLastAutoWidth(null);
+      setCompressionPlan(null);
+      setAlbumPlanPreview(null);
+      setError(null);
+      // The backend's per-track source profiles: a repeated track id must not
+      // inherit the old one. Synchronous commands, awaited so they land before
+      // the new project's analysis can store fresh profiles.
+      await Promise.allSettled(
+        previousTracks.map((t) =>
+          Promise.resolve().then(() => api.evictSourceProfile(t.id)),
+        ),
+      );
+      if (!stillCurrent()) return { ...recovery, superseded: true };
+
+      // 4. Adopt the new project.
+      const nextTracks = state.tracks ?? [];
+      const nextAlbumIntent: MasteringSettings = state.album_intent ?? DEFAULT_SETTINGS;
+      // Project basics B1: the values put on screen are also what counts as
+      // "saved", so a project reads as saved right after it is opened.
+      const adopted: Parameters<typeof buildProjectState>[0] = {
+        mode: state.mode ?? "track",
+        tracks: nextTracks,
+        settingsMap: state.track_settings ?? {},
+        albumIntent: nextAlbumIntent,
+        albumArcKind: state.album_arc_kind ?? "cinematic",
+        albumIntensity: Math.max(0, Math.min(2, state.album_intensity ?? 1.0)),
+        albumTitle: state.album_title ?? "",
+        albumSampleRate: state.album_sample_rate ?? null,
+        albumBitDepth: state.album_bit_depth ?? null,
+        overrideAlbum: new Set(state.track_override_album ?? []),
+        selectedTrackId: null,
+        viewByTrackId: {},
+      };
+      tracksRef.current = nextTracks;
+      setTracks(nextTracks);
+      setSettingsMap(adopted.settingsMap);
+      setMode(adopted.mode);
+      setAlbumIntent(nextAlbumIntent);
+      setAlbumArcKind(adopted.albumArcKind);
+      setAlbumIntensityState(adopted.albumIntensity);
+      setAlbumTitle(adopted.albumTitle);
+      setAlbumSampleRateState(adopted.albumSampleRate);
+      setAlbumBitDepthState(adopted.albumBitDepth);
+      setOverrideAlbum(adopted.overrideAlbum as Set<TrackId>);
+      setViewByTrackId(state.view_by_track_id ?? {});
+      setProjectFile(file);
+      setSavedContentKey(projectContentKey(buildProjectState(adopted)));
+      // F5 (owner smoke): land on the saved selection; fall back to the first
+      // track when it is absent (older file) or stale (track since removed).
+      const selected =
+        nextTracks.find((t) => t.id === state.selected_track_id) ??
+        nextTracks[0] ??
+        null;
+      setSelectedTrackId(selected?.id ?? null);
+      selectedTrackIdRef.current = selected?.id ?? null;
+      if (selected) {
+        // Prewarm so the first Mastered click does not pay a cold decode.
+        api.prewarmDecode(selected.path).catch(() => {
+          /* opportunistic; cold decode path still works */
+        });
+      }
+      if (nextTracks.length === 0) return recovery;
+
+      // 5. Best-effort re-analyse and re-waveform, so the user lands in a
+      // working state without pressing Analyze.
+      await analysisReadySubscription.current;
+      if (!stillCurrent()) return { ...recovery, superseded: true };
+      const batchId = beginAnalysis(nextTracks.map((t) => t.id));
+      try {
+        const results = await api.analyzeTracks(
+          nextTracks.map((t) => ({ id: t.id, path: t.path })),
+          batchId,
+        );
+        if (stillCurrent()) {
+          setAnalysisMap((prev) => {
+            const next = { ...prev };
+            for (const r of results) {
+              if (latestAnalysisBatch.current.get(r.track_id) === batchId) next[r.track_id] = r;
+            }
+            return next;
+          });
+          recovery.missingAnalysis = missingAnalysisTracks(nextTracks, results);
+        }
+      } catch (err) {
+        recovery.analysisRecoveryFailed = true;
+        console.warn("Re-analyze after opening a project failed", err);
+      } finally {
+        // Unconditional: a begun batch is always finished, or isAnalyzing
+        // sticks for the life of the session.
+        finishAnalysis(batchId);
+      }
+      await waveformQueue.current;
+      for (const t of nextTracks) {
+        if (!stillCurrent()) return { ...recovery, superseded: true };
+        if (preparedWaveformBatch.current.get(t.id) === latestAnalysisBatch.current.get(t.id)) continue;
+        try {
+          const wf = await api.prepareWaveform(t.id, t.path, 1200);
+          if (stillCurrent()) setWaveformMap((prev) => ({ ...prev, [t.id]: wf }));
+        } catch (err) {
+          recovery.waveformRecoveryFailures += 1;
+          console.warn(`Waveform re-decode failed for ${t.display_name}`, err);
+        }
+      }
+      return stillCurrent() ? recovery : { ...recovery, superseded: true };
+    },
+    [beginAnalysis, finishAnalysis, publishAnalyzingTrackIds],
+  );
+
   // Phase 7.2: load the autosaved session on mount, then enable autosave.
   useEffect(() => {
     let cancelled = false;
+    const request = ++projectRequest.current;
     api
       .loadRecentSession()
-      .then(async (session) => {
-        if (cancelled || !session || session.schema_version !== 1) {
+      .then(async (loaded) => {
+        // Beta-fix S1: an autosave that could not be reopened was moved aside
+        // natively before this call returned. Say so once, and keep autosave
+        // off when no copy could be made. Applied even when this effect run
+        // was cancelled: under StrictMode the second run finds the file
+        // already moved and reports "none", so this run is the only one that
+        // knows.
+        if (!loaded.autosave_enabled) setAutosaveEnabled(false);
+        const notice = recentSessionNotice(loaded);
+        if (notice) setProjectFeedback({ tone: "warn", message: notice });
+        const session = loaded.status === "restored" ? loaded.state : null;
+        // Repair R3/R8: a project the user opened meanwhile (and that was
+        // actually adopted) wins; a failed Open does not.
+        const superseded = isSupersededRequest(request);
+        if (cancelled || superseded || !session || session.schema_version !== 1) {
           setHadPriorSession(false);
           setSessionLoaded(true);
           return;
         }
-        const restoredTracks = session.tracks ?? [];
-        setHadPriorSession(restoredTracks.length > 0);
-        if (restoredTracks.length > 0) {
-          setTracks(restoredTracks);
-          // F5 (owner smoke): land on the track the user was on, not always
-          // the first. Fall back to the first track when the persisted id is
-          // absent (older session) or stale (track since removed).
-          const restoredSelection =
-            restoredTracks.find((t) => t.id === session.selected_track_id) ??
-            restoredTracks[0];
-          setSelectedTrackId(restoredSelection.id);
-          // Prewarm the auto-selected track's decode cache so the
-          // user clicking Mastered immediately after a session
-          // restore doesn't pay the 1-2 s cold-decode freeze.
-          // Fire-and-forget; the cold path still works if it fails.
-          api.prewarmDecode(restoredSelection.path).catch(() => {
-            /* opportunistic; cold decode path still works */
-          });
-        }
-        if (session.track_settings) setSettingsMap(session.track_settings);
-        if (session.mode) setMode(session.mode);
-        if (session.album_intent) setAlbumIntent(session.album_intent);
-        setAlbumArcKind(session.album_arc_kind ?? "cinematic");
-        setAlbumIntensityState(Math.max(0, Math.min(2, session.album_intensity ?? 1.0)));
-        setAlbumTitle(session.album_title ?? "");
-        setAlbumSampleRateState(session.album_sample_rate ?? null);
-        setAlbumBitDepthState(session.album_bit_depth ?? null);
-        if (session.track_override_album) {
-          setOverrideAlbum(new Set(session.track_override_album));
-        }
-        setViewByTrackId(session.view_by_track_id ?? {});
-
-        await analysisReadySubscription.current;
-        // Best-effort re-analyze + re-waveform for restored tracks.
-        if (restoredTracks.length > 0) {
-          const batchId = beginAnalysis(restoredTracks.map((t) => t.id));
-          try {
-            const results = await api.analyzeTracks(
-              restoredTracks.map((t) => ({ id: t.id, path: t.path })),
-              batchId,
-            );
-            if (!cancelled) {
-              const map: Record<TrackId, AnalysisResult> = {};
-              for (const r of results) if (latestAnalysisBatch.current.get(r.track_id)===batchId) map[r.track_id] = r;
-              setAnalysisMap((prev) => ({ ...prev, ...map }));
-            }
-          } catch (err) {
-            console.warn("Session restore: analyze failed", err);
-          } finally {
-            // Unconditional: the batch was begun on THIS hook instance's
-            // ref, so it must be removed from it even if the effect was
-            // cancelled mid-flight (Fast Refresh re-run) — otherwise
-            // isAnalyzing sticks for the life of the session.
-            finishAnalysis(batchId);
-          }
-          await waveformQueue.current;
-          for (const t of restoredTracks) {
-            if (cancelled) break;
-            if (preparedWaveformBatch.current.get(t.id)===latestAnalysisBatch.current.get(t.id)) continue;
-            try {
-              const wf = await api.prepareWaveform(t.id, t.path, 1200);
-              setWaveformMap((prev) => ({ ...prev, [t.id]: wf }));
-            } catch (err) {
-              console.warn(`Session restore: waveform for ${t.display_name} failed`, err);
-            }
-          }
-        }
+        setHadPriorSession((session.tracks ?? []).length > 0);
+        adoptedRequest.current = request;
+        await adoptProject(session, () => !cancelled);
         setSessionLoaded(true);
       })
       .catch((err) => {
@@ -1056,7 +1440,7 @@ export function useTrackMaster() {
     return () => {
       cancelled = true;
     };
-  }, [beginAnalysis, finishAnalysis]);
+  }, [adoptProject, isSupersededRequest]);
 
   // One snapshot builder shared by both autosave paths — the debounced save
   // below and the explicit analysis-complete save (Q29) — so they can never
@@ -1095,14 +1479,14 @@ export function useTrackMaster() {
 
   // Phase 7.2: debounced autosave on relevant state changes.
   useEffect(() => {
-    if (!sessionLoaded) return;
+    if (!sessionLoaded || !autosaveEnabled) return;
     const handle = setTimeout(() => {
       api.autosaveSession(snapshotProjectState()).catch((err) => {
         console.warn("Autosave failed", err);
       });
     }, 1500);
     return () => clearTimeout(handle);
-  }, [sessionLoaded, snapshotProjectState]);
+  }, [sessionLoaded, autosaveEnabled, snapshotProjectState]);
 
   // Q29: fire an explicit autosave the instant analysis completes, so the
   // window the owner measured (analysis latency + the 1.5 s debounce) where
@@ -1115,11 +1499,11 @@ export function useTrackMaster() {
     // follow every completed analysis, whichever track it was for.
     const justFinished = wasAnalyzingRef.current && !isAnyAnalyzing;
     wasAnalyzingRef.current = isAnyAnalyzing;
-    if (!sessionLoaded || !justFinished || tracks.length === 0) return;
+    if (!sessionLoaded || !autosaveEnabled || !justFinished || tracks.length === 0) return;
     api.autosaveSession(snapshotProjectState()).catch((err) => {
       console.warn("Analysis-complete autosave failed", err);
     });
-  }, [isAnyAnalyzing, sessionLoaded, tracks.length, snapshotProjectState]);
+  }, [isAnyAnalyzing, sessionLoaded, autosaveEnabled, tracks.length, snapshotProjectState]);
 
   const selectedTrack = useMemo(
     () => tracks.find((t) => t.id === selectedTrackId),
@@ -1658,15 +2042,21 @@ export function useTrackMaster() {
   const importFilesRef = useRef<(paths: string[]) => Promise<void>>(async () => {});
 
   const analyzeKnownTracks = useCallback(
-    async (targetTracks: ImportedTrack[]): Promise<AnalysisResult[]> => {
+    async (
+      targetTracks: ImportedTrack[],
+      // Repair R3: the caller's project, captured before its first await.
+      stillCurrent: () => boolean = () => true,
+    ): Promise<AnalysisResult[]> => {
       if (targetTracks.length === 0) return [];
       await analysisReadySubscription.current;
+      if (!stillCurrent()) return [];
       const batchId = beginAnalysis(targetTracks.map((t) => t.id));
       try {
         const results = await api.analyzeTracks(
           targetTracks.map((t) => ({ id: t.id, path: t.path })),
           batchId,
         );
+        if (!stillCurrent()) return [];
         setAnalysisMap((prev) => {
           const next = { ...prev };
           for (const r of results) if (latestAnalysisBatch.current.get(r.track_id)===batchId) next[r.track_id] = r;
@@ -1680,40 +2070,59 @@ export function useTrackMaster() {
     [beginAnalysis, finishAnalysis],
   );
 
-  const rebuildWaveforms = useCallback(async (targetTracks: ImportedTrack[]) => {
-    if (targetTracks.length === 0) return;
-    setIsLoadingWaveform(true);
-    try {
-      await waveformQueue.current;
-      for (const track of targetTracks) {
-        if (preparedWaveformBatch.current.get(track.id)===latestAnalysisBatch.current.get(track.id)) continue;
-        const wf = await api.prepareWaveform(track.id, track.path, 1200);
-        setWaveformMap((prev) => ({ ...prev, [track.id]: wf }));
+  const rebuildWaveforms = useCallback(
+    async (
+      targetTracks: ImportedTrack[],
+      // Repair R3: a caller that awaited something first passes the project
+      // it captured at its own start; otherwise this call's start counts.
+      stillCurrentFromCaller?: () => boolean,
+    ) => {
+      if (targetTracks.length === 0) return;
+      const stillCurrent = stillCurrentFromCaller ?? captureProject();
+      if (!stillCurrent()) return;
+      setIsLoadingWaveform(true);
+      try {
+        await waveformQueue.current;
+        for (const track of targetTracks) {
+          // Beta-fix S2: stop drawing the replaced project's waveforms.
+          if (!stillCurrent()) return;
+          if (preparedWaveformBatch.current.get(track.id)===latestAnalysisBatch.current.get(track.id)) continue;
+          const wf = await api.prepareWaveform(track.id, track.path, 1200);
+          if (!stillCurrent()) return;
+          setWaveformMap((prev) => ({ ...prev, [track.id]: wf }));
+        }
+      } finally {
+        setIsLoadingWaveform(false);
       }
-    } finally {
-      setIsLoadingWaveform(false);
-    }
-  }, []);
+    },
+    [captureProject],
+  );
 
   const reanalyzeTracks = useCallback(
     async (targetTracks: ImportedTrack[]) => {
       if (targetTracks.length === 0) return;
+      // Beta-fix S2 / repair R3: a re-analysis outlived by a project
+      // replacement neither analyses, draws nor reports tracks that are no
+      // longer open. Captured before the first await; the waveform rebuild
+      // uses the same capture, not a fresh one taken after the analysis.
+      const stillCurrent = captureProject();
       setError(null);
       for (const track of targetTracks) {
         markStale(track.id);
       }
       try {
-        const results = await analyzeKnownTracks(targetTracks);
+        const results = await analyzeKnownTracks(targetTracks, stillCurrent);
+        if (!stillCurrent()) return;
         const missing = missingAnalysisTracks(targetTracks, results);
-        await rebuildWaveforms(targetTracks);
-        if (missing.length > 0) {
+        await rebuildWaveforms(targetTracks, stillCurrent);
+        if (missing.length > 0 && stillCurrent()) {
           setError(`${analysisGapSummary(missing)}.`);
         }
       } catch (err) {
-        setError(messageOf(err));
+        if (stillCurrent()) setError(messageOf(err));
       }
     },
-    [analyzeKnownTracks, rebuildWaveforms, markStale],
+    [analyzeKnownTracks, rebuildWaveforms, markStale, captureProject],
   );
 
   const reanalyzeTrack = useCallback(
@@ -1732,22 +2141,34 @@ export function useTrackMaster() {
   // Pass 4 (2026-08-19): the empty state's "Try a demo track" — the engine
   // synthesises the loop once into app-data and we import it like any file.
   const importDemoTrack = useCallback(async () => {
+    // Repair R9 (sweep): the demo is for the project open at the click.
+    const stillCurrent = captureProject();
     setError(null);
     try {
       const path = await api.prepareDemoTrack();
+      if (!stillCurrent()) {
+        setProjectFeedback({
+          tone: "info",
+          message: "Import canceled: a different project was opened.",
+        });
+        return;
+      }
       await importFilesRef.current([path]);
     } catch (err) {
-      setError(messageOf(err));
+      if (stillCurrent()) setError(messageOf(err));
     }
-  }, []);
+  }, [captureProject]);
 
   const importFiles = useCallback(
     async (paths: string[]) => {
       if (paths.length === 0) return;
       setError(null);
+      // Beta-fix S2: an import that finishes after a project replacement
+      // belongs to the replaced project; it must not add tracks to the new one.
+      const stillCurrent = captureProject();
       try {
         const imported = await api.importTracks(paths);
-        if (imported.length === 0) return;
+        if (imported.length === 0 || !stillCurrent()) return;
 
         setTracks((prev) => [...prev, ...imported]);
         setSettingsMap((prev) => {
@@ -1801,7 +2222,8 @@ export function useTrackMaster() {
           /* opportunistic; cold decode path still works */
         });
 
-        const results = await analyzeKnownTracks(imported);
+        const results = await analyzeKnownTracks(imported, stillCurrent);
+        if (!stillCurrent()) return;
         const missing = missingAnalysisTracks(imported, results);
         setSettingsMap((prev) => {
           const next = { ...prev };
@@ -1814,15 +2236,17 @@ export function useTrackMaster() {
           return next;
         });
 
-        await rebuildWaveforms(imported);
-        if (missing.length > 0) {
+        await rebuildWaveforms(imported, stillCurrent);
+        if (missing.length > 0 && stillCurrent()) {
           setError(`${analysisGapSummary(missing)}.`);
         }
       } catch (err) {
-        setError(messageOf(err, { name: projectDisplayName(paths[0] ?? "") }));
+        if (stillCurrent()) {
+          setError(messageOf(err, { name: projectDisplayName(paths[0] ?? "") }));
+        }
       }
     },
-    [markStale, analyzeKnownTracks, rebuildWaveforms],
+    [markStale, analyzeKnownTracks, rebuildWaveforms, captureProject],
   );
 
   // Keep the ref in sync with the latest importFiles closure so the long-lived
@@ -1877,18 +2301,29 @@ export function useTrackMaster() {
   }, []);
 
   const openImportDialog = useCallback(async () => {
+    // Repair R9: the files are picked for the project open at the click. If
+    // another project was opened while the picker was up, they are not added
+    // to it; one info line says so.
+    const stillCurrent = captureProject();
     try {
       const selected = await open({
         multiple: true,
         filters: [AUDIO_DIALOG_FILTER],
       });
       if (!selected) return;
+      if (!stillCurrent()) {
+        setProjectFeedback({
+          tone: "info",
+          message: "Import canceled: a different project was opened.",
+        });
+        return;
+      }
       const paths = Array.isArray(selected) ? selected : [selected];
       await importFiles(paths);
     } catch (err) {
-      setError(messageOf(err));
+      if (stillCurrent()) setError(messageOf(err));
     }
-  }, [importFiles]);
+  }, [importFiles, captureProject]);
 
   const selectTrack = useCallback(
     (id: TrackId) => {
@@ -2217,10 +2652,17 @@ export function useTrackMaster() {
   /// after the UI converged on AlbumPlan export.
   const exportAlbumPlan = useCallback(async () => {
     if (tracks.length === 0) return;
+    // Repair R4: one export at a time across Track and Album; the album
+    // render is one job. A click while any export runs starts nothing.
+    const owner = claimExport();
+    if (owner === null) return;
+    // Repair R3: this export belongs to the project open at the click.
+    const stillCurrent = captureProject();
     setAlbumRendering(true);
     setError(null);
     setRenderFeedback(null);
     setCancelRequestedJobId(null);
+    let began = false;
     try {
       const analyses = tracks
         .map((t) => analysisMap[t.id])
@@ -2232,7 +2674,7 @@ export function useTrackMaster() {
       }
       const durations = tracks.map((t) => t.duration_seconds ?? 0);
       const outputDir = await chooseAlbumExportFolder();
-      if (!outputDir) return;
+      if (!outputDir || !stillCurrent()) return;
       // A receipt describes the previous attempt. Keep it if the picker is
       // dismissed, but never show its cancelled/success state during a new job.
       setAlbumExportReport(null);
@@ -2267,8 +2709,15 @@ export function useTrackMaster() {
             override_album: isOverride,
           };
         });
+      // Repair R3: a plan that returns after a replacement is not rendered.
+      if (!stillCurrent()) return;
+      beginRenderCommand("album");
+      began = true;
       const report = await api.renderAlbumPlan(plan, renderTracks, outputDir,
         ...exportApiArgs(exportEncoding(exportFormat, exportFormat === "mp3" ? mp3Bitrate : aacBitrate, vorbisQuality)));
+      noteRenderReturned(report?.job_id);
+      // Beta-fix S2: an album receipt for a replaced project is not shown.
+      if (!stillCurrent()) return;
       setAlbumExportReport(report);
       if (isCancelledStatus(report.status)) {
         setRenderFeedback({
@@ -2277,13 +2726,19 @@ export function useTrackMaster() {
         });
       }
     } catch (err) {
-      setError(messageOf(err));
+      if (stillCurrent()) setError(messageOf(err));
     } finally {
-      clearIncompleteRenderProgress("album");
+      if (began) settleRenderCommand("album");
+      else clearIncompleteRenderProgress("album");
       setCancelRequestedJobId(null);
       setAlbumRendering(false);
+      releaseExport(owner);
     }
   }, [
+    captureProject,
+    claimExport,
+    releaseExport,
+    noteRenderReturned,
     exportFormat,mp3Bitrate,aacBitrate,vorbisQuality,
     tracks,
     analysisMap,
@@ -2296,6 +2751,8 @@ export function useTrackMaster() {
     albumSampleRate,
     albumBitDepth,
     clearIncompleteRenderProgress,
+    beginRenderCommand,
+    settleRenderCommand,
   ]);
 
   /// Phase A3 — pick a delivery profile. Replaces lufs_offset_db /
@@ -2357,10 +2814,13 @@ export function useTrackMaster() {
       setError(MASTERED_REQUIRES_ANALYSIS_MESSAGE);
       return;
     }
+    // Repair R9 (sweep): this preview belongs to the project open now.
+    const stillCurrent = captureProject();
     setIsRendering(true);
     setError(null);
     setRenderFeedback(null);
     setCancelRequestedJobId(null);
+    beginRenderCommand("preview");
     try {
       // Phase 5: Mastered playback runs through the live chain, so a "preview
       // render" no longer needs to swap the audio source. The button still
@@ -2373,8 +2833,11 @@ export function useTrackMaster() {
       const job = await api.renderTrackPreview(
         selectedTrackId,
         selectedTrack.path,
-        selectedSettings,
+        auditionSettingsFor(selectedSettings),
       );
+      noteRenderReturned(job?.job_id);
+      // Beta-fix S2: a preview of a replaced project marks nothing fresh.
+      if (!stillCurrent()) return;
       if (isCancelledStatus(job.status)) {
         setRenderFeedback({
           kind: "preview",
@@ -2384,9 +2847,9 @@ export function useTrackMaster() {
       }
       markFresh(selectedTrackId);
     } catch (err) {
-      setError(messageOf(err));
+      if (stillCurrent()) setError(messageOf(err));
     } finally {
-      clearIncompleteRenderProgress("preview");
+      settleRenderCommand("preview");
       setCancelRequestedJobId(null);
       setIsRendering(false);
     }
@@ -2395,14 +2858,26 @@ export function useTrackMaster() {
     selectedTrack,
     selectedAnalysis,
     selectedSettings,
+    auditionSettingsFor,
     markFresh,
-    clearIncompleteRenderProgress,
+    beginRenderCommand,
+    settleRenderCommand,
+    noteRenderReturned,
+    captureProject,
   ]);
 
   const runExport = useCallback(
     async (exportSettings: MasteringSettings) => {
       if (!selectedTrackId || !selectedAnalysis) return;
+      // Repair R4: one export at a time, from this click until this call
+      // ends; a second click returns here without opening a dialog.
+      const owner = claimExport();
+      if (owner === null) return;
+      // Repair R3: this export belongs to the project open at the click,
+      // captured before the filename lookup and the save dialog.
+      const stillCurrent = captureProject();
       setError(null);
+      let began = false;
       try {
         if (!selectedTrack) return;
         const store = browserExportLocationStore();
@@ -2424,12 +2899,16 @@ export function useTrackMaster() {
           defaultPath: defaultExportPath(store, "track", uniqueFilename),
           filters: [{ name: `${EXPORT_FORMATS[exportFormat].label} audio`, extensions: [EXPORT_FORMATS[exportFormat].extension] }],
         });
-        if (!chosenPath) return;
+        // Repair R3: a save dialog answered after a project replacement starts
+        // no render for the replaced project.
+        if (!chosenPath || !stillCurrent()) return;
         const chosenOutputPath = ensureExportExtension(chosenPath, exportFormat);
         rememberExportDirectory(store, "track", chosenOutputPath);
         setIsExporting(true);
         setRenderFeedback(null);
         setCancelRequestedJobId(null);
+        beginRenderCommand("master");
+        began = true;
         // B2: the backend derives + injects the source profile inside
         // render_track_master (keyed by track id); the FE sends raw settings.
         const job = await api.renderTrackMaster(
@@ -2439,6 +2918,10 @@ export function useTrackMaster() {
           chosenOutputPath,
           ...exportApiArgs(exportEncoding(exportFormat, exportFormat === "mp3" ? mp3Bitrate : aacBitrate, vorbisQuality)),
         );
+        noteRenderReturned(job?.job_id);
+        // Beta-fix S2: the file is written either way, but its receipt
+        // describes a project that has since been replaced; do not show it.
+        if (!stillCurrent()) return;
         if (isCancelledStatus(job.status)) {
           setRenderFeedback({
             kind: "master",
@@ -2446,6 +2929,9 @@ export function useTrackMaster() {
           });
           return;
         }
+        // Repair R4: the file is written; only the report checks remain, and
+        // Cancel cannot affect them.
+        markRenderFinishing("master");
         const outputPath = job.output_paths[0] ?? "";
         // S6.4: the engine diverts to a `__{n}` sibling when the chosen file
         // already exists (never-overwrite, engine.rs explicit_output_path /
@@ -2465,6 +2951,7 @@ export function useTrackMaster() {
           exportSettings,
         });
         const checks = await api.runExportChecks(report, selectedAnalysis, exportSettings);
+        if (!stillCurrent()) return;
         setLastExportReceipt({
           trackId: selectedTrackId,
           outputPath,
@@ -2472,16 +2959,23 @@ export function useTrackMaster() {
           job,
           kind: "track",
           divertedFrom,
+          // Beta-fix S4: this call's own values, as they were at submission.
+          settings: exportSettings,
+          track: selectedTrack,
+          analysis: selectedAnalysis,
         });
       } catch (err) {
-        setError(messageOf(err));
+        if (stillCurrent()) setError(messageOf(err));
       } finally {
-        clearIncompleteRenderProgress("master");
+        if (began) settleRenderCommand("master");
+        else clearIncompleteRenderProgress("master");
         setCancelRequestedJobId(null);
+        // Only the owning call reaches here, so only it clears the busy state.
         setIsExporting(false);
+        releaseExport(owner);
       }
     },
-    [selectedTrackId, selectedAnalysis, selectedTrack, clearIncompleteRenderProgress,exportFormat,mp3Bitrate,aacBitrate,vorbisQuality],
+    [selectedTrackId, selectedAnalysis, selectedTrack, clearIncompleteRenderProgress, beginRenderCommand, settleRenderCommand,exportFormat,mp3Bitrate,aacBitrate,vorbisQuality,captureProject,noteRenderReturned,claimExport,releaseExport,markRenderFinishing],
   );
 
   const exportMaster = useCallback(
@@ -2496,19 +2990,31 @@ export function useTrackMaster() {
 
   const cancelActiveRender = useCallback(async () => {
     const jobId = renderProgress?.job_id;
-    if (!jobId || cancelRequestedJobId === jobId) return;
+    // Repair R4: a written file's report checks cannot be cancelled.
+    // Repair R10: nor can any render whose command has already returned.
+    if (
+      !jobId ||
+      renderProgress?.finishing ||
+      returnedRenderJobs.current.has(jobId) ||
+      cancelRequestedJobId === jobId
+    ) {
+      return;
+    }
+    // Repair R9 (sweep): a failed cancel reports into the project it was for.
+    const stillCurrent = captureProject();
     setCancelRequestedJobId(jobId);
     try {
       await api.cancelRender(jobId);
     } catch (err) {
-      setCancelRequestedJobId(null);
-      setError(messageOf(err));
+      setCancelRequestedJobId((prev) => (prev === jobId ? null : prev));
+      if (stillCurrent()) setError(messageOf(err));
     }
-  }, [renderProgress?.job_id, cancelRequestedJobId]);
+  }, [renderProgress?.job_id, renderProgress?.finishing, cancelRequestedJobId, captureProject]);
 
   const playWithKind = useCallback(
     async (kind: PlaybackKindUI, positionSec: number) => {
       if (!selectedTrack || !selectedTrackId) return;
+      const stillCurrent = captureProject();
       if (kind === "source") {
         await api.playTrack(selectedTrackId, selectedTrack.path, positionSec);
       } else {
@@ -2538,6 +3044,14 @@ export function useTrackMaster() {
           throw new Error(playbackErrorMessage(err, kind));
         }
       }
+      if (!stillCurrent()) {
+        // Repair R3: a play request from the replaced project answered after
+        // the replacement. The replacement already stopped the old audio and
+        // the new project may be playing now, so this late answer changes
+        // nothing: no global stop (that used to stop the new project's
+        // playback) and no transport state.
+        return;
+      }
       setLoadedKindByTrack((prev) => ({ ...prev, [selectedTrackId]: kind }));
       setPlaybackDeviceLost(null);
       setTransport((t) => ({ ...t, deviceLost: false }));
@@ -2551,11 +3065,15 @@ export function useTrackMaster() {
       mode,
       effectivePreviewLanding,
       previewEncoding,
+      captureProject,
     ],
   );
 
   const togglePlay = useCallback(async () => {
     if (!selectedTrack || !selectedTrackId) return;
+    // Repair R9: a request from a replaced project that answers late, with
+    // success or failure, changes nothing in the new project.
+    const stillCurrent = captureProject();
     setError(null);
     try {
       const loadedCorrectTrack = loadedTrackId === selectedTrackId;
@@ -2579,11 +3097,12 @@ export function useTrackMaster() {
         await api.pausePlayback();
       } else {
         await api.resumePlayback();
+        if (!stillCurrent()) return;
         setPlaybackDeviceLost(null);
         setTransport((t) => ({ ...t, deviceLost: false }));
       }
     } catch (err) {
-      setError(messageOf(err));
+      if (stillCurrent()) setError(messageOf(err));
     }
   }, [
     selectedTrack,
@@ -2594,6 +3113,7 @@ export function useTrackMaster() {
     transport.isPlaying,
     transport.currentTimeSec,
     playWithKind,
+    captureProject,
   ]);
 
   // Spacebar = toggle play/pause anywhere the app is focused (DAW-style
@@ -2699,6 +3219,8 @@ export function useTrackMaster() {
   const seek = useCallback(
     async (positionSec: number) => {
       if (!selectedTrack) return;
+      // Repair R9 (sweep): a late failure reports only into this project.
+      const stillCurrent = captureProject();
       const clamped = Math.max(0, positionSec);
       lastPlaybackTickRef.current = {
         trackId: selectedTrack.id,
@@ -2726,34 +3248,39 @@ export function useTrackMaster() {
             await api.seekPlayback(clamped);
           }
         } catch (err) {
-          setError(messageOf(err));
+          if (stillCurrent()) setError(messageOf(err));
         }
       }
     },
-    [selectedTrack, loadedTrackId, transport.currentTimeSec, transport.isPlaying, transport.playbackKind, playWithKind],
+    [selectedTrack, loadedTrackId, transport.currentTimeSec, transport.isPlaying, transport.playbackKind, playWithKind, captureProject],
   );
 
   const returnToStart = useCallback(async () => {
     if (!selectedTrack) return;
     const id = selectedTrack.id;
+    // Repair R9 (sweep): the track id alone is not enough (a new project can
+    // reuse it); the project must be the same too.
+    const stillCurrent = captureProject();
+    const sameTrack = () => stillCurrent() && selectedTrackIdRef.current === id;
     try {
       // Disarm first so the seek cannot be clamped back into the region.
       // Keep the drawn region available for the next explicit Loop action.
       if (transport.loop) await api.setLoopRegion(null);
-      if (selectedTrackIdRef.current !== id) return;
+      if (!sameTrack()) return;
       if (loadedTrackId === id) {
         if (isPausedAtEffectiveEnd(transport.currentTimeSec, selectedTrack.duration_seconds ?? Infinity, transport.isPlaying)) {
           await api.stopPlayback();
+          if (!sameTrack()) return;
           setLoadedTrackId(null);
         } else {
           await api.seekPlayback(0);
         }
       }
-      if (selectedTrackIdRef.current !== id) return;
+      if (!sameTrack()) return;
       lastPlaybackTickRef.current = { trackId:id, positionSec:0, isPlaying:transport.isPlaying, receivedAtMs:Date.now() };
       setTransport(t => ({ ...t, currentTimeSec:0, loop:false }));
-    } catch (err) { setError(messageOf(err)); }
-  }, [selectedTrack, loadedTrackId, transport.currentTimeSec, transport.isPlaying, transport.loop]);
+    } catch (err) { if (stillCurrent()) setError(messageOf(err)); }
+  }, [selectedTrack, loadedTrackId, transport.currentTimeSec, transport.isPlaying, transport.loop, captureProject]);
 
   const toggleLoop = useCallback(async () => {
     // Arming requires a drawn region — the same rule that disables the loop
@@ -2761,6 +3288,8 @@ export function useTrackMaster() {
     // invisible loop that springs to life when a region is drawn later
     // (2026-08-20 adversarial review). Disarming is always allowed.
     if (!transport.loop && !selectedRegion) return;
+    // Repair R9 (sweep): a late refusal rolls back only this project's flag.
+    const stillCurrent = captureProject();
     const nextLoop = !transport.loop;
     setTransport((t) => ({ ...t, loop: nextLoop }));
     try {
@@ -2770,12 +3299,13 @@ export function useTrackMaster() {
         await api.setLoopRegion(null);
       }
     } catch (err) {
+      if (!stillCurrent()) return;
       // Roll the optimistic flip back — the UI must not claim a loop state
       // the backend refused.
       setTransport((t) => ({ ...t, loop: !nextLoop }));
       setError(messageOf(err));
     }
-  }, [transport.loop, selectedRegion]);
+  }, [transport.loop, selectedRegion, captureProject]);
 
   // Pass 4 (2026-08-19) — transport keys beyond Space. Catalogue + target
   // rules live in lib/shortcuts.ts (shared with the `?` overlay):
@@ -2838,31 +3368,35 @@ export function useTrackMaster() {
   // loop + the backend region; the per-track region memory is kept so
   // re-entering Advanced shows the region again (re-arm is explicit).
   const disarmLoop = useCallback(async () => {
+    // Repair R9 (sweep): a late failure reports only into this project.
+    const stillCurrent = captureProject();
     setTransport((t) => (t.loop ? { ...t, loop: false } : t));
     try {
       await api.setLoopRegion(null);
     } catch (err) {
-      setError(messageOf(err));
+      if (stillCurrent()) setError(messageOf(err));
     }
-  }, []);
+  }, [captureProject]);
 
   const setRegion = useCallback(
     async (region: LoopRegion) => {
       if (!selectedTrackId) return;
+      const stillCurrent = captureProject();
       setRegionByTrack((prev) => ({ ...prev, [selectedTrackId]: region }));
       if (transport.loop) {
         try {
           await api.setLoopRegion(region);
         } catch (err) {
-          setError(messageOf(err));
+          if (stillCurrent()) setError(messageOf(err));
         }
       }
     },
-    [selectedTrackId, transport.loop],
+    [selectedTrackId, transport.loop, captureProject],
   );
 
   const clearRegion = useCallback(async () => {
     if (!selectedTrackId) return;
+    const stillCurrent = captureProject();
     setRegionByTrack((prev) => {
       const next = { ...prev };
       delete next[selectedTrackId];
@@ -2872,10 +3406,10 @@ export function useTrackMaster() {
       try {
         await api.setLoopRegion(null);
       } catch (err) {
-        setError(messageOf(err));
+        if (stillCurrent()) setError(messageOf(err));
       }
     }
-  }, [selectedTrackId, transport.loop]);
+  }, [selectedTrackId, transport.loop, captureProject]);
 
   const setVolumeMatch = useCallback(
     (on: boolean) => {
@@ -3005,8 +3539,11 @@ export function useTrackMaster() {
     let active=true;
     const requestId=`preview-${Date.now()}-${Math.random()}`;
     setPreviewPreparing(true);
+    // Beta-fix S3: prepare the level of what is actually auditioned (in
+    // Standard, the Standard recipe), not the raw stored settings.
+    const prepared = forceWysiwyg && mode !== "album" ? standardAuditionSettings(selectedSettings) : selectedSettings;
     const timer=setTimeout(() => {
-      void api.preparePreviewLevel(requestId,selectedTrack.id,selectedTrack.path,selectedSettings,mode === "album",...previewEncodingArgs(previewEncoding))
+      void api.preparePreviewLevel(requestId,selectedTrack.id,selectedTrack.path,prepared,mode === "album",...previewEncodingArgs(previewEncoding))
         .catch(err => { if(active) console.warn("Preview level preparation failed",err); })
         .finally(() => { if(active) setPreviewPreparing(false); });
     },180);
@@ -3174,65 +3711,154 @@ export function useTrackMaster() {
   // Phase 12.2 P3 — explicit Save As / Open Project for .ams.json files.
   // Autosave still runs every 1.5 s into app_data/session.json; these flows
   // let the user park a named snapshot anywhere on disk and reload it.
-  const saveProjectAs = useCallback(async () => {
-    try {
-      const defaultName =
-        (selectedTrack?.display_name ?? "untitled-project").replace(
-          /[^a-z0-9-_]+/gi,
-          "_",
-        ) + ".ams.json";
-      const path = await save({
-        defaultPath: defaultName,
-        filters: [
-          {
-            name: "YES Master project",
-            extensions: ["ams.json", "json"],
-          },
-        ],
-      });
-      if (!path) {
-        setProjectFeedback({ tone: "info", message: "Save project canceled." });
+  //
+  // Ctrl+S (owner request, 2026-12-01): one writer for Save and Save As.
+  // `chooseFile` asks for a file (Save As, the floppy button, Ctrl+Shift+S);
+  // otherwise it writes over the current project file, asking only when the
+  // project has none. One save at a time: while a save is in its dialog or
+  // its write, another save does nothing, so two writes never overlap on one
+  // file. A save belongs to the project open when it was asked for: the
+  // snapshot is taken then, and if another project is opened meanwhile the
+  // chosen file is still written (it was asked for) but does not become the
+  // new project's file, and nothing about it is shown in the new project.
+  // Project basics B2: resolves true only when the file was written and the
+  // project is still the one open (the unsaved-changes prompt goes ahead
+  // only then); a dismissed dialog, a failure or a second save in flight is
+  // false.
+  const saveInFlight = useRef(false);
+  const writeProject = useCallback(
+    async (chooseFile: boolean): Promise<boolean> => {
+      if (saveInFlight.current) return false;
+      saveInFlight.current = true;
+      const stillCurrent = captureProject();
+      try {
+        // Built inside the `try`: a throw here must not leave `saveInFlight`
+        // stuck (that would silently turn every later save into nothing).
+        const state = buildProjectState({
+          mode,
+          tracks,
+          settingsMap,
+          albumIntent,
+          albumArcKind,
+          albumIntensity,
+          albumTitle,
+          albumSampleRate,
+          albumBitDepth,
+          overrideAlbum,
+          selectedTrackId,
+          viewByTrackId,
+        });
+        let path = chooseFile ? null : currentProjectFile.current;
+        if (path === null) {
+          const defaultName =
+            (selectedTrack?.display_name ?? "untitled-project").replace(
+              /[^a-z0-9-_]+/gi,
+              "_",
+            ) + ".ams.json";
+          path = await save({
+            defaultPath: defaultName,
+            filters: [
+              {
+                name: "YES Master project",
+                extensions: ["ams.json", "json"],
+              },
+            ],
+          });
+          if (!path) {
+            if (stillCurrent()) {
+              setProjectFeedback({ tone: "info", message: "Save project canceled." });
+            }
+            return false;
+          }
+        }
+        await api.saveProject(path, state);
+        if (!stillCurrent()) return false;
+        currentProjectFile.current = path;
+        // Project basics B1: what was written is now what counts as saved.
+        setProjectFile(path);
+        setSavedContentKey(projectContentKey(state));
+        setError(null);
+        setProjectFeedback({
+          tone: "ok",
+          message: `Project saved to ${projectDisplayName(path)}.`,
+        });
+        return true;
+      } catch (err) {
+        // A failed save leaves the current file as it was.
+        if (!stillCurrent()) return false;
+        setProjectFeedback(null);
+        setError(messageOf(err));
+        return false;
+      } finally {
+        saveInFlight.current = false;
+      }
+    },
+    [
+      captureProject,
+      selectedTrack,
+      mode,
+      tracks,
+      settingsMap,
+      albumIntent,
+      albumArcKind,
+      albumIntensity,
+      albumTitle,
+      albumSampleRate,
+      albumBitDepth,
+      overrideAlbum,
+      selectedTrackId,
+      viewByTrackId,
+    ],
+  );
+  const saveProjectAs = useCallback(() => writeProject(true), [writeProject]);
+  // Project basics B2: the Ctrl+S save, for the unsaved-changes prompt.
+  const saveProject = useCallback(() => writeProject(false), [writeProject]);
+
+  // Ctrl/Cmd+S saves (over the current project file, or asks like the Save
+  // button when there is none); Ctrl/Cmd+Shift+S always asks. Unlike the
+  // transport keys it also works while a text or number box has focus; like
+  // Undo/Redo it is ignored while a modal dialog is open. The webview's own
+  // Ctrl+S is always prevented, and a held key's repeats save nothing more.
+  //
+  // A number box (and the knobs' typed-value box) keeps what is typed as a
+  // draft until Enter or leaving the box. So Ctrl+S first leaves the focused
+  // box, which commits it through the box's own path, and saves once React
+  // has applied the value: the value on screen is the value saved
+  // (`leaveEntryField`, shared with App's Ctrl+O / Ctrl+N). Focus then goes
+  // back to the box, so typing can continue where it was.
+  const writeProjectRef = useRef(writeProject);
+  writeProjectRef.current = writeProject;
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if ((e.key ?? "").toLowerCase() !== "s") return;
+      e.preventDefault();
+      if (e.repeat || isModalDialogOpen()) return;
+      const chooseFile = e.shiftKey;
+      const stillCurrent = captureProject();
+      const typingIn = document.activeElement;
+      if (leaveEntryField()) {
+        window.setTimeout(() => {
+          // Back into the box that was being typed in (if it is still there
+          // and nothing else took focus), so further typing goes to the box
+          // and not to the transport keys (A, L, Space).
+          const nowFocused = document.activeElement;
+          if (
+            typingIn instanceof HTMLElement &&
+            typingIn.isConnected &&
+            (nowFocused === null || nowFocused === document.body)
+          ) {
+            typingIn.focus();
+          }
+          if (stillCurrent()) void writeProjectRef.current(chooseFile);
+        }, 0);
         return;
       }
-      const state = buildProjectState({
-        mode,
-        tracks,
-        settingsMap,
-        albumIntent,
-        albumArcKind,
-        albumIntensity,
-        albumTitle,
-        albumSampleRate,
-        albumBitDepth,
-        overrideAlbum,
-        selectedTrackId,
-        viewByTrackId,
-      });
-      await api.saveProject(path, state);
-      setError(null);
-      setProjectFeedback({
-        tone: "ok",
-        message: `Project saved to ${projectDisplayName(path)}.`,
-      });
-    } catch (err) {
-      setProjectFeedback(null);
-      setError(messageOf(err));
-    }
-  }, [
-    selectedTrack,
-    mode,
-    tracks,
-    settingsMap,
-    albumIntent,
-    albumArcKind,
-    albumIntensity,
-    albumTitle,
-    albumSampleRate,
-    albumBitDepth,
-    overrideAlbum,
-    selectedTrackId,
-    viewByTrackId,
-  ]);
+      void writeProjectRef.current(chooseFile);
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [captureProject]);
 
   const openProjectFromDisk = useCallback(async () => {
     try {
@@ -3254,78 +3880,33 @@ export function useTrackMaster() {
         setProjectFeedback({ tone: "info", message: "Open project canceled." });
         return;
       }
-      const state = await api.loadProject(path);
+      // Repair R3/R8: this open takes the next request number. Its read is
+      // dropped only if a NEWER request has been adopted meanwhile; if this
+      // open fails, it supersedes nothing (see `adoptedRequest`).
+      const request = ++projectRequest.current;
+      let state: ProjectState;
+      try {
+        state = await api.loadProject(path);
+      } catch (err) {
+        if (isSupersededRequest(request)) return;
+        throw err;
+      }
+      if (isSupersededRequest(request)) return;
       if (state.schema_version !== 1) {
         setProjectFeedback(null);
         setError(`Unsupported project schema: v${state.schema_version}`);
         return;
       }
-      let analysisRecoveryFailed = false;
-      let missingAnalysis: ImportedTrack[] = [];
-      let waveformRecoveryFailures = 0;
-      setTracks(state.tracks ?? []);
-      setSettingsMap(state.track_settings ?? {});
-      setMode(state.mode);
-      if (state.album_intent) setAlbumIntent(state.album_intent);
-      setAlbumArcKind(state.album_arc_kind ?? "cinematic");
-      setAlbumIntensityState(Math.max(0, Math.min(2, state.album_intensity ?? 1.0)));
-      setAlbumTitle(state.album_title ?? "");
-      setAlbumSampleRateState(state.album_sample_rate ?? null);
-      setAlbumBitDepthState(state.album_bit_depth ?? null);
-      setOverrideAlbum(new Set(state.track_override_album ?? []));
-      setViewByTrackId(state.view_by_track_id ?? {});
-      if (state.tracks && state.tracks.length > 0) {
-        // F5 (owner smoke): same selection restore as the session path —
-        // land on the saved selection, fall back to the first track.
-        const restoredSelection =
-          state.tracks.find((t) => t.id === state.selected_track_id) ??
-          state.tracks[0];
-        setSelectedTrackId(restoredSelection.id);
-        // Prewarm the auto-selected track from the opened project
-        // so first-Mastered-click is snappy. Same opportunistic
-        // pattern as session restore + import auto-select.
-        api.prewarmDecode(restoredSelection.path).catch(() => {
-          /* opportunistic; cold decode path still works */
-        });
-      } else {
-        setSelectedTrackId(null);
-      }
-      // Best-effort re-analyze + re-waveform for the restored tracks so the
-      // user lands in a working state without manually pressing Analyze.
-      if (state.tracks && state.tracks.length > 0) {
-        await analysisReadySubscription.current;
-        const batchId = beginAnalysis(state.tracks.map((t) => t.id));
-        try {
-          const results = await api.analyzeTracks(
-            state.tracks.map((t) => ({ id: t.id, path: t.path })),
-            batchId,
-          );
-          setAnalysisMap(prev => {
-            const nextAnalysis = { ...prev };
-            for (const r of results) {
-              if (latestAnalysisBatch.current.get(r.track_id) === batchId) nextAnalysis[r.track_id] = r;
-            }
-            return nextAnalysis;
-          });
-          missingAnalysis = missingAnalysisTracks(state.tracks, results);
-        } catch (err) {
-          analysisRecoveryFailed = true;
-          console.warn("Re-analyze on open failed", err);
-        } finally {
-          finishAnalysis(batchId);
-        }
-        await waveformQueue.current;
-        for (const t of state.tracks) {
-          if (preparedWaveformBatch.current.get(t.id)===latestAnalysisBatch.current.get(t.id)) continue;
-          try {
-            const wf = await api.prepareWaveform(t.id, t.path, 1200);
-            setWaveformMap((prev) => ({ ...prev, [t.id]: wf }));
-          } catch (err) {
-            waveformRecoveryFailures += 1;
-            console.warn(`Waveform re-decode failed for ${t.display_name}`, err);
-          }
-        }
-      }
+      // Beta-fix S2: one clean replacement (stops playback, clears Undo,
+      // drops the old project's derived state), then re-analysis.
+      // Repair R8: from here this request is the adopted one; older reads
+      // that finish later are dropped.
+      adoptedRequest.current = request;
+      // Ctrl+S: from here the opened file is this project's file.
+      const recovery = await adoptProject(state, undefined, path);
+      // A later Open replaced this one before it finished: that one reports.
+      if (recovery.superseded) return;
+      const { analysisRecoveryFailed, missingAnalysis, waveformRecoveryFailures } = recovery;
       const recoveryNotes: string[] = [];
       if (analysisRecoveryFailed) {
         recoveryNotes.push("analysis could not be refreshed");
@@ -3354,7 +3935,21 @@ export function useTrackMaster() {
       setProjectFeedback(null);
       setError(messageOf(err));
     }
-  }, [beginAnalysis, finishAnalysis]);
+  }, [adoptProject, isSupersededRequest]);
+
+  // Project basics B4 (owner-approved 2026-12-01): New project. The same clean
+  // replacement Open uses (adoptProject: playback stops, Undo empties, the old
+  // project's derived state is dropped), with the empty state and no project
+  // file. It is a project request like Open (R3/R8): an Open or restore still
+  // reading when New is chosen is dropped when it finishes. A running export
+  // keeps its existing behaviour on replacement. App asks about unsaved
+  // changes before calling this.
+  const newProject = useCallback(() => {
+    const request = ++projectRequest.current;
+    adoptedRequest.current = request;
+    setProjectFeedback(null);
+    void adoptProject(emptyProjectState(), undefined, null);
+  }, [adoptProject]);
 
   const reorderTracks = useCallback((fromIndex: number, toIndex: number) => {
     setTracks((prev) => {
@@ -3541,5 +4136,14 @@ export function useTrackMaster() {
     isDragOver,
     saveProjectAs,
     openProjectFromDisk,
+    // Project basics (owner-approved 2026-12-01): the Ctrl+S save (true when
+    // written), New project, the current project file and the unsaved state.
+    saveProject,
+    newProject,
+    projectFile,
+    isUnsaved,
+    // Repair R9: the project identity, for callers outside the hook that
+    // wait and then change project state (App's Back to Standard save).
+    captureProject,
   };
 }

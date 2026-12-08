@@ -686,6 +686,27 @@ export interface ProjectState {
   last_saved_iso: string | null;
 }
 
+// What `load_recent_session` found at startup. "unreadable" (the file did not
+// parse) and "unsupported_schema" (it parsed with a schema this build cannot
+// open) both move the autosave aside before anything can write over it.
+export type RecentSessionStatus =
+  | "none"
+  | "restored"
+  | "unreadable"
+  | "unsupported_schema";
+
+export interface RecentSessionLoad {
+  status: RecentSessionStatus;
+  // The restored session; set only when status is "restored".
+  state: ProjectState | null;
+  // The backup's file name when an unreadable autosave was kept aside; null
+  // when the copy could not be made (autosave is then off for this run).
+  kept_as: string | null;
+  // False only when an unreadable autosave could not be kept aside: the app
+  // must not autosave over the only copy for the rest of this run.
+  autosave_enabled: boolean;
+}
+
 export type PresetKind = "track" | "album" | "shared";
 
 export interface UserPreset {

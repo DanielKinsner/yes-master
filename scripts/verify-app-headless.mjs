@@ -220,6 +220,94 @@ const SCENARIOS = [
       }
     },
   },
+  {
+    name: "clean", label: "back-to-standard-dialog", scenarioId: "S-F1",
+    purpose: "Beta-fix S6: the Back to Standard confirmation contains focus; Escape stays in Advanced and restores its opener.",
+    viewports: [MIN_DESKTOP, LAPTOP], settle: "ready",
+    assert: async (page, report) => {
+      const toAdvanced = page.locator("button.top-advanced", { hasText: /^Advanced$/ });
+      if (await toAdvanced.count()) await toAdvanced.click();
+      // An Advanced-only style makes the return need confirmation.
+      await page.locator(".tile-row button.tile", { hasText: "Spatial" }).click();
+      const back = page.getByRole("button", { name: "‹ Back to Standard", exact: true });
+      await back.focus();
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("dialog", { name: "Back to Standard", exact: true });
+      await dialog.waitFor({ state: "visible" });
+      if (!await dialog.evaluate(el => el.contains(document.activeElement))) {
+        report("S6: focus did not move into the Back to Standard dialog");
+      }
+      for (const key of ["Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Shift+Tab", "Shift+Tab", "Shift+Tab"]) {
+        await page.keyboard.press(key);
+        if (!await dialog.evaluate(el => el.contains(document.activeElement))) {
+          report(`S6: ${key} escaped the Back to Standard dialog`);
+        }
+      }
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "‹ Back to Standard");
+      if (await back.count() !== 1) report("S6: Escape left Advanced");
+    },
+  },
+  {
+    name: "warning", label: "export-review-dialog", scenarioId: "S-F1",
+    purpose: "Repair R7: Export With Review contains focus; Escape is Adjust Settings and restores its opener.",
+    viewports: [MIN_DESKTOP, LAPTOP], settle: "ready",
+    assert: async (page, report) => {
+      const opener = page.locator("button", { hasText: /^Export With Review$/ }).first();
+      await opener.focus();
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("dialog", { name: "Review before export", exact: true });
+      await dialog.waitFor({ state: "visible" });
+      if (!await dialog.evaluate(el => el.contains(document.activeElement))) {
+        report("R7: focus did not move into the review dialog");
+      }
+      for (const key of ["Tab", "Tab", "Tab", "Tab", "Tab", "Shift+Tab", "Shift+Tab", "Shift+Tab"]) {
+        await page.keyboard.press(key);
+        if (!await dialog.evaluate(el => el.contains(document.activeElement))) {
+          report(`R7: ${key} escaped the review dialog`);
+        }
+      }
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Export With Review");
+    },
+  },
+  {
+    name: "clean", label: "unsaved-changes-dialog", scenarioId: "S-F1",
+    purpose: "Project basics B2: Open project on an unsaved project asks first; the prompt contains focus; Escape cancels and restores its opener.",
+    viewports: [MIN_DESKTOP, LAPTOP], settle: "ready",
+    assert: async (page, report) => {
+      // The preview restores a session with tracks and no project file, so
+      // the project is unsaved and Open asks before any file picker.
+      const opener = page.getByRole("button", { name: "Open project (.ams.json)", exact: true });
+      await opener.focus();
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("dialog", { name: "Unsaved changes", exact: true });
+      await dialog.waitFor({ state: "visible" });
+      if (!await dialog.evaluate(el => el.contains(document.activeElement))) {
+        report("B2: focus did not move into the unsaved-changes dialog");
+      }
+      for (const name of ["Cancel", "Don't Save", "Save"]) {
+        if (await dialog.getByRole("button", { name, exact: true }).count() !== 1) {
+          report(`B2: the unsaved-changes dialog has no "${name}" button`);
+        }
+      }
+      for (const key of ["Tab", "Tab", "Tab", "Tab", "Tab", "Shift+Tab", "Shift+Tab", "Shift+Tab"]) {
+        await page.keyboard.press(key);
+        if (!await dialog.evaluate(el => el.contains(document.activeElement))) {
+          report(`B2: ${key} escaped the unsaved-changes dialog`);
+        }
+      }
+      const title = await page.title();
+      if (!title.startsWith("\u2022 Untitled")) {
+        report(`B3: expected the title to start with "\u2022 Untitled", got "${title}"`);
+      }
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Open project (.ams.json)");
+    },
+  },
   { name:"album-warning", label:"album-new-formats", scenarioId:"S-F2", purpose:"New-format Album controls, delivered identity and per-track paths.", viewports:[MIN_DESKTOP], settle:"album-ready", drive:async page => {
     for (const [format,label] of [['flac','FLAC'],['m4a','AAC / M4A'],['aac','AAC (ADTS)'],['ogg','Ogg Vorbis'],['aiff','AIFF']]) {
       const close = page.getByRole('button',{name:'Close Album receipt',exact:true});

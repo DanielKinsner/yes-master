@@ -1,5 +1,625 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-12-08 — Speed hunt for 0.9.5: analysis, export, Album and the
+> dynamics stage are faster; every sample and number unchanged (merged to
+> `main` at `3556843` on the owner's word; branch
+> `claude/quizzical-bhaskara-475d02`, PR [#65](https://github.com/DanielKinsner/yes-master/pull/65)).** Owner
+> request after trying 0.9.4: make things faster. Measured first: the
+> waits, stage by stage, on release builds. Three exact changes: analysis
+> runs the whole-song FFT once for both tonal readings (it ran twice) and its
+> independent measurements side by side on spare threads; Track and Album
+> export render the chain on the three-lane render Preview LUFS already used;
+> the dynamics stage skips the per-sample logarithm for a compressor band
+> provably below its knee, the per-frame saturation divisor and zero meter
+> updates. The web demo was rebuilt with a no-spare-threads stand-in.
+> Release builds, office PC, old and new alternating: opening the app (real
+> window) with the 8-song session, all analysed 7.47 -> 2.32 s from launch
+> (first song ready 1.74 -> 0.70 s); the same analysis on the bench 10.0 ->
+> 2.2 s; importing a
+> 4-minute song 2.6 -> 0.6 s; WAV export 6.0 -> 4.3 s (Doors Open 5.3 ->
+> 3.6 s); MP3 320 export 24.9 -> 22.8 s; a three-song Album 25.5 -> 19.8 s;
+> a Preview LUFS edit 4.65 -> 4.36 s. Pinned to 4 logical cores: session
+> 7.1 -> 4.0 s, WAV export 7.5 -> 6.8 s, Album 36.7 -> 34.8 s, Preview LUFS
+> unchanged within noise (bounded by the true-peak measurement).
+> Evidence: new exactness regressions against verbatim copies of the old
+> code; fmt and strict clippy; fixture lane with Doors Open (763 passed, 0
+> failed); export-identity harness 987 fields, 0 differences against the
+> baseline and against 0.9.4, on `299f2bb` and again on the head `fe4a076`
+> (run by the release session, `export-fe4a076.json`); landing gains bit-identical on every timed
+> edit; iPhone (46) and Android (26, arm64 check) bridges; `npm test` 1,100; demo engine rebuilt (54). Small machines imitated by pinning to 4 and 8
+> logical cores. **Open for the owner:** MP3 speed (LAME quality 0 today,
+> 15.3 s of a 4-minute 320 kbps export; quality 2 is 6.7 s; changes MP3
+> files only), recommended (b) quality 2. **Next candidate:** export reuses
+> the audition's stored render and measurement (WAV export about 4 s -> 1 s
+> after listening). Not checked: first playback and switching in the window,
+> by ear, Mac, installed build. See the
+> [review](reviews/2026-12-08-speed-hunt.md).
+>
+> **Merged 2026-12-08.** The owner, asked "Merge the speed hunt into main
+> now?", answered "Yes, merge". `main` moved from `4ff5990` to the merge
+> commit `3556843` (parents `4ff5990` and `87e4915`). `main` had not moved
+> since the branch point, so the merged tree (`39df60b1`) is identical to
+> the PR head's tree and to GitHub's test merge, on which all 13 PR checks
+> passed. `87e4915` differs from `fe4a076` in docs only, so the
+> export-identity run on `fe4a076` covers the merged engine code. No
+> version change, tag, release or deployment: the public version stays
+> 0.9.4 and the speed-up waits for 0.9.5. Still open for the owner: the MP3
+> speed choice above, which would be its own change.
+>
+> **Owner decision, 2026-12-08: the Preview LUFS wait stays as it is.**
+> Told that about 4 s per edit is close to the floor while the level stays
+> exact, and offered (a) leave it, (b) build "measure while rendering"
+> (about 1 s off per edit on the office PC, little on 4-core machines, a
+> large change) or (c) reopen the provisional-level idea declined on
+> 2026-12-07, the owner answered "Leave it". "Measure while rendering" is
+> not being built; it stays described in the review as a possible later
+> exact win. The exact whole-song measurement (2026-12-07, "i like keeping
+> it exact") stands.
+
+> **2026-12-08 — The website offers 0.9.4.** On the owner's word ("Yes,
+> update site", 2026-12-07), `RELEASE_TAG` and `RELEASE_METADATA` in
+> `src/landing/release-config.ts` now describe the published
+> `yes-master-v0.9.4-manual-12` (`8a5cce9`): version, `publishedAt` and
+> `verifiedAt` 2026-12-08, and the sizes and SHA-256 digests of the public
+> installer and disk image. `betaEndsAt` is unchanged (2027-01-19). The
+> README names v0.9.4 as the current release.
+>
+> - **Checks before the push** (office PC, Node 24): `npm test` 99 files,
+>   1,100 tests; `npm run verify:landing-assets` passed (captures unchanged;
+>   the release config is not a capture input); `npm run verify:headless`
+>   passed (landing suite, 46 app checks).
+> - **Deployed** from `main` at `de0f5eb` through the Git link (Vercel
+>   `POST /v13/deployments`, target production): deployment
+>   `dpl_2WUpSA1H7BXzEN4FnUe7HB9CbtXA`, READY at 02:58 UTC, holding
+>   `www.yesdsp.com` and `yesdsp.com`.
+> - **Live check.** `npm run verify:landing-smoke -- https://www.yesdsp.com`
+>   passed: no failures or page errors; the 0.9.4 `.exe` and `.dmg` links,
+>   the install guide and the release page return 200. Read separately from
+>   the live scripts: the landing chunk carries the 0.9.4 tag, both 0.9.4
+>   file names and both digests, and no 0.9.3 tag.
+> - **Rollback target:** `dpl_H6Lwb7xqSkawn59zVuutB2Vs5xBR` (the 0.9.3 site,
+>   `57a1382`).
+> - **Not checked:** no installer was downloaded through the site's buttons
+>   and run. CI on `de0f5eb` had not finished when this was written.
+
+> **2026-12-08 — 0.9.4 is published.** `yes-master-v0.9.4-manual-12`
+> (release id `473136582`), built from `main` at `e22a63f`, is GitHub's
+> latest release since 2026-12-08T02:49:12Z (the evening of 2026-12-07 at
+> the office). Published from the office PC under the tag it was built
+> with, not a pre-release; the tag is at `e22a63f`.
+>
+> - **The owner's words, 2026-12-07.** "if its ready for the live release
+>   please do that." Told that the screen hand check could not be run while
+>   he was away from the PC, and asked whether to publish once CI was green
+>   without it: "Sure. Your recommendation is the way". On the website:
+>   "Yes, update site".
+> - **CI on `e22a63f`** (run `47960104728`): all 11 jobs passed on the first
+>   attempt, "Windows desktop and host bridge lanes" and "macOS desktop and
+>   iPhone lanes" included. This is the first run of the macOS desktop lane
+>   on the speed-up code.
+> - **The draft was unchanged** between the build and publication (14 files,
+>   last upload 02:09:55Z).
+> - **After publication.** `gh api releases/latest` names this release.
+>   Without credentials: `/releases/latest/download/latest.json` is version
+>   0.9.4 and byte-identical to the release's own `latest.json`;
+>   `latest.json`, `YES.Master_0.9.4_x64-setup.exe`,
+>   `YES.Master_0.9.4_universal.dmg`, `YES.Master_0.9.4_x64_en-US.msi` and
+>   `YES.Master_universal.app.tar.gz` each returned 200 and match
+>   `SHA256SUMS.txt`, which is identical to the draft's list.
+> - **The installed 0.9.3 sees the update.** The public 0.9.3 on the office
+>   PC, started once: `02:49:41.145` "YES Master 0.9.3 (build 22f6dc0 ·
+>   2026-12-02 04:28) starting (windows x86_64)", `02:49:41.480` "update
+>   available: 0.9.4"; no warning or error lines. It was closed without
+>   installing the update and is still 0.9.3; `session.json` was put back.
+> - **Not checked, owed when the owner is at the PC.** The five-step hand
+>   check through the screen on the installed 0.9.4, and the in-app update
+>   from 0.9.3 (the "Restart to update" click). Both need screen control,
+>   whose approval appears only in the Claude app on the PC itself.
+> - **Not checked at all.** The Mac build has not been opened by anyone, and
+>   0.9.4 changes the window library (`wry`, `tao`). The public 0.9.3 Mac
+>   disk image had 5 downloads on 2026-12-07. The installer's own screens.
+>   Listening. Machines with fewer than 24 logical cores.
+> - **Next.** The website: done, in the block above. A further speed pass
+>   for 0.9.5 runs in its own session on branch `speed-hunt`; nothing from
+>   it is merged.
+
+> **2026-12-07, night — The 0.9.4 draft is built and verified. Not
+> published.** `main` is `e22a63f` ("Merge the Preview LUFS speed-up and
+> version 0.9.4 into main"; its tree is identical to the tested branch tip
+> `75b0db8`). PR #64 is merged.
+>
+> - **Release run 12** (`47960168285`, manual, from `e22a63f`): all seven
+>   jobs passed, the three encoder qualifications, both builds and "Audit
+>   complete draft" included. Draft `yes-master-v0.9.4-manual-12`, release
+>   id `473136582`, created 2026-12-08T02:04:19Z, 14 files.
+> - **Files.** Downloaded with credentials (a draft is private); all 13
+>   listed files match `SHA256SUMS.txt`.
+>   `YES.Master_0.9.4_x64-setup.exe`: 14,711,470 bytes, SHA-256
+>   `59d58c389b8d9bf8089a3e8bae05b8bc799f4c08c7fffb0086a6596108301b2a`.
+>   `YES.Master_0.9.4_universal.dmg`: 34,620,541 bytes, SHA-256
+>   `d6a4376c8b5f57c098a54eccda43a3d7171670c5a7670f769faa000a649eb37f`.
+>   `YES.Master_0.9.4_x64_en-US.msi`: 17,190,912 bytes, `2970e876…7d34`.
+>   `YES.Master_universal.app.tar.gz`: 34,821,350 bytes, `ad5946e4…d4f0`.
+> - **Update manifest.** The draft's `latest.json` says 0.9.4, has the same
+>   seven platform entries as the public 0.9.3 one, and its links are under
+>   the draft's tag.
+> - **The updater inside 0.9.3 will accept these files.** The newer signing
+>   tool adds `version:0.9.4` to each signature's trusted comment, which
+>   0.9.3's signatures did not have. A scratch program that verifies the
+>   way `tauri-plugin-updater` 2.10.1 does (`minisign-verify` 0.2.5, legacy
+>   allowed, the public key from `tauri.conf.json`) accepted the installer,
+>   the `.msi` and the Mac update archive with their `.sig` files, and
+>   rejected a copy of the installer with one byte changed. This tests the
+>   verifier only, not a download or an install.
+> - **Installed check, office PC, without the screen.** `session.json`
+>   copied aside first. The draft's installer ran silently (`/S`) over the
+>   public 0.9.3, exit code 0; the installed `yes-master.exe` reported
+>   version 0.9.4 (`5ccb8297…f7cb`). Started once: "YES Master 0.9.4 (build
+>   e22a63f · 2026-12-08 02:01) starting (windows x86_64)", then "update
+>   check: up to date" 0.4 s later; the eight restored tracks were analysed
+>   in 7.1 s; the window title was "• Untitled — YES Master"; no warning or
+>   error lines; the app closed on request. The PC was put back on the
+>   public 0.9.3 (installer `02bb4118…e3b6`, installed binary
+>   `513c2e74…`), and `session.json` was put back (`4961593f…39c4`).
+> - **Private-fixture lane on `75b0db8`.** `AMS_RUN_REAL_FIXTURE=1 cargo
+>   test`: 48 test binaries, 755 passed, 0 failed, 42 ignored. In that run
+>   the four real-fixture tests printed "Skipping: no real-audio fixture":
+>   a worktree has no `private-audio-fixtures/` folder, and the totals look
+>   the same either way. Run again with `AMS_REAL_FIXTURE_PATH` set to
+>   `private-audio-fixtures\Doors Open.wav` in the main checkout: 4 passed,
+>   with "Fixture file: Doors Open.wav" (48 kHz, 209.52 s) in the output.
+>   The "755 passed" the speed-up session reported from the same worktree
+>   may have had the same four skips; that was not established.
+> - **Not checked.**
+>   - The five-step hand check through the screen on this build. The
+>     screen-control request got no answer (the owner was away from the PC).
+>     The same check passed earlier in the day on the dependency-update
+>     build, which has the same Tauri 2.12.7.
+>   - A real in-app update: it needs a published release.
+>   - Anything on a Mac. The installer's own screens. Listening.
+> - **CI on `main`** (`47960104728`, on `e22a63f`) was still running when
+>   this was written. It is a condition for publication.
+
+> **2026-12-07, evening — 0.9.4 is on `main`: the Preview LUFS speed-up and
+> the version bump. Not tagged, not published.** Branch
+> `claude/release-0.9.4` (`54a1248`) holds the speed-up branch
+> `claude/preview-lufs-speed` at `96c171b` (PR
+> [#64](https://github.com/DanielKinsner/yes-master/pull/64)), the bump
+> `f2f506a` and the re-taken captures `54a1248`.
+>
+> - **The owner's words, same day.** On the order: "Yes, release first". On
+>   `main` and publication: "if its ready for the live release please do
+>   that. im good with it on main. then make sure you kick off the next
+>   task". On the website: "Yes, update site".
+> - **What "ready" means before publication** (told to the owner before the
+>   merge): this export comparison passes; CI is green on the release commit
+>   on `main`, the Mac lanes included; the release run and its audit pass;
+>   the Windows installer from that run installs on the office PC and passes
+>   the hand check. The Mac build will be built and tested by CI and not
+>   opened by a person, as for 0.9.2 and 0.9.3; the owner was told this and
+>   that he can hold the publication. The public 0.9.3 Mac disk image had 5
+>   downloads when this was written.
+> - **Merged with the pull request's CI unfinished, on the owner's word.**
+>   PR #64's run on `96c171b` (`47954921379`) stood at 8 passed, 0 failed.
+>   "Dependency advisories (npm + RustSec)" passed there. GitHub gave the two
+>   Mac encoder jobs no machine ("The job was not acquired by Runner of type
+>   hosted"), so neither desktop lane had started. **The macOS desktop lane
+>   has never run on the speed-up code.** CI on `main` has to be green before
+>   anything is published.
+> - **Version bump (`f2f506a`):** the nine files the 0.9.3 bump touched.
+>   **Captures (`54a1248`):** the bump changes a capture input, so the
+>   freshness gate failed until `npm run capture:landing` was run again
+>   (office PC, Playwright's pinned Chromium). Old against new, pixel by
+>   pixel: 319 pixels differ in the Standard capture and 21 in the Album
+>   capture, none visible at 3× in side-by-side crops; the Advanced capture
+>   is byte-identical.
+> - **Local checks on `54a1248`, office PC, Rust 1.100.0.**
+>   `npm run verify:landing-assets`: passed. `npm test`: 99 files, 1,100
+>   tests. `npm run verify:headless`: passed (landing suite, 46 app checks).
+>   `cargo metadata --locked`: exit 0 for the desktop, iPhone and Android
+>   lockfiles. `cargo test --lib`: 537 passed, 0 failed, 24 ignored. Before
+>   the bump, on `96c171b` built against Tauri 2.12.7, the five exactness
+>   regressions of the speed-up passed.
+> - **Rendered audio is unchanged.** The export-identity harness
+>   (`src-tauri/tests/export_baseline.rs`) was run on `54a1248` with the
+>   encoder the recorded baseline used (`9a473b40…d86f`) and both private
+>   fixtures: 987 fields compared, 0 differences, against
+>   `docs/reviews/evidence/2026-12-01-beta-fixes/export-baseline.json` and
+>   against the dependency update's run `export-116cfa1.json`. The
+>   comparator's four controls passed the same hour. This is the first
+>   export comparison that includes the speed-up's limiter scan, which
+>   export shares. The run is kept as
+>   `docs/reviews/evidence/2026-12-07-release-094/export-54a1248.json`.
+> - **Not run again on the combined code:** `cargo fmt --check`, strict
+>   clippy and the private-fixture `cargo test` lane. They passed on the
+>   speed-up before the dependency merge (755 tests) and on the dependency
+>   update alone (749 tests); CI runs fmt, clippy and the public lanes.
+> - **Not checked:** anything on a Mac, by ear, an installed build, and
+>   machines with fewer than 24 logical cores.
+> - **Next:** the release run from `main`, CI on `main`, the Windows
+>   installed check, publication if all of that is green, then the website.
+
+> **2026-12-07 — Preview LUFS wait after each edit: about 1.7× shorter, results
+> bit-identical (branch `claude/preview-lufs-speed`, not merged).** Owner report:
+> with Preview LUFS ticked, every adjustment took a long time to reach playback.
+> Each cold edit renders and measures the whole song, as an export does. Four
+> exact fixes: the limiter's lookahead envelope scan (whose cost grew with the
+> square of the sample rate) now tests eight queued frames at once; the
+> background render runs EQ, dynamics and limiter on budgeted helper threads; a
+> device at the delivery rate shares the delivery's prepared facts instead of
+> re-measuring a copy; and the two final verifications overlap (sources within
+> 192 MiB). Release builds, office PC, one Intensity edit with fresh caches,
+> median of 12: No Ceiling 4.0 → 2.3 s, Doors Open 5.5 → 3.2 s, It's a coat
+> (4:05, 44.1 kHz) 6.9 → 4.0 s, a 4:05 96 kHz file 19.1 → 6.8 s. The muted
+> native player agrees (edit to emitted output 6.7 → 4.1 s and 19.2 → 6.9 s).
+> Every landing gain is bit-identical before and after; live playback is no
+> slower. New exactness regressions, strict Clippy, the fixture lane
+> (Doors Open: 755 passed, 0 failed), the iPhone (46) and Android (26, arm64
+> check) bridge lanes and the rebuilt demo engine's stamp (54) pass.
+> **Owner decision, 2026-12-07: (a) keep exact-only** ("i like keeping it
+> exact"), after trying build `633bb7f` in the window on the office PC ("its
+> definitely faster"; untimed). (b) a provisional level first and (c)
+> measuring only after a pause in editing are not being built. The work
+> needs no particular machine: it uses the offline budget the released app
+> already has (logical cores minus two, at most 16) and falls back to one
+> thread; only the 24-core office PC was timed. Not checked: by ear, Mac,
+> installed build, smaller machines. A draft pull request carries the
+> branch through CI; not merged. See the
+> [review](reviews/2026-12-07-preview-lufs-wait.md).
+
+> **2026-12-07, later — The 0.9.4 dependency update is merged into `main`;
+> nothing is tagged or released.** Branch `claude/deps-094-rustsec` at
+> `74b276d` (PR [#63](https://github.com/DanielKinsner/yes-master/pull/63))
+> was merged as `71640a3`. The version is still 0.9.3.
+>
+> - **The owner's word.** Asked the same day whether to take "PR #63 first,
+>   then the speed-up on top of it, both shipping in 0.9.4", the owner
+>   answered "ya sure brother. lets keep it rolling."
+> - **CI on the merged tip `74b276d`: all 13 checks passed** (run
+>   `47884395175`, second attempt), including "Dependency advisories (npm +
+>   RustSec)", "Windows desktop and host bridge lanes" and "macOS desktop
+>   and iPhone lanes". On the first attempt GitHub gave three Mac jobs no
+>   machine; they were queued again and passed.
+> - **Next.** The Preview LUFS speed-up (branch `claude/preview-lufs-speed`,
+>   draft PR [#64](https://github.com/DanielKinsner/yes-master/pull/64)) is
+>   brought up to this `main` and goes through CI again. On its run before
+>   this merge every test that ran passed; the one failing check was the
+>   advisory gate this update clears. GitHub gave two Mac jobs no machine on
+>   that run, so the two desktop lanes did not run.
+> - **Still owed for 0.9.4:** the version bump, the release run, a Mac
+>   install on the MacBook, the update proof from the public 0.9.3, and the
+>   owner's word to publish. The block below records the branch as it stood
+>   before the merge.
+
+> **2026-12-07 — The 0.9.4 dependency update is ready on a branch; nothing
+> is merged, tagged or released.** Branch `claude/deps-094-rustsec`, draft
+> PR [#63](https://github.com/DanielKinsner/yes-master/pull/63), cut from
+> `main` at `15f4c4c`. It carries out the owner's 2026-12-02 decision (block
+> below): the Tauri and updater update ships in 0.9.4 after an install test.
+> The version is still 0.9.3. Merging, the version bump, the release run and
+> publication wait for the owner's word.
+>
+> - **The audit was re-run on `main` first** (cargo-audit 0.22.2, advisory
+>   database of 2026-12-07). The recorded counts were out of date: two
+>   `serde_json` advisories were published on 2026-12-06. Desktop lockfile:
+>   16 advisories (`zip` 6, `rustls` 4, `serde_json` 2, `rustls-webpki`,
+>   `webpki-root-certs`, `url`, `cookie`) and 2 denied unsound warnings
+>   (`rustix`, `tokio`). iPhone and Android lockfiles: 4 advisories each
+>   (`cookie`, `url`, `serde_json` 2) and the same 2 warnings.
+> - **What the branch changes (`116cfa1`): lockfiles only.** No manifest,
+>   source, workflow or test was edited and the gate in `ci.yml` is
+>   unchanged; no `--ignore` was added.
+>   - Desktop: `tauri-plugin-updater` 2.10.1 → 2.14.1, the first release on
+>     `zip` 9 (`zip` 4.6.1 → 9.9.0). That plugin requires Tauri 2.12, so
+>     `tauri` 2.11.1 → 2.12.7, `wry` 0.55.1 → 0.57.4, `tao` 0.35.2 → 0.37.3,
+>     `webview2-com` 0.38.2 → 0.39.1 and `minisign-verify` 0.2.5 → 0.3.0
+>     move with it. Then the patched releases of `rustls` (0.23.48),
+>     `rustls-webpki` (0.103.17), `webpki-root-certs` (1.0.12), `url`
+>     (2.5.9), `cookie` (0.18.3), `serde_json` (1.0.157), `tokio` (1.54.1)
+>     and `rustix` (1.1.6). In all 76 packages changed, 13 were added and 10
+>     removed (draft PR #58 moved about 135). The audio crates are at the
+>     same versions as on `main`: `symphonia`, `rubato`, `rustfft`,
+>     `realfft`, `ebur128`, `hound`, `rodio`, `cpal`.
+>   - iPhone and Android bridges: `cookie`, `url` (with `form_urlencoded`),
+>     `serde_json`, `tokio`, `rustix`; 6 packages each. Tauri is not moved in
+>     those two lockfiles (they were already on a different patch, 2.11.2).
+>   - `package-lock.json`: `@tauri-apps/api` 2.11.0 → 2.12.5 and
+>     `@tauri-apps/cli` 2.11.1 → 2.12.6, so the JavaScript side is on the same
+>     2.12 line as the crate. 13 entries; `package.json` is unchanged.
+> - **After: all three audit commands exit 0** on the office PC with the
+>   unchanged gate. What remains is warnings the gate allows: unmaintained
+>   crates, and two yanked versions that `main` has too (`async-executor`
+>   1.14.0, `pin-project-lite` 0.2.17).
+> - **Rendered audio is unchanged.** The export-identity harness
+>   (`src-tauri/tests/export_baseline.rs`) was run on `116cfa1` with the same
+>   encoder binary the recorded baseline used (`9a473b40…d86f`) and compared
+>   with `docs/reviews/evidence/2026-12-01-beta-fixes/export-baseline.json`:
+>   987 fields compared, 0 differences. That covers 89 outputs: three
+>   synthetic sources and the two private fixtures in nine export formats,
+>   and a three-song album; for each, the file checksum, the checksum of the
+>   decoded audio and the reported loudness and peak. The comparator's own
+>   controls pass (it fails on one changed checksum). The run is kept as
+>   `docs/reviews/evidence/2026-12-07-deps-094/export-116cfa1.json`.
+> - **Local lanes, office PC, Rust 1.100.0.** `cargo fmt --check` and
+>   `cargo clippy --all-targets -- -D warnings`: clean. `cargo test` with
+>   `AMS_RUN_REAL_FIXTURE=1`: 749 passed, 0 failed, 40 ignored in 48 test
+>   binaries; the four real-fixture tests ran on `Doors Open.wav` (48 kHz,
+>   209.52 s; seen with `--nocapture`). Android bridge: 26 passed, and
+>   `cargo ndk -t arm64-v8a --platform 29 check` passed. iPhone bridge: 46
+>   passed, 1 ignored. `npm test`: 99 files, 1,100 tests. `npm run build`
+>   passed. `npm run verify:headless`: passed (landing suite, 46 app checks).
+>   The counts equal the last recorded ones. The pinned `1.100.0` toolchain
+>   on this PC has no clippy or rustfmt; `stable` is the same compiler
+>   (commit `0ef1bc386`) and ran those two.
+> - **What the newer updater plugin does differently** (read in its
+>   changelog and source, 2.10.1 → 2.14.1; only the launch check below
+>   exercised it). It uses the Windows or macOS system proxy by default. A
+>   failed install on a Mac no longer deletes the installed app. It reports
+>   why the Windows installer failed to start. Its signature library rejects
+>   one malformed kind of signature the old one accepted. New rule: if a
+>   signature records the version it was made for, that version must equal
+>   the one `latest.json` announces. Signatures with no recorded version,
+>   such as 0.9.3's, still pass, because `requireSignedVersion` is off by
+>   default and is not set here.
+> - **The existing key and signature still verify.** A scratch program that
+>   calls `minisign-verify` 0.3.0 the way the plugin does accepted the public
+>   `YES.Master_0.9.3_x64-setup.exe` with the public key in
+>   `tauri.conf.json` and the `windows-x86_64-nsis` signature from the public
+>   `latest.json`, and rejected a copy with one byte changed. This tests the
+>   verifier only, not a download or an install.
+> - **Installer built from `116cfa1`** with `npm run build:windows` (Tauri
+>   CLI 2.12.6, which fetched NSIS 3.13 and `nsis_tauri_utils` 0.5.3 for
+>   itself). `YES Master_0.9.3_x64-setup.exe`: 14,693,774 bytes, SHA-256
+>   `3341226349c425e2e15098c9b1606d4e6543423e6424cad090872fb143896b15`.
+>   `YES Master_0.9.3_x64_en-US.msi`: 17,154,048 bytes, SHA-256
+>   `13b303dc98ed47fe6f213e07da959ff120d4aaca58b9e8737d9f228df4b672cb`. The
+>   app's build stamp is `116cfa1` with no dirty mark. The binary loads
+>   three more Windows system libraries than the public 0.9.3 binary
+>   (`combase.dll`, `imm32.dll`, `api-ms-win-core-winrt-error-l1-1-0.dll`)
+>   and, like it, needs no Visual C++ runtime DLL. These are local test
+>   builds with this PC's staged encoder and no updater signature; they are
+>   not release candidates. The `.msi` was built and not installed.
+> - **Installed check (office PC, Windows 11), without the screen.** The app
+>   was closed and `session.json` copied aside first. The branch installer
+>   ran silently (`/S`) over the public 0.9.3, exit code 0. The installed
+>   `yes-master.exe` differs from the build output in 3 bytes, the marker
+>   that records an NSIS install. Started once, the log read "YES Master
+>   0.9.3 (build 116cfa1 · 2026-12-07 08:58) starting (windows x86_64)" and,
+>   half a second later, "update check: up to date". The window title was
+>   "• Untitled — YES Master" (the restored session), its eight tracks were
+>   analysed, the run has no error or warning lines, and the app closed on
+>   request. So the app starts, restores a session, and its updater fetched
+>   and read the public `latest.json` over the new HTTPS packages. Two more
+>   starts gave the same lines.
+> - **Speed, same PC, back to back** (the PC was about 60% busy with other
+>   work): analysing the eight restored tracks took 11.8 s and 13.6 s on the
+>   public 0.9.3 and 10.9 s and 10.1 s on the branch build. No slowdown seen.
+> - **The PC is back on the public release.** The public
+>   `YES.Master_0.9.3_x64-setup.exe` (checked against `SHA256SUMS.txt`,
+>   `02bb4118…e3b6`) was installed again; the installed `yes-master.exe` has
+>   the same checksum as before the test (`513c2e74…6a9e`) and
+>   `session.json` was put back (`bbf6d9b2…2e89`).
+> - **CI on `116cfa1`** (run `47872795873`, on the pull request). When this
+>   was written: "Dependency advisories (npm + RustSec)" **passed**, for the
+>   first time since the gate went red; the Android lane, the headless web
+>   lane, the Windows snapshot diagnostics and the Mac encoder signing check
+>   also passed. GitHub never gave the Mac snapshot job a machine ("The job
+>   was not acquired by Runner of type hosted", with its macOS capacity
+>   notice, as on 2026-11-24). The three encoder jobs then passed and the
+>   Windows and macOS desktop lanes were running at 17:53 UTC. On the docs
+>   commit `55ee71a` (run `47877111385`) the advisory job passed again and
+>   the Android lane failed in 14 `UiSemanticsTest` tests because the runner
+>   could not download a test library (`MavenArtifactFetcher`, an
+>   `IOException` from the network); the same lane had passed on the same
+>   code an hour earlier. The final state is on PR #63.
+> - **Hand check through the screen, same day, on the owner's "Yes, go"**
+>   (the branch build installed again; driven by the agent, not by the
+>   owner; `session.json` copied aside and put back). The five-step basics
+>   test in the [review note](reviews/2026-12-01-beta-fixes.md):
+>   1. Passed. The restored session opened as "• Untitled — YES Master".
+>      Ctrl+S asked for a name; after saving `handcheck-deps094.ams.json`
+>      the title read "handcheck-deps094 — YES Master" with no dot.
+>   2. Passed. Intensity dragged from 50% to 85%: the dot appeared. Ctrl+Z:
+>      50% again and the dot went.
+>   3. Passed. With a change pending, Ctrl+O showed "Unsaved changes" before
+>      any file picker. Cancel changed nothing. Ctrl+O again, Save: the
+>      title lost its dot, then the Open picker appeared.
+>   4. Passed. With a change pending, Ctrl+N then Don't Save: the app was
+>      empty and the title read "YES Master".
+>   5. Passed. In Advanced, `0.4` typed into Adapt Strength without Enter,
+>      Ctrl+S (the project saved, the value committed), then `5` typed: the
+>      box read `0.45` and playback did not start. Space was not pressed.
+>
+>   Import and export: Import audio with `No Ceiling.wav` (analysed, 2:34,
+>   source -14.9 LUFS), then Create Master with the defaults. The app
+>   reported "Master created · -14.0 LUFS"; `ffprobe` reads the file as
+>   24-bit 44.1 kHz stereo, 154.92 s. **The file is byte-identical to the
+>   master the public 0.9.3 made from the same song with the same settings
+>   on 2026-12-03** (40,991,900 bytes, SHA-256 `cded18f0…cdedf`). The source
+>   file's size and date are unchanged. The run's 21 log lines hold no
+>   error or warning. Dialogs, file pickers, the Standard and Advanced
+>   layouts and the waveform drew normally in the screenshots. The PC was
+>   put back on the public 0.9.3 again afterwards, with the same two
+>   checksums as above.
+> - **Not checked.**
+>   - The Mac build. It cannot be built or installed on this PC; CI builds
+>     and tests it, and nobody has installed it.
+>   - A real in-app update. It needs a published release. Note which
+>     updater does what: the 0.9.3 → 0.9.4 update is performed by the old
+>     updater inside 0.9.3; the new one is first used for 0.9.4 → 0.9.5.
+>   - The installer's own screens and Windows' unknown-publisher warning
+>     (the installs were silent). No listening. The independent-FFmpeg
+>     format matrix did not run here (this PC's FFmpeg is older than 9); CI
+>     runs it.
+> - **Seen and left alone, listed.**
+>   - `serde_with` 3.20.0 (desktop and iPhone lockfiles) has a medium
+>     Dependabot alert, GHSA-7gcf-g7xr-8hxj, fixed in 3.21.0. It is not in
+>     the RustSec database, so the gate does not see it. It is a crash when
+>     serialising one specific map shape; here the crate is used only by
+>     Tauri's config code. Updating it to the current release (3.25.0)
+>     would add twelve more packages, so it was left out of this change.
+>   - `glib` 0.18.5 stays (the one ignored advisory; Linux only).
+>     `minimatch` has a low, development-only npm advisory; the npm step
+>     fails only on high.
+>   - `Cargo.toml` says `rust-version = "1.85"`, but the resolved packages
+>     now need Rust 1.90 (on `main` they already needed 1.88). Builds use
+>     the pinned 1.100.0, so nothing breaks; the line is out of date.
+>   - GitHub also lists `cookie`, `glib` and `serde_with` alerts against two
+>     archived lockfiles under
+>     `docs/reviews/evidence/2026-09-15-claude-audit/`. Nothing builds them.
+>   - Draft PR #58 and Dependabot PRs #56, #59, #60 and #61 are covered by
+>     this branch. Dependabot #37 (`tokio` 1.53.1) would not clear the
+>     `tokio` warning; the fix is in 1.53.3.
+> - **For 0.9.4, when the owner gives the word:** bump the version, merge,
+>   run the release workflow, install the Mac build on the MacBook, then
+>   prove the update from the public 0.9.3 on Windows and on a Mac.
+
+> **2026-12-03 — 0.9.3 is published and the site offers it.** On the owner's 2026-12-01 word
+> ("please if you can publish it, do so"), draft
+> `yes-master-v0.9.3-manual-11` (release id `465817033`) was published from
+> the office PC as GitHub's latest release at 2026-12-03T17:03:31Z, under the
+> tag it was built with, not a pre-release. The tag is at `22f6dc0`.
+>
+> - **Before publishing.** `main` was still `22f6dc0`. The draft held 14
+>   files: the 13 that `SHA256SUMS.txt` lists, plus that list (the handoff's
+>   "13" counted the listed files). All 14 were uploaded by release run
+>   `46804032507` between 04:31 and 04:35 UTC on 2026-12-02 and the draft had
+>   not been modified since. Every line of `SHA256SUMS.txt` equals the digest
+>   GitHub reports for that file. `latest.json` said `0.9.3` with every URL
+>   under the tag.
+> - **CI on `22f6dc0`** (run `46794382769`): ten jobs passed. "Dependency
+>   advisories" passed its npm step (0 advisories) and failed at RustSec on
+>   the desktop lockfile: 14 advisories and 2 denied warnings, the same set
+>   0.9.2 shipped with (tracker C2).
+> - **Owner decision, 2026-12-02 (advisories).** Release 0.9.3 now on the
+>   tested Tauri and updater packages with the RustSec job red, as 0.9.2
+>   shipped. The Tauri and updater dependency update moves to the next
+>   release, 0.9.4, so it can be install-tested first. **This replaces the
+>   2026-11-23 note** that the update would ship "as 0.9.3". The gate itself
+>   is unchanged.
+> - **What users get, checked without credentials.**
+>   `releases/latest/download/latest.json` is version `0.9.3` and its three
+>   URLs answer. The `.exe`, `.dmg`, `.msi`, the Mac update archive and
+>   `latest.json` were downloaded from the public URLs and match
+>   `SHA256SUMS.txt`.
+> - **Installed check, Windows office PC.** The public
+>   `YES.Master_0.9.3_x64-setup.exe` was installed over the 0.9.2 that was
+>   there (silent install, `/S`); the installed app reports 0.9.3. Run in the
+>   installed app: the five-step basics hand test (all five passed), import
+>   of `No Ceiling.wav`, and Create Master to a WAV (24-bit, 44.1 kHz, 2:34,
+>   reported -14.0 LUFS; the file was read back with `ffprobe`). The source
+>   file was not changed and the app log has no error or warning lines from
+>   the run. Details are in the
+>   [review note](reviews/2026-12-01-beta-fixes.md) ("Hand test run on the
+>   installed 0.9.3").
+> - **Not checked.** Nobody has installed the Mac build (owner: install on
+>   the MacBook, import a song, export). The installer's own screens and
+>   Windows' unknown-publisher warning were not seen, because the install was
+>   silent and started from a command line. The in-app update on a Mac has
+>   not been observed. No listening. The private-song Rust lane was not run
+>   for this release; no engine source changed since the last run.
+> - **The in-app update works on Windows (same day, on the owner's "Yes,
+>   test it").** The public 0.9.2 installer was put back on the office PC.
+>   On launch it logged "update available: 0.9.3" and showed "Update
+>   available — v0.9.3". One click on "Restart to update" and about three
+>   seconds later the log read "YES Master 0.9.3 (build 22f6dc0 …)
+>   starting", then "update check: up to date"; the installed files report
+>   0.9.3 and the session came back. This is the first end-to-end proof of
+>   the updater against a public release (tracker C14; go/no-go §3 (ii) is
+>   now checked). Not run: the Mac update path, a copy installed from the
+>   `.msi`, the failed-install recovery. Seen, not blocking: the relaunched
+>   window did not take keyboard focus.
+> - **Seen during the hand check; listed, not blocking.** Starting the app
+>   while it is already open starts a second copy, and both copies write the
+>   same autosaved session (the app has no single-instance guard; not new in
+>   0.9.3). Space starts playback while a number box has focus; that is the
+>   documented rule (`useTrackMaster.ts`, the Space handler), so step 5 of the
+>   hand test holds for typed characters, not for Space.
+> - **Website, on the owner's word ("Yes, update the site").** `6cc84cd`
+>   points `RELEASE_METADATA` at 0.9.3 with the sizes and digests of the
+>   public files; `57a1382` re-takes the three app captures with the pinned
+>   browser (Chromium 149.0.7827.55; the ones on `main` came from a cloud
+>   container with Chromium 158). On the office PC `npm test` passed (99
+>   files, 1,100 tests) and `npm run verify:headless` passed (landing suite,
+>   46 app checks). Production is Vercel deployment
+>   `dpl_H6Lwb7xqSkawn59zVuutB2Vs5xBR`, built from `57a1382` through the
+>   project's Git link; it is READY and holds `www.yesdsp.com` and
+>   `yesdsp.com`. `npm run verify:landing-smoke -- https://www.yesdsp.com`
+>   passed: the page is in `verified-public`, both download buttons point at
+>   the 0.9.3 files, and those two links, the install guide and the release
+>   page return 200. The previous deployment,
+>   `dpl_EBWnfg17Co3XAwztU79UqMLoBd5W` (`68634a2`), is the rollback target.
+>   This deploy also took the website demo fixes live (they had been waiting
+>   in `main` for a site deploy). No installer was downloaded through the
+>   site's buttons and run.
+> - **Beta end date and its test.** The end date stays 2027-01-19 (owner).
+>   The contract test used to derive it from `publishedAt` plus 56 days,
+>   which would have moved it to 2027-01-28 for a release published on
+>   December 3. The launch date now has its own constant, `BETA_LAUNCHED_AT`
+>   (`2026-11-24`); the test pins that constant, derives the end date from
+>   it, and requires the offered release to be published inside the window.
+>   A new release cannot extend the beta. Not reviewed by anyone else yet.
+> - **CI on `57a1382`** (run `47163990870`) was still running when this was
+>   written; the advisory job is expected red at RustSec as before.
+
+> **2026-12-01 — Beta fixes merged to `main`; released as 0.9.3 on
+> 2026-12-03 (block above).** Two independent
+> audits the same day found defects in the released 0.9.2. Sixteen fixes and
+> eleven repairs were made on `claude/beta-fixes-90f815`, graded by the
+> planning session at `de8e325`, hand-tested by the owner on the unsigned
+> installer built from that commit, and merged as `6b482fd` on his word
+> ([what changed](CHANGELOG.md),
+> [review note](reviews/2026-12-01-beta-fixes.md)). At that merge the version
+> was still 0.9.2 and nothing was released or deployed.
+>
+> That day's open items, with their state on 2026-12-03:
+>
+> - **0.9.3 was authorized, for this release only. Published 2026-12-03
+>   (block above).** Before leaving on
+>   2026-12-01 the owner said "please if you can publish it, do so" and "Yes,
+>   update the site". Order: the project basics and the version bump land in
+>   `main` with CI green; the release workflow is started by hand and makes a
+>   draft; its files are checked against `SHA256SUMS.txt`; it is published as
+>   the latest release under the tag it was built with; `latest.json` and the
+>   public downloads are checked; then `RELEASE_METADATA` is updated and the
+>   site is deployed and smoke-tested. The beta end date stays 2027-01-19.
+>   Nobody will have run the Mac build before it goes out, and the owner was
+>   told. If any step fails its check, stop there; do not publish around it.
+> - **Ctrl+S is in `main`** (merge `0226706`, owner request 2026-12-01):
+>   Ctrl+S saves over the current project file or asks when there is none,
+>   Ctrl+Shift+S always asks.
+> - **Project basics and version 0.9.3 are in `main` (2026-12-02) and were
+>   released on 2026-12-03.** The unsaved-changes prompt, the window title, Ctrl+O, New
+>   project (Ctrl+N), the two Ctrl+S follow-ups and the bump to 0.9.3 were
+>   finished in a cloud session on `claude/beta-fixes-90f815` and merged.
+>   Tests, build, the headless lane and the landing gate passed there
+>   ([review note](reviews/2026-12-01-beta-fixes.md), "Project basics and
+>   version 0.9.3"). Not graded by the planning session, by the owner's word.
+>   The remaining steps (CI, the release workflow, the draft check,
+>   publication, the download checks, the site) were done on 2026-12-02 and
+>   2026-12-03; see the block above.
+> - **What needs the office PC.** The private-song test lane and the Vercel
+>   sign-in used for the site deploy live only there. The engine does not
+>   change in the basics or the version bump, so the private lane is not
+>   needed for them; the site deploy waits for that PC unless another
+>   signed-in machine is used.
+> - **Website demo fixes** are in `main` and go live with the 0.9.3 site
+>   deploy the owner ordered ("Yes, update the site"). One of them renames the `load_error` analytics
+>   property from `message` to `reason`.
+> - **The feature stack** (`claude/advanced-layout-06d0cc`) does not have these
+>   fixes yet. Merging `main` into it conflicts in ten files, a Smart Match
+>   reference pick needs the project guard (`captureProject`), and the
+>   wait-guard test will flag the stack's new async actions on purpose. Parked
+>   until the owner says.
+> - **Blocking bar (owner, 2026-12-01).** A finding blocks only if it loses a
+>   user's work, produces a wrong master, or is hit in ordinary use. Anything
+>   else goes on a list. Listed, not blocking (the fix plan's parking lot):
+>   analysis is not refreshed when a file is bounced over in place; Cancel is
+>   only checked after the source decode returns; the headless "Album keyboard
+>   reorder" check is timing-sensitive on a busy machine.
+> - Earlier audit items still waiting on the owner: F12, F14 and F15. F08
+>   needs its own evaluation plan.
+
 > **2026-12-01 — Independent audit of `4fef970`; fixes on two tracks.** An
 > outside product and engineering audit reported 25 findings (F01 to F25).
 > The planning session traced 13 of them in the code and all 13 were real

@@ -1,0 +1,575 @@
+Basics BEFORE the fix
+commit: 27f03b0 (new tests only, on 27f03b0 = X; the basics are not built)
+command: npx vitest run src/lib/project-title.test.ts src/App.project-basics.test.tsx src/App.chrome.test.tsx src/hooks/useTrackMaster.integration.test.tsx -t project basics|Ctrl\+O|Ctrl\+S \(Save project\)
+output:
+
+ RUN  v4.1.12 C:/Users/SM - Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815
+
+ ❯ src/lib/project-title.test.ts (0 test)
+ ❯ src/hooks/useTrackMaster.integration.test.tsx (186 tests | 8 failed | 178 skipped) 1892ms
+     × the empty app is not unsaved; once it has tracks and no file, it is 112ms
+     × a restored session has tracks and no file, so it is unsaved 50ms
+     × open is saved; an edit is unsaved; Undo back is saved; Redo is unsaved; Ctrl+S is saved 27ms
+     × selecting another track is not a change 61ms
+     × Save As of a project with no file makes it saved, under that file 1528ms
+     × A's save finishing after B opened does not mark B saved 56ms
+     × New project: the empty state, no current file, Undo emptied, playback stopped, Ctrl+S asks 28ms
+     × New project wins over an Open that is still reading (the latest action wins) 21ms
+ ❯ src/App.chrome.test.tsx (12 tests | 2 failed | 10 skipped) 179ms
+     × lists Ctrl+S (Save project) and Ctrl+Shift+S (Save project as) 136ms
+     × lists Ctrl+O (Open project) and Ctrl+N (New project) 35ms
+ ❯ src/App.project-basics.test.tsx (12 tests | 12 failed) 27198ms
+     × is not shown when nothing is unsaved: Open goes straight to the picker 2160ms
+     × asks before Open when unsaved; Cancel, Escape and the backdrop do nothing and return focus 2429ms
+     × keeps Tab inside the prompt 2390ms
+     × Don't Save goes ahead with Open 2185ms
+     × Save saves first (asking for a file when there is none), then opens 2371ms
+     × a cancelled save stays put: nothing opens 2254ms
+     × a failed save stays put and shows the error: nothing opens 2442ms
+     × the New project button sits with Open and Save, and goes through the prompt 2181ms
+     × Ctrl+O and Ctrl+N go through the prompt, and are prevented 2179ms
+     × Ctrl+O works from a number box, and does nothing while a modal dialog is open 2173ms
+     × with nothing unsaved, Ctrl+O goes straight to the picker 2064ms
+     × follows the project: empty, Untitled with tracks, then the saved file's name 2360ms
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/lib/project-title.test.ts [ src/lib/project-title.test.ts ]
+Error: Failed to resolve import "./project-title" from "src/lib/project-title.test.ts". Does the file exist?
+  Plugin: vite:import-analysis
+  File: C:/Users/SM - Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815/src/lib/project-title.test.ts:5:41
+  1  |  import { describe, expect, it } from "vitest";
+  2  |  import { projectName, windowTitle } from "./project-title";
+     |                                            ^
+  3  |  describe("window title (project basics B3)", () => {
+  4  |    it("the empty app is just the app name", () => {
+ ❯ TransformPluginContext._formatLog ../../../../../../../SM%20-%20Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815/node_modules/vite/dist/node/chunks/dep-Cohbwjf9.js:42852:41
+ ❯ TransformPluginContext.error ../../../../../../../SM%20-%20Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815/node_modules/vite/dist/node/chunks/dep-Cohbwjf9.js:42849:16
+ ❯ normalizeUrl ../../../../../../../SM%20-%20Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815/node_modules/vite/dist/node/chunks/dep-Cohbwjf9.js:40826:23
+ ❯ ../../../../../../../SM%20-%20Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815/node_modules/vite/dist/node/chunks/dep-Cohbwjf9.js:40945:37
+ ❯ TransformPluginContext.transform ../../../../../../../SM%20-%20Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815/node_modules/vite/dist/node/chunks/dep-Cohbwjf9.js:40872:7
+ ❯ EnvironmentPluginContainer.transform ../../../../../../../SM%20-%20Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815/node_modules/vite/dist/node/chunks/dep-Cohbwjf9.js:42647:18
+ ❯ loadAndTransform ../../../../../../../SM%20-%20Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815/node_modules/vite/dist/node/chunks/dep-Cohbwjf9.js:36059:27
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/23]⎯
+
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 22 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/App.chrome.test.tsx > top chrome > lists Ctrl+S (Save project) and Ctrl+Shift+S (Save project as)
+AssertionError: expected 'Shortcuts yield to text fields (excep…' to be 'Shortcuts yield to text fields (excep…' // Object.is equality
+
+Expected: "Shortcuts yield to text fields (except Save, Open and New), and seek / A / L also yield while a knob, number field or select has focus."
+Received: "Shortcuts yield to text fields (except Save), and seek / A / L also yield while a knob, number field or select has focus."
+
+ ❯ src/App.chrome.test.tsx:298:68
+    296|     expect(rows).toContainEqual({ keys: ["Ctrl", "S"], label: "Save pr…
+    297|     expect(rows).toContainEqual({ keys: ["Ctrl", "Shift", "S"], label:…
+    298|     expect(container.querySelector(".shortcut-note")?.textContent).toB…
+       |                                                                    ^
+    299|       "Shortcuts yield to text fields (except Save, Open and New), and…
+    300|     );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/23]⎯
+
+ FAIL  src/App.chrome.test.tsx > top chrome > lists Ctrl+O (Open project) and Ctrl+N (New project)
+AssertionError: expected [ { keys: [ 'Space' ], …(1) }, …(10) ] to deep equally contain { keys: [ 'Ctrl', 'O' ], …(1) }
+
+- Expected:
+{
+  "keys": [
+    "Ctrl",
+    "O",
+  ],
+  "label": "Open project",
+}
+
++ Received:
+[
+  {
+    "keys": [
+      "Space",
+    ],
+    "label": "Play / pause",
+  },
+  {
+    "keys": [
+      "←",
+      "→",
+    ],
+    "label": "Seek 5 s",
+  },
+  {
+    "keys": [
+      "Shift",
+      "←/→",
+    ],
+    "label": "Seek 30 s",
+  },
+  {
+    "keys": [
+      "Home",
+    ],
+    "label": "Jump to start",
+  },
+  {
+    "keys": [
+      "A",
+    ],
+    "label": "Flip Original / Mastered",
+  },
+  {
+    "keys": [
+      "L",
+    ],
+    "label": "Toggle loop regionAdvanced",
+  },
+  {
+    "keys": [
+      "Ctrl",
+      "Z",
+    ],
+    "label": "Undo",
+  },
+  {
+    "keys": [
+      "Ctrl",
+      "Shift",
+      "Z",
+    ],
+    "label": "Redo (or Ctrl+Y)",
+  },
+  {
+    "keys": [
+      "Ctrl",
+      "S",
+    ],
+    "label": "Save project",
+  },
+  {
+    "keys": [
+      "Ctrl",
+      "Shift",
+      "S",
+    ],
+    "label": "Save project as",
+  },
+  {
+    "keys": [
+      "?",
+    ],
+    "label": "Show this list",
+  },
+]
+
+ ❯ src/App.chrome.test.tsx:313:18
+    311|       label: row.querySelector(".shortcut-label")?.textContent,
+    312|     }));
+    313|     expect(rows).toContainEqual({ keys: ["Ctrl", "O"], label: "Open pr…
+       |                  ^
+    314|     expect(rows).toContainEqual({ keys: ["Ctrl", "N"], label: "New pro…
+    315|     await act(async () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/23]⎯
+
+ FAIL  src/App.project-basics.test.tsx > project basics: the unsaved-changes prompt (B2) > is not shown when nothing is unsaved: Open goes straight to the picker
+AssertionError: expected '' to be 'YES Master' // Object.is equality
+
+- Expected
++ Received
+
+- YES Master
+
+ ❯ src/App.project-basics.test.tsx:340:32
+    338|     try {
+    339|       await waitFor(() => {
+    340|         expect(document.title).toBe("YES Master");
+       |                                ^
+    341|       });
+    342|       mocks.open.mockResolvedValueOnce(null);
+ ❯ waitFor src/App.project-basics.test.tsx:179:7
+ ❯ src/App.project-basics.test.tsx:339:7
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/23]⎯
+
+ FAIL  src/App.project-basics.test.tsx > project basics: the unsaved-changes prompt (B2) > asks before Open when unsaved; Cancel, Escape and the backdrop do nothing and return focus
+AssertionError: expected '' to be '• Untitled — YES Master' // Object.is equality
+
+- Expected
++ Received
+
+- • Untitled — YES Master
+
+ ❯ src/App.project-basics.test.tsx:330:28
+    328|   const app = await mountApp();
+    329|   await waitFor(() => {
+    330|     expect(document.title).toBe("• Untitled — YES Master");
+       |                            ^
+    331|   });
+    332|   return app;
+ ❯ waitFor src/App.project-basics.test.tsx:179:7
+ ❯ mountUnsaved src/App.project-basics.test.tsx:329:3
+ ❯ src/App.project-basics.test.tsx:353:33
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/23]⎯
+
+ FAIL  src/App.project-basics.test.tsx > project basics: the unsaved-changes prompt (B2) > keeps Tab inside the prompt
+AssertionError: expected '' to be '• Untitled — YES Master' // Object.is equality
+
+- Expected
++ Received
+
+- • Untitled — YES Master
+
+ ❯ src/App.project-basics.test.tsx:330:28
+    328|   const app = await mountApp();
+    329|   await waitFor(() => {
+    330|     expect(document.title).toBe("• Untitled — YES Master");
+       |                            ^
+    331|   });
+    332|   return app;
+ ❯ waitFor src/App.project-basics.test.tsx:179:7
+ ❯ mountUnsaved src/App.project-basics.test.tsx:329:3
+ ❯ src/App.project-basics.test.tsx:385:33
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/23]⎯
+
+ FAIL  src/App.project-basics.test.tsx > project basics: the unsaved-changes prompt (B2) > Don't Save goes ahead with Open
+AssertionError: expected '' to be '• Untitled — YES Master' // Object.is equality
+
+- Expected
++ Received
+
+- • Untitled — YES Master
+
+ ❯ src/App.project-basics.test.tsx:330:28
+    328|   const app = await mountApp();
+    329|   await waitFor(() => {
+    330|     expect(document.title).toBe("• Untitled — YES Master");
+       |                            ^
+    331|   });
+    332|   return app;
+ ❯ waitFor src/App.project-basics.test.tsx:179:7
+ ❯ mountUnsaved src/App.project-basics.test.tsx:329:3
+ ❯ src/App.project-basics.test.tsx:399:33
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/23]⎯
+
+ FAIL  src/App.project-basics.test.tsx > project basics: the unsaved-changes prompt (B2) > Save saves first (asking for a file when there is none), then opens
+AssertionError: expected '' to be '• Untitled — YES Master' // Object.is equality
+
+- Expected
++ Received
+
+- • Untitled — YES Master
+
+ ❯ src/App.project-basics.test.tsx:330:28
+    328|   const app = await mountApp();
+    329|   await waitFor(() => {
+    330|     expect(document.title).toBe("• Untitled — YES Master");
+       |                            ^
+    331|   });
+    332|   return app;
+ ❯ waitFor src/App.project-basics.test.tsx:179:7
+ ❯ mountUnsaved src/App.project-basics.test.tsx:329:3
+ ❯ src/App.project-basics.test.tsx:415:33
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/23]⎯
+
+ FAIL  src/App.project-basics.test.tsx > project basics: the unsaved-changes prompt (B2) > a cancelled save stays put: nothing opens
+AssertionError: expected '' to be '• Untitled — YES Master' // Object.is equality
+
+- Expected
++ Received
+
+- • Untitled — YES Master
+
+ ❯ src/App.project-basics.test.tsx:330:28
+    328|   const app = await mountApp();
+    329|   await waitFor(() => {
+    330|     expect(document.title).toBe("• Untitled — YES Master");
+       |                            ^
+    331|   });
+    332|   return app;
+ ❯ waitFor src/App.project-basics.test.tsx:179:7
+ ❯ mountUnsaved src/App.project-basics.test.tsx:329:3
+ ❯ src/App.project-basics.test.tsx:438:33
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/23]⎯
+
+ FAIL  src/App.project-basics.test.tsx > project basics: the unsaved-changes prompt (B2) > a failed save stays put and shows the error: nothing opens
+AssertionError: expected '' to be '• Untitled — YES Master' // Object.is equality
+
+- Expected
++ Received
+
+- • Untitled — YES Master
+
+ ❯ src/App.project-basics.test.tsx:330:28
+    328|   const app = await mountApp();
+    329|   await waitFor(() => {
+    330|     expect(document.title).toBe("• Untitled — YES Master");
+       |                            ^
+    331|   });
+    332|   return app;
+ ❯ waitFor src/App.project-basics.test.tsx:179:7
+ ❯ mountUnsaved src/App.project-basics.test.tsx:329:3
+ ❯ src/App.project-basics.test.tsx:457:33
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/23]⎯
+
+ FAIL  src/App.project-basics.test.tsx > project basics: Ctrl+O, Ctrl+N and New project (B4) > the New project button sits with Open and Save, and goes through the prompt
+AssertionError: expected '' to be '• Untitled — YES Master' // Object.is equality
+
+- Expected
++ Received
+
+- • Untitled — YES Master
+
+ ❯ src/App.project-basics.test.tsx:330:28
+    328|   const app = await mountApp();
+    329|   await waitFor(() => {
+    330|     expect(document.title).toBe("• Untitled — YES Master");
+       |                            ^
+    331|   });
+    332|   return app;
+ ❯ waitFor src/App.project-basics.test.tsx:179:7
+ ❯ mountUnsaved src/App.project-basics.test.tsx:329:3
+ ❯ src/App.project-basics.test.tsx:477:33
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/23]⎯
+
+ FAIL  src/App.project-basics.test.tsx > project basics: Ctrl+O, Ctrl+N and New project (B4) > Ctrl+O and Ctrl+N go through the prompt, and are prevented
+AssertionError: expected '' to be '• Untitled — YES Master' // Object.is equality
+
+- Expected
++ Received
+
+- • Untitled — YES Master
+
+ ❯ src/App.project-basics.test.tsx:330:28
+    328|   const app = await mountApp();
+    329|   await waitFor(() => {
+    330|     expect(document.title).toBe("• Untitled — YES Master");
+       |                            ^
+    331|   });
+    332|   return app;
+ ❯ waitFor src/App.project-basics.test.tsx:179:7
+ ❯ mountUnsaved src/App.project-basics.test.tsx:329:3
+ ❯ src/App.project-basics.test.tsx:497:22
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/23]⎯
+
+ FAIL  src/App.project-basics.test.tsx > project basics: Ctrl+O, Ctrl+N and New project (B4) > Ctrl+O works from a number box, and does nothing while a modal dialog is open
+AssertionError: expected '' to be '• Untitled — YES Master' // Object.is equality
+
+- Expected
++ Received
+
+- • Untitled — YES Master
+
+ ❯ src/App.project-basics.test.tsx:330:28
+    328|   const app = await mountApp();
+    329|   await waitFor(() => {
+    330|     expect(document.title).toBe("• Untitled — YES Master");
+       |                            ^
+    331|   });
+    332|   return app;
+ ❯ waitFor src/App.project-basics.test.tsx:179:7
+ ❯ mountUnsaved src/App.project-basics.test.tsx:329:3
+ ❯ src/App.project-basics.test.tsx:524:33
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/23]⎯
+
+ FAIL  src/App.project-basics.test.tsx > project basics: Ctrl+O, Ctrl+N and New project (B4) > with nothing unsaved, Ctrl+O goes straight to the picker
+AssertionError: expected '' to be 'YES Master' // Object.is equality
+
+- Expected
++ Received
+
+- YES Master
+
+ ❯ src/App.project-basics.test.tsx:557:32
+    555|     try {
+    556|       await waitFor(() => {
+    557|         expect(document.title).toBe("YES Master");
+       |                                ^
+    558|       });
+    559|       mocks.open.mockResolvedValueOnce(null);
+ ❯ waitFor src/App.project-basics.test.tsx:179:7
+ ❯ src/App.project-basics.test.tsx:556:7
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/23]⎯
+
+ FAIL  src/App.project-basics.test.tsx > project basics: the window title (B3) > follows the project: empty, Untitled with tracks, then the saved file's name
+AssertionError: expected '' to be '• Untitled — YES Master' // Object.is equality
+
+- Expected
++ Received
+
+- • Untitled — YES Master
+
+ ❯ src/App.project-basics.test.tsx:330:28
+    328|   const app = await mountApp();
+    329|   await waitFor(() => {
+    330|     expect(document.title).toBe("• Untitled — YES Master");
+       |                            ^
+    331|   });
+    332|   return app;
+ ❯ waitFor src/App.project-basics.test.tsx:179:7
+ ❯ mountUnsaved src/App.project-basics.test.tsx:329:3
+ ❯ src/App.project-basics.test.tsx:573:22
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/23]⎯
+
+ FAIL  src/hooks/useTrackMaster.integration.test.tsx > project basics: unsaved changes and New project > the empty app is not unsaved; once it has tracks and no file, it is
+AssertionError: expected undefined to be false // Object.is equality
+
+- Expected:
+false
+
++ Received:
+undefined
+
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7546:37
+    7544|     const h = await renderHookHarness();
+    7545|     try {
+    7546|       expect(h.current().isUnsaved).toBe(false);
+       |                                     ^
+    7547|       expect(h.current().projectFile).toBeNull();
+    7548|       await act(async () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[16/23]⎯
+
+ FAIL  src/hooks/useTrackMaster.integration.test.tsx > project basics: unsaved changes and New project > a restored session has tracks and no file, so it is unsaved
+AssertionError: expected undefined to be null
+
+- Expected:
+null
+
++ Received:
+undefined
+
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7568:39
+    7566|         expect(h.current().tracks.map((t) => t.id)).toEqual([a.id]);
+    7567|       });
+    7568|       expect(h.current().projectFile).toBeNull();
+       |                                       ^
+    7569|       expect(h.current().isUnsaved).toBe(true);
+    7570|     } finally {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[17/23]⎯
+
+ FAIL  src/hooks/useTrackMaster.integration.test.tsx > project basics: unsaved changes and New project > open is saved; an edit is unsaved; Undo back is saved; Redo is unsaved; Ctrl+S is saved
+AssertionError: expected undefined to be 'C:/projects/a.ams.json' // Object.is equality
+
+- Expected:
+"C:/projects/a.ams.json"
+
++ Received:
+undefined
+
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7579:39
+    7577|     try {
+    7578|       await openFile(h, "C:/projects/a.ams.json", twoTrackProject());
+    7579|       expect(h.current().projectFile).toBe("C:/projects/a.ams.json");
+       |                                       ^
+    7580|       expect(h.current().isUnsaved).toBe(false);
+    7581|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[18/23]⎯
+
+ FAIL  src/hooks/useTrackMaster.integration.test.tsx > project basics: unsaved changes and New project > selecting another track is not a change
+AssertionError: expected undefined to be false // Object.is equality
+
+- Expected:
+false
+
++ Received:
+undefined
+
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7615:37
+    7613|       });
+    7614|       expect(h.current().selectedTrackId).toBe(b.id);
+    7615|       expect(h.current().isUnsaved).toBe(false);
+       |                                     ^
+    7616|     } finally {
+    7617|       await clean(h);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[19/23]⎯
+
+ FAIL  src/hooks/useTrackMaster.integration.test.tsx > project basics: unsaved changes and New project > Save As of a project with no file makes it saved, under that file
+AssertionError: expected undefined to be true // Object.is equality
+
+- Expected:
+true
+
++ Received:
+undefined
+
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7627:39
+    7625|     try {
+    7626|       await waitFor(() => {
+    7627|         expect(h.current().isUnsaved).toBe(true);
+       |                                       ^
+    7628|       });
+    7629|       await act(async () => {
+ ❯ waitFor src/hooks/useTrackMaster.integration.test.tsx:339:7
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7626:7
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[20/23]⎯
+
+ FAIL  src/hooks/useTrackMaster.integration.test.tsx > project basics: unsaved changes and New project > A's save finishing after B opened does not mark B saved
+AssertionError: expected undefined to be true // Object.is equality
+
+- Expected:
+true
+
++ Received:
+undefined
+
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7656:37
+    7654|         h.current().setIntensity(0.4);
+    7655|       });
+    7656|       expect(h.current().isUnsaved).toBe(true);
+       |                                     ^
+    7657|       await act(async () => {
+    7658|         write.resolve(null);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[21/23]⎯
+
+ FAIL  src/hooks/useTrackMaster.integration.test.tsx > project basics: unsaved changes and New project > New project: the empty state, no current file, Undo emptied, playback stopped, Ctrl+S asks
+TypeError: h.current(...).newProject is not a function
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7679:21
+    7677|
+    7678|       await act(async () => {
+    7679|         h.current().newProject();
+       |                     ^
+    7680|       });
+    7681|       await waitFor(() => {
+ ❯ Proxy.process.env.NODE_ENV.exports.act node_modules/react/cjs/react.development.js:814:22
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7678:13
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[22/23]⎯
+
+ FAIL  src/hooks/useTrackMaster.integration.test.tsx > project basics: unsaved changes and New project > New project wins over an Open that is still reading (the latest action wins)
+TypeError: h.current(...).newProject is not a function
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7717:21
+    7715|       });
+    7716|       await act(async () => {
+    7717|         h.current().newProject();
+       |                     ^
+    7718|       });
+    7719|       await act(async () => {
+ ❯ Proxy.process.env.NODE_ENV.exports.act node_modules/react/cjs/react.development.js:814:22
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7716:13
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[23/23]⎯
+
+
+ Test Files  4 failed (4)
+      Tests  22 failed | 188 skipped (210)
+   Start at  16:00:37
+   Duration  37.31s (transform 14.34s, setup 4.00s, import 13.42s, tests 29.27s, environment 11.85s)
+
+exit 1

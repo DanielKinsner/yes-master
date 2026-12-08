@@ -27,6 +27,7 @@ import type {
 import { EQ_BAND_DEFAULTS } from "../bindings";
 import { EXPORT_FORMATS, exportEncoding, type ExportEncoding, type DeliveredFormat } from "./export-formats";
 import type { UnlistenFn } from "@tauri-apps/api/event";
+import { NO_RECENT_SESSION, restoredSession } from "./recent-session";
 
 const PREVIEW_TRACK_ID = "preview-track-1";
 
@@ -505,9 +506,9 @@ export async function mockInvoke<T>(
       // (EmptyState, auto-select on first import, analysis orb in the main
       // slot). Every other scenario seeds its project.
       if (!activeScenario().seedProject) {
-        return null as unknown as T;
+        return NO_RECENT_SESSION as unknown as T;
       }
-      return previewProject() as unknown as T;
+      return restoredSession(previewProject()) as unknown as T;
     case "load_project":
       return previewProject() as unknown as T;
     case "autosave_session":
@@ -517,7 +518,7 @@ export async function mockInvoke<T>(
       // No filesystem in the preview — the base suggestion is always "free".
       return (args?.fileName ?? "master.wav") as unknown as T;
     case "build_info":
-      return "0.9.2 · build preview · browser" as unknown as T;
+      return "0.9.4 · build preview · browser" as unknown as T;
 
     case "import_tracks": {
       const paths = (args?.paths as string[]) ?? [];

@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 import App from "./App";
+import { NO_RECENT_SESSION } from "./lib/recent-session";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean })
   .IS_REACT_ACT_ENVIRONMENT = true;
@@ -134,7 +135,7 @@ function resetApiMocks() {
   mocks.onUpdaterAvailable.mockReset();
 
   mocks.api.listUserPresets.mockResolvedValue([]);
-  mocks.api.loadRecentSession.mockResolvedValue(null);
+  mocks.api.loadRecentSession.mockResolvedValue(NO_RECENT_SESSION);
   mocks.api.importTracks.mockResolvedValue([]);
   mocks.api.listAudioOutputDevices.mockResolvedValue([]);
   mocks.api.setAudioOutputDevice.mockResolvedValue(null);

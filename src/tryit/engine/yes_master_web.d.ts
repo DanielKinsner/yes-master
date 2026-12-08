@@ -2,10 +2,11 @@
 /* eslint-disable */
 
 /**
- * One mastered excerpt plus the measurement of what was delivered. The
- * landing stage already measured the chain output once; the post-landing
- * numbers are that measurement shifted by the applied gain, so the caller
- * never needs a second loudness pass.
+ * One mastered excerpt plus the measurement of what was delivered. When the
+ * landing stage applies gain, the returned samples are measured again: the
+ * loudness gate is absolute (-70 LUFS), so quiet passages it skipped before
+ * the gain can count after it, and the first reading plus the gain is not
+ * the loudness of what is returned (beta-fix S15).
  */
 export class Render {
     private constructor();

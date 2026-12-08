@@ -467,4 +467,5 @@ Strategy detail: `docs/plans/2026-06-30-launch-plan.md`; execution sequencing:
 Paid Apple code signing/notarization and Windows Authenticode are deferred as
 post-beta trust upgrades (D16, 2026-07-20). The already-integrated,
 cryptographically signed autoupdater remains in beta scope and must pass its
-end-to-end update proof before launch.
+end-to-end update proof before launch. (Shown on Windows on 2026-12-03, from
+the public 0.9.2 to the public 0.9.3; not yet shown on a Mac.)

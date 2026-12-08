@@ -1,0 +1,86 @@
+R6 BEFORE the fix
+commit: 9858afc (fields.tsx unchanged since S5 57d21ae) + the R6 tests (uncommitted)
+command: npx vitest run --config vite.config.ts src/components/fields.test.tsx --reporter=verbose
+output:
+
+ RUN  v4.1.12 C:/Users/SM - Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815
+
+ ✓ src/components/fields.test.tsx > NumberField typed value (beta-fix S5) > Escape discards the typed number and shows the stored value again 24ms
+ ✓ src/components/fields.test.tsx > NumberField typed value (beta-fix S5) > Escape on an Auto field leaves it on Auto 4ms
+ ✓ src/components/fields.test.tsx > NumberField typed value (beta-fix S5) > Enter commits the typed number exactly once 4ms
+ ✓ src/components/fields.test.tsx > NumberField typed value (beta-fix S5) > Tab (focus moves on) commits exactly once 3ms
+ ✓ src/components/fields.test.tsx > NumberField typed value (beta-fix S5) > a pointer blur commits exactly once, clamped to the range 3ms
+ × src/components/fields.test.tsx > NumberField typed value (beta-fix S5) > clearing the field publishes nothing until the edit is committed (repair R6) 4ms
+   → expected "vi.fn()" to not be called at all, but actually been called 1 times
+
+Received:
+
+  1st vi.fn() call:
+
+    Array [
+      null,
+    ]
+
+
+Number of calls: 1
+
+ ✓ src/components/fields.test.tsx > NumberField typed value (beta-fix S5) > a cleared field commits Auto on Enter, once (repair R6) 2ms
+ ✓ src/components/fields.test.tsx > NumberField typed value (beta-fix S5) > a cleared field commits Auto when focus moves on, once (repair R6) 2ms
+ ✓ src/components/fields.test.tsx > NumberField typed value (beta-fix S5) > a later blur after Escape still commits a new edit 3ms
+ × src/components/fields.test.tsx > NumberField: Escape after clearing the field (repair R6) > Width 1.35, clear, type 0.4, Escape: back to 1.35, never Auto 7ms
+   → expected [ null ] to deeply equal []
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/components/fields.test.tsx > NumberField typed value (beta-fix S5) > clearing the field publishes nothing until the edit is committed (repair R6)
+AssertionError: expected "vi.fn()" to not be called at all, but actually been called 1 times
+
+Received:
+
+  1st vi.fn() call:
+
+    Array [
+      null,
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/components/fields.test.tsx:119:26
+    117|     const { input } = await renderField(1.35, onChange);
+    118|     await typeInto(input, "");
+    119|     expect(onChange).not.toHaveBeenCalled();
+       |                          ^
+    120|     expect(input.value).toBe("");
+    121|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/components/fields.test.tsx > NumberField: Escape after clearing the field (repair R6) > Width 1.35, clear, type 0.4, Escape: back to 1.35, never Auto
+AssertionError: expected [ null ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   null,
++ ]
+
+ ❯ src/components/fields.test.tsx:191:18
+    189|     await typeInto(input, "0.4");
+    190|     await press(input, "Escape");
+    191|     expect(seen).toEqual([]);
+       |                  ^
+    192|     expect(input.value).toBe("1.35");
+    193|     expect(container.querySelector(".adv-value")?.textContent).toBe("1…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 8 passed (10)
+   Start at  11:48:58
+   Duration  967ms (transform 47ms, setup 27ms, import 60ms, tests 56ms, environment 594ms)
+
+exit 1

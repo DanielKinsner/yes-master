@@ -9,11 +9,14 @@ import { useTrackMaster } from "./hooks/useTrackMaster";
 import { useTrackReorder } from "./hooks/useTrackReorder";
 import { useNavigationMachine } from "./hooks/useNavigationMachine";
 import { useFirstRunGuide } from "./hooks/useFirstRunGuide";
+import { useModalDialogFocus } from "./hooks/useModalDialogFocus";
+import { renderProgressText } from "./lib/render-progress";
 import { StandardView } from "./components/StandardView";
 import { TrackIdentity } from "./components/TrackIdentity";
 import { FirstRunOverlay } from "./components/FirstRunOverlay";
 import { hasNonManagedEdits, isStandardPreset, needsStandardReturnReset } from "./lib/standard-managed";
-import { SHORTCUTS, isModalDialogOpen, isTextEntryTarget } from "./lib/shortcuts";
+import { SHORTCUTS, isModalDialogOpen, isTextEntryTarget, leaveEntryField } from "./lib/shortcuts";
+import { applyWindowTitle, projectName, windowTitle } from "./lib/project-title";
 import { PresetIcon, PRESET_ACCENT, PRESET_TONE } from "./components/PresetIcon";
 import { RightRail, MasterOutPanel } from "./components/RightRail";
 import { VisualEqPanel, type SmartMatchBarsInput } from "./components/VisualEqPanel";
@@ -29,6 +32,7 @@ import { SignalChain } from "./components/SignalChain";
 import { EmptyState } from "./components/EmptyState";
 import { Toast } from "./components/Toast";
 import { ChromeDialog } from "./components/ChromeDialog";
+import { UnsavedChangesDialog } from "./components/UnsavedChangesDialog";
 import { SettingsGroup } from "./components/SettingsGroup";
 import { AdvancedPanel } from "./components/AdvancedPanel";
 import { DisabledReason, PanelResetButton } from "./components/fields";
@@ -256,6 +260,53 @@ function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+  // Project basics B2/B4 (owner-approved 2026-12-01): Open Project and New
+  // project replace the whole project, and Undo cannot bring it back. With
+  // unsaved changes they ask first (UnsavedChangesDialog); otherwise they go
+  // straight ahead. No prompt on quit (the autosaved session comes back on
+  // the next launch, and quit stays instant) and none for importing audio.
+  const [replacePrompt, setReplacePrompt] = useState<"open" | "new" | null>(null);
+  const [replaceSaving, setReplaceSaving] = useState(false);
+  const replaceProject = (kind: "open" | "new") => {
+    if (kind === "open") void tm.openProjectFromDisk();
+    else tm.newProject();
+  };
+  const requestReplace = (kind: "open" | "new") => {
+    if (tm.isUnsaved) setReplacePrompt(kind);
+    else replaceProject(kind);
+  };
+  const requestReplaceRef = useRef(requestReplace);
+  requestReplaceRef.current = requestReplace;
+  // Ctrl/Cmd+O = Open project, Ctrl/Cmd+N = New project, both through the
+  // prompt above. The Ctrl+S rules: they work in a text or number box (left
+  // first, so a typed value counts), are ignored while a modal dialog is
+  // open, and always prevent the webview's own handling.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      const key = (e.key ?? "").toLowerCase();
+      if (key !== "o" && key !== "n") return;
+      e.preventDefault();
+      if (e.repeat || isModalDialogOpen()) return;
+      const kind = key === "o" ? "open" : "new";
+      if (leaveEntryField()) {
+        window.setTimeout(() => requestReplaceRef.current(kind), 0);
+      } else {
+        requestReplaceRef.current(kind);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  // Project basics B3: the window title names the project and marks unsaved.
+  const title = windowTitle({
+    file: tm.projectFile,
+    hasTracks: tm.tracks.length > 0,
+    unsaved: tm.isUnsaved,
+  });
+  useEffect(() => {
+    applyWindowTitle(title);
+  }, [title]);
   const [modeNotice, setModeNotice] = useState<string | null>(null);
   // Slice 7b + audit L-03: the updater notice is one explicit lifecycle, not
   // parallel booleans — a failed install must keep the version and its
@@ -472,7 +523,8 @@ function App() {
         mode={tm.mode}
         onModeChange={handleModeChange}
         onSaveProject={tm.saveProjectAs}
-        onOpenProject={tm.openProjectFromDisk}
+        onOpenProject={() => requestReplace("open")}
+        onNewProject={() => requestReplace("new")}
         onOpenSettings={() => setChromePanel("settings")}
         onOpenHelp={() => setChromePanel("help")}
         canUndo={tm.canUndo}
@@ -591,7 +643,11 @@ function App() {
         }
         exportMode={tm.mode === "album" ? "album" : "track"}
         canExport={tm.mode === "album" ? tm.tracks.length > 0 : !!tm.selectedAnalysis}
-        isExporting={tm.mode === "album" ? tm.albumRendering : tm.isExporting}
+        // Repair R4: one export at a time across Track and Album. The rail is
+        // busy (and shows the running job's progress and Cancel) whichever
+        // mode is on screen; it used to read only the flag of the mode shown.
+        isExporting={tm.isExporting || tm.albumRendering}
+        runningExport={tm.isExporting ? "track" : tm.albumRendering ? "album" : null}
         isRendering={tm.isRendering}
         renderProgress={tm.renderProgress}
         renderFeedback={tm.renderFeedback}
@@ -725,10 +781,9 @@ function App() {
       )}
       {selectedExportReceipt && view === "advanced" && (
         <ExportReceiptCard
+          // Beta-fix S4: the receipt carries its own settings, track and
+          // analysis snapshot; the card is never handed the live controls.
           receipt={selectedExportReceipt}
-          track={tm.selectedTrack ?? null}
-          settings={tm.selectedSettings}
-          analysis={tm.selectedAnalysis ?? null}
           onClose={tm.clearExportReceipt}
           // Audit A-03: focus returns to the PERSISTENT rail Export button on
           // every close path — never to a conditional control.
@@ -762,14 +817,51 @@ function App() {
             completeReturnToStandard();
           }}
           onSaveAsPreset={async (name) => {
+            // Repair R9 (sweep): the reset is for the project this dialog was
+            // opened on. If another project was opened while the preset was
+            // saving, keep the preset, close the dialog, and change nothing.
+            const stillCurrent = tm.captureProject();
             // Only reset + switch if the save actually succeeded — the save
             // is async; never discard the user's edits when the write failed.
             const ok = await tm.saveUserPreset(name);
-            if (ok) {
+            if (ok && !stillCurrent()) {
+              nav.cancelReturn();
+            } else if (ok) {
               tm.resetForStandardReturn();
               completeReturnToStandard();
             }
             return ok;
+          }}
+        />
+      )}
+      {replacePrompt && (
+        <UnsavedChangesDialog
+          projectName={projectName(tm.projectFile)}
+          action={replacePrompt}
+          saving={replaceSaving}
+          onCancel={() => setReplacePrompt(null)}
+          onDontSave={() => {
+            const kind = replacePrompt;
+            setReplacePrompt(null);
+            replaceProject(kind);
+          }}
+          onSave={async () => {
+            const kind = replacePrompt;
+            // Project basics B2 (the R9 rule): the replacement belongs to the
+            // project this prompt was opened on. It goes ahead only if the
+            // save succeeded and that project is still the one open; a
+            // dismissed save dialog or a failed save leaves everything as it
+            // was (a failure shows in the error line).
+            const stillCurrent = tm.captureProject();
+            setReplaceSaving(true);
+            let saved = false;
+            try {
+              saved = await tm.saveProject();
+            } finally {
+              setReplaceSaving(false);
+              setReplacePrompt(null);
+            }
+            if (saved && stillCurrent()) replaceProject(kind);
           }}
         />
       )}
@@ -817,6 +909,7 @@ export function TopHeader({
   onModeChange,
   onSaveProject,
   onOpenProject,
+  onNewProject,
   onOpenSettings,
   onOpenHelp,
   canUndo,
@@ -831,6 +924,7 @@ export function TopHeader({
   onModeChange: (mode: "track" | "album") => void;
   onSaveProject: () => void;
   onOpenProject: () => void;
+  onNewProject: () => void;
   onOpenSettings: () => void;
   onOpenHelp: () => void;
   canUndo: boolean;
@@ -910,6 +1004,20 @@ export function TopHeader({
             ‹ Back to Standard
           </button>
         )}
+        <button
+          type="button"
+          className="icon-tile"
+          aria-label="New project — Ctrl+N"
+          title="New project — Ctrl+N"
+          onClick={onNewProject}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+            <line x1="12" y1="18" x2="12" y2="12" />
+            <line x1="9" y1="15" x2="15" y2="15" />
+          </svg>
+        </button>
         <button
           type="button"
           className="icon-tile"
@@ -1133,7 +1241,7 @@ export function ShortcutsPanel({ onClose }: { onClose: () => void }) {
         ))}
       </dl>
       <p className="shortcut-note">
-        Shortcuts yield to text fields, and seek / A / L also yield while a knob, number field or select has focus.
+        Shortcuts yield to text fields (except Save, Open and New), and seek / A / L also yield while a knob, number field or select has focus.
       </p>
     </ChromeDialog>
   );
@@ -1162,6 +1270,20 @@ function BackToStandardConfirm({
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const disabled = saving || busy;
+  // Beta-fix S6: the same focus behaviour as the app's other dialogs. Focus
+  // moves in, Tab stays inside, Escape takes the safe choice (stay in
+  // Advanced) and focus returns to the control that opened it. Before S6 focus
+  // stayed behind the dialog and Tab reached the controls under it.
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
+  const restoreFocus = useModalDialogFocus(dialogRef, () => {
+    if (!disabledRef.current) cancel();
+  });
+  const cancel = () => {
+    onCancel();
+    restoreFocus();
+  };
   const handleSave = async () => {
     const trimmed = name.trim();
     if (!trimmed || disabled) return;
@@ -1175,7 +1297,14 @@ function BackToStandardConfirm({
     }
   };
   return (
-    <div className="modal-scrim" role="dialog" aria-modal="true" aria-label="Back to Standard">
+    <div
+      ref={dialogRef}
+      tabIndex={-1}
+      className="modal-scrim"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Back to Standard"
+    >
       <div className="modal-card">
         <h2 className="modal-title">Back to Standard</h2>
         <p className="modal-body">
@@ -1204,7 +1333,7 @@ function BackToStandardConfirm({
           </button>
         </div>
         <div className="modal-actions">
-          <button type="button" className="ghost-btn" disabled={disabled} onClick={onCancel}>Cancel</button>
+          <button type="button" className="ghost-btn" disabled={disabled} onClick={cancel}>Cancel</button>
           <button type="button" className="danger-btn" disabled={disabled} onClick={onReset}>Reset & continue</button>
         </div>
       </div>
@@ -1573,6 +1702,7 @@ function TrackMaster({ tm }: { tm: ReturnType<typeof useTrackMaster> }) {
             onToggle: tm.toggleAutoGainStaging,
             onPriority: tm.setLoudnessPriority,
           }}
+          sampleRate={tm.selectedTrack?.sample_rate ?? null}
         />
       </div>
     </div>
@@ -1776,7 +1906,7 @@ function SessionStatus({
     progressFraction !== null ? Math.round(progressFraction * 100) : null;
   const statusLabel =
     renderProgress !== null && progressPct !== null
-      ? `Rendering ${renderProgress?.kind ?? ""} ${progressPct}%`
+      ? renderProgressText(`Rendering ${renderProgress.kind}`, renderProgress.fraction)
       : isAnalyzing && analysisProgress
       ? analysisProgress.label
       : isRendering
@@ -2168,6 +2298,7 @@ export function Macros({
   spectrumDb,
   smartMatch,
   autoGainStaging,
+  sampleRate = null,
 }: {
   settings: MasteringSettings;
   onIntensity: (v: number) => void;
@@ -2201,6 +2332,8 @@ export function Macros({
   /// Auto gain staging (Beta). Advanced layout plan L2: it sits in the
   /// Loudness Target block. Absent in isolated renders.
   autoGainStaging?: AutoGainStagingActions & { view: AutoGainStagingView };
+  // Beta-fix S12: the selected track's rate; the EQ curve is drawn at it.
+  sampleRate?: number | null;
 }) {
   return (
     <section className="macros knobs-row">
@@ -2307,6 +2440,7 @@ export function Macros({
             onEqPoint={onEqPoint}
             compact
             spectrumDb={spectrumDb}
+            sampleRate={sampleRate}
             smartMatchBars={smartMatch ? smartMatchBarsFor(smartMatch.view, smartMatch.sampleRate) : undefined}
           />
         </div>

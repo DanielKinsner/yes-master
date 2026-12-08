@@ -98,7 +98,7 @@ describe("album-warning scenario delivers real post-export advisories (audit T-0
 
   it("seeds mixed source formats: 44.1k mono, 48k stereo, 48k 4ch, 48k stereo; override on 3", async () => {
     setScenario("album-warning");
-    const project = await mockInvoke<PreviewProjectShape>("load_recent_session");
+    const project = (await mockInvoke<{ state: PreviewProjectShape }>("load_recent_session")).state;
     expect(project.tracks.map((t) => t.sample_rate)).toEqual([
       44_100, 48_000, 48_000, 48_000,
     ]);
@@ -108,7 +108,7 @@ describe("album-warning scenario delivers real post-export advisories (audit T-0
 
   it("renders 48k stereo with four records and track 3 override", async () => {
     setScenario("album-warning");
-    const project = await mockInvoke<PreviewProjectShape>("load_recent_session");
+    const project = (await mockInvoke<{ state: PreviewProjectShape }>("load_recent_session")).state;
     const report = await mockInvoke<AlbumRenderReport>("render_album_plan", {
       request: albumRenderRequestFrom(project),
       outputDir: "/preview/exports",
@@ -130,7 +130,7 @@ describe("album-warning scenario delivers real post-export advisories (audit T-0
 
   it("derives override from the REQUEST, not the seed — broken wiring cannot be masked", async () => {
     setScenario("album-warning");
-    const project = await mockInvoke<PreviewProjectShape>("load_recent_session");
+    const project = (await mockInvoke<{ state: PreviewProjectShape }>("load_recent_session")).state;
     // The seed marks position 3; this request marks position 2 instead. The
     // report must follow the request, or the UI-to-render wiring could break
     // silently while the scenario stayed green off the seed.

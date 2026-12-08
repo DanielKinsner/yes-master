@@ -243,6 +243,62 @@ describe("Standard per-card reset", () => {
   });
 });
 
+describe("Standard loudness follows the export recipe (beta-fix S3)", () => {
+  function loudnessButtons(container: HTMLElement) {
+    return Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[aria-label="Loudness"] button'),
+    );
+  }
+
+  for (const [profile, label] of [
+    ["broadcast-us", "Low"],
+    ["apple-music", "Low"],
+    ["broadcast-eu", "Low"],
+  ] as const) {
+    it(`lights exactly one button, the target Standard exports, for ${profile}`, async () => {
+      const base = fakeSettings();
+      const settings = {
+        ...base,
+        delivery_profile: profile,
+        advanced: { ...base.advanced, lufs_offset_db: null as number | null },
+      };
+      const { container, root } = await render(
+        <StandardView
+          tm={fakeTm({ selectedSettings: settings } as unknown as Partial<TM>)}
+          onEnterAdvanced={() => {}}
+        />,
+      );
+      const pressed = loudnessButtons(container).filter(
+        (b) => b.getAttribute("aria-pressed") === "true",
+      );
+      expect(pressed).toHaveLength(1);
+      expect(pressed[0].textContent).toContain(label);
+      // At the default, so its reset is disabled, as for a stored Low.
+      expect(
+        container.querySelector<HTMLButtonElement>('button[aria-label="Reset loudness to Low"]')!
+          .disabled,
+      ).toBe(true);
+      await act(async () => root.unmount());
+    });
+  }
+
+  it("snaps an off-grid Custom target to the nearest step", async () => {
+    const settings = fakeSettings();
+    settings.advanced = { ...settings.advanced, lufs_offset_db: -10 };
+    const { container, root } = await render(
+      <StandardView
+        tm={fakeTm({ selectedSettings: settings } as unknown as Partial<TM>)}
+        onEnterAdvanced={() => {}}
+      />,
+    );
+    const pressed = loudnessButtons(container).filter(
+      (b) => b.getAttribute("aria-pressed") === "true",
+    );
+    expect(pressed.map((b) => b.textContent)).toEqual([expect.stringContaining("Medium")]);
+    await act(async () => root.unmount());
+  });
+});
+
 describe("sourceLufsCopy", () => {
   it("reads 'close to' within ±1.5 LU of the target (band edges inclusive)", () => {
     expect(sourceLufsCopy(-12.5, -14)).toBe("Source -12.5 LUFS · close to your -14 LUFS target");

@@ -1,0 +1,14 @@
+CtrlS-draft AFTER the fix
+commit: 2052309 (the focused box is committed before the save)
+command: npx vitest run src/hooks/useTrackMaster.integration.test.tsx -t commits the number being typed
+output:
+
+ RUN  v4.1.12 C:/Users/SM - Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815
+
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 177 skipped (178)
+   Start at  15:48:16
+   Duration  1.10s (transform 303ms, setup 26ms, import 355ms, tests 33ms, environment 541ms)
+
+exit 0

@@ -1,0 +1,9 @@
+R11 BEFORE the fix
+commit: b1073d2 (compare_baseline.py as of R5 9858afc) + the review's fourth control in check_comparator.py (uncommitted)
+command: python docs/reviews/evidence/2026-12-01-beta-fixes/check_comparator.py
+output:
+PASS  known match exits 0  (exit 0: compared 987 fields; 0 differences)
+PASS  one changed PCM checksum exits non-zero  (exit 1: compared 987 fields; 1 differences)
+PASS  a missing output exits non-zero  (exit 1: compared 975 fields; 1 differences)
+FAIL  a missing report field exits non-zero  (exit 0: compared 987 fields; 0 differences)
+exit 1

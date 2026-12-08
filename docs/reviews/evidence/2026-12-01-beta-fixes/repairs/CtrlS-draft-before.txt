@@ -1,0 +1,38 @@
+CtrlS-draft BEFORE the fix
+commit: cda6ed0 (new test only, on cda6ed0; the field is not committed first)
+command: npx vitest run src/hooks/useTrackMaster.integration.test.tsx -t commits the number being typed
+output:
+
+ RUN  v4.1.12 C:/Users/SM - Dan/Documents/GitHub/yes-master/.claude/worktrees/beta-fixes-90f815
+
+ ❯ src/hooks/useTrackMaster.integration.test.tsx (178 tests | 1 failed | 177 skipped) 37ms
+     × saves the typed value, not the one before it 36ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/hooks/useTrackMaster.integration.test.tsx > Ctrl+S commits the number being typed before saving > saves the typed value, not the one before it
+AssertionError: expected +0 to be -3.5 // Object.is equality
+
+- Expected
++ Received
+
+- -3.5
++ 0
+
+ ❯ src/hooks/useTrackMaster.integration.test.tsx:7480:57
+    7478|       });
+    7479|       const saved = mocks.api.saveProject.mock.calls[0][1] as ProjectS…
+    7480|       expect(saved.track_settings[a.id].output_gain_db).toBe(-3.5);
+       |                                                         ^
+    7481|       expect(h.current().selectedSettings.output_gain_db).toBe(-3.5);
+    7482|       expect(mocks.save).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 177 skipped (178)
+   Start at  15:47:06
+   Duration  1.16s (transform 321ms, setup 28ms, import 376ms, tests 37ms, environment 571ms)
+
+exit 1
