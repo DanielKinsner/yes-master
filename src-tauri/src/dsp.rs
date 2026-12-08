@@ -2662,7 +2662,8 @@ impl MasteringChain {
     }
 
     /// Offline rendering: exactly `process_interleaved`, in blocks of
-    /// `block_frames`, checking `cancelled` before each block. The caller
+    /// `block_frames`, checking `cancelled` before each block (always on the
+    /// calling thread, so it may also report progress). The caller
     /// passes how many spare threads its offline budget granted. With two, the
     /// EQ runs here while the dynamics stages and the limiter each run on their
     /// own helper thread, one block behind the stage before; with one, the
@@ -2678,7 +2679,7 @@ impl MasteringChain {
         samples: &mut [f32],
         channels: usize,
         block_frames: usize,
-        cancelled: &(dyn Fn() -> bool + Sync),
+        cancelled: &dyn Fn() -> bool,
         spare_threads: usize,
     ) -> bool {
         let block = block_frames.max(1) * channels.max(1);
@@ -2713,7 +2714,7 @@ impl MasteringChain {
         samples: &mut [f32],
         channels: usize,
         block: usize,
-        cancelled: &(dyn Fn() -> bool + Sync),
+        cancelled: &dyn Fn() -> bool,
     ) -> Option<bool> {
         let (mut front, mut back) = self.halves();
         std::thread::scope(|scope| {
@@ -2757,7 +2758,7 @@ impl MasteringChain {
         samples: &mut [f32],
         channels: usize,
         block: usize,
-        cancelled: &(dyn Fn() -> bool + Sync),
+        cancelled: &dyn Fn() -> bool,
     ) -> Option<bool> {
         let state_count = self.states.len();
         let Self {
