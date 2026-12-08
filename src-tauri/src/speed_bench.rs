@@ -433,3 +433,28 @@ fn speed_peak_parts() {
         table.print(&format!("peak meter: {}", name(&path)));
     }
 }
+
+/// The chain's three stages on one thread each, on the app's settings for
+/// the file (the offline render runs them side by side, so the slowest one
+/// sets the pace).
+#[test]
+#[ignore = "opt-in real-audio timing; set YES_SPEED_FILES"]
+fn speed_chain_stages() {
+    print_machine();
+    for path in files() {
+        let pcm = crate::decode::decode_full(Path::new(&path)).unwrap();
+        let analysis = analyze_one(TrackId("speed".into()), Path::new(&path), true).unwrap();
+        let ch = usize::from(pcm.channels);
+        let mut table = Table::new();
+        for run in 0..runs() {
+            let settings = app_settings(&analysis, 0.5 + 0.05 * (run % 4) as f32);
+            let mut samples = pcm.samples.clone();
+            let mut chain = crate::dsp::MasteringChain::new(pcm.sample_rate, ch, &settings);
+            let [eq, dynamics, limiter] = chain.bench_stage_seconds(&mut samples, ch);
+            table.add("EQ", eq);
+            table.add("dynamics", dynamics);
+            table.add("limiter + gains", limiter);
+        }
+        table.print(&format!("chain stages: {}", name(&path)));
+    }
+}
