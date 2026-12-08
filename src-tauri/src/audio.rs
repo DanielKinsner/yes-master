@@ -13,6 +13,8 @@ mod gain_stage;
 mod gain_transition_probe;
 mod output_route;
 mod preparation_cache;
+#[cfg(test)]
+pub(crate) use preparation_cache::bench_settings_for_speed;
 
 /// Sentinel dBFS value reported when the peak window saw no signal. JSON can't
 /// round-trip -inf, so we use a finite "well below audible" floor instead.

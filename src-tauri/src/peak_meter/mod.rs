@@ -119,10 +119,32 @@ pub(crate) enum Workers {
 }
 
 fn worker_budget() -> usize {
-    std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
+    logical_cores()
         .saturating_sub(RESERVED_CORES)
         .clamp(1, MAX_WORKERS)
+}
+
+#[cfg(not(test))]
+fn logical_cores() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get())
+}
+
+/// Test builds (the opt-in speed benches) can make the budget behave as on a
+/// machine with fewer logical cores: `YES_MASTER_LOGICAL_CORES=4`. Windows'
+/// `available_parallelism` reports every logical processor even under a
+/// process affinity mask, so the benches set both. Not available in the app.
+#[cfg(test)]
+fn logical_cores() -> usize {
+    std::env::var("YES_MASTER_LOGICAL_CORES")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
+}
+
+/// The offline budget as the benches see it.
+#[cfg(test)]
+pub(crate) fn offline_budget_for_bench() -> usize {
+    worker_budget()
 }
 
 static EXTRA_WORKERS_IN_USE: AtomicUsize = AtomicUsize::new(0);

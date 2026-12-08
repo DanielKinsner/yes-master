@@ -638,7 +638,11 @@ pub(crate) fn compute_dynamic_range_p95_p10(
 /// Maximum short-term LUFS via ebur128 Mode::S (3 s sliding window).
 /// Feeds the signal in ~100 ms chunks and samples loudness_shortterm()
 /// at each boundary, returning the max.
-fn compute_short_term_max_lufs(samples: &[f32], sample_rate: u32, channels: u16) -> Option<f32> {
+pub(crate) fn compute_short_term_max_lufs(
+    samples: &[f32],
+    sample_rate: u32,
+    channels: u16,
+) -> Option<f32> {
     if samples.is_empty() || channels == 0 {
         return None;
     }
@@ -746,7 +750,7 @@ pub(crate) fn compute_energy_density_score(
     )
 }
 
-fn compute_transient_density(samples: &[f32], channels: usize) -> f32 {
+pub(crate) fn compute_transient_density(samples: &[f32], channels: usize) -> f32 {
     if samples.is_empty() || channels == 0 {
         return 0.0;
     }
