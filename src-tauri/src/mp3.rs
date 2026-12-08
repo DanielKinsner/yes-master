@@ -527,11 +527,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         for (rate, channels, kbps) in [(44_100, 1, 128), (48_000, 2, 320)] {
             let path = dir.path().join(format!("{rate}-{channels}-{kbps}.mp3"));
-            let samples = (0..rate as usize * channels as usize)
-                .map(|n| Ok(0.2 * (n as f32 * 0.031).sin()));
+            let samples =
+                (0..rate as usize * channels as usize).map(|n| Ok(0.2 * (n as f32 * 0.031).sin()));
             let saved = write(&path, samples, rate, channels, kbps, None).unwrap();
             let bytes = std::fs::read(saved).unwrap();
-            let info = bytes.windows(4).position(|w| w == b"Info").expect("CBR Info tag");
+            let info = bytes
+                .windows(4)
+                .position(|w| w == b"Info")
+                .expect("CBR Info tag");
             let lame = info
                 + bytes[info..]
                     .windows(4)
