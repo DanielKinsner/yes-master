@@ -31,6 +31,130 @@
 > by ear, Mac, installed build. See the
 > [review](reviews/2026-12-08-speed-hunt.md).
 
+> **2026-12-08 — The website offers 0.9.4.** On the owner's word ("Yes,
+> update site", 2026-12-07), `RELEASE_TAG` and `RELEASE_METADATA` in
+> `src/landing/release-config.ts` now describe the published
+> `yes-master-v0.9.4-manual-12` (`8a5cce9`): version, `publishedAt` and
+> `verifiedAt` 2026-12-08, and the sizes and SHA-256 digests of the public
+> installer and disk image. `betaEndsAt` is unchanged (2027-01-19). The
+> README names v0.9.4 as the current release.
+>
+> - **Checks before the push** (office PC, Node 24): `npm test` 99 files,
+>   1,100 tests; `npm run verify:landing-assets` passed (captures unchanged;
+>   the release config is not a capture input); `npm run verify:headless`
+>   passed (landing suite, 46 app checks).
+> - **Deployed** from `main` at `de0f5eb` through the Git link (Vercel
+>   `POST /v13/deployments`, target production): deployment
+>   `dpl_2WUpSA1H7BXzEN4FnUe7HB9CbtXA`, READY at 02:58 UTC, holding
+>   `www.yesdsp.com` and `yesdsp.com`.
+> - **Live check.** `npm run verify:landing-smoke -- https://www.yesdsp.com`
+>   passed: no failures or page errors; the 0.9.4 `.exe` and `.dmg` links,
+>   the install guide and the release page return 200. Read separately from
+>   the live scripts: the landing chunk carries the 0.9.4 tag, both 0.9.4
+>   file names and both digests, and no 0.9.3 tag.
+> - **Rollback target:** `dpl_H6Lwb7xqSkawn59zVuutB2Vs5xBR` (the 0.9.3 site,
+>   `57a1382`).
+> - **Not checked:** no installer was downloaded through the site's buttons
+>   and run. CI on `de0f5eb` had not finished when this was written.
+
+> **2026-12-08 — 0.9.4 is published.** `yes-master-v0.9.4-manual-12`
+> (release id `473136582`), built from `main` at `e22a63f`, is GitHub's
+> latest release since 2026-12-08T02:49:12Z (the evening of 2026-12-07 at
+> the office). Published from the office PC under the tag it was built
+> with, not a pre-release; the tag is at `e22a63f`.
+>
+> - **The owner's words, 2026-12-07.** "if its ready for the live release
+>   please do that." Told that the screen hand check could not be run while
+>   he was away from the PC, and asked whether to publish once CI was green
+>   without it: "Sure. Your recommendation is the way". On the website:
+>   "Yes, update site".
+> - **CI on `e22a63f`** (run `47960104728`): all 11 jobs passed on the first
+>   attempt, "Windows desktop and host bridge lanes" and "macOS desktop and
+>   iPhone lanes" included. This is the first run of the macOS desktop lane
+>   on the speed-up code.
+> - **The draft was unchanged** between the build and publication (14 files,
+>   last upload 02:09:55Z).
+> - **After publication.** `gh api releases/latest` names this release.
+>   Without credentials: `/releases/latest/download/latest.json` is version
+>   0.9.4 and byte-identical to the release's own `latest.json`;
+>   `latest.json`, `YES.Master_0.9.4_x64-setup.exe`,
+>   `YES.Master_0.9.4_universal.dmg`, `YES.Master_0.9.4_x64_en-US.msi` and
+>   `YES.Master_universal.app.tar.gz` each returned 200 and match
+>   `SHA256SUMS.txt`, which is identical to the draft's list.
+> - **The installed 0.9.3 sees the update.** The public 0.9.3 on the office
+>   PC, started once: `02:49:41.145` "YES Master 0.9.3 (build 22f6dc0 ·
+>   2026-12-02 04:28) starting (windows x86_64)", `02:49:41.480` "update
+>   available: 0.9.4"; no warning or error lines. It was closed without
+>   installing the update and is still 0.9.3; `session.json` was put back.
+> - **Not checked, owed when the owner is at the PC.** The five-step hand
+>   check through the screen on the installed 0.9.4, and the in-app update
+>   from 0.9.3 (the "Restart to update" click). Both need screen control,
+>   whose approval appears only in the Claude app on the PC itself.
+> - **Not checked at all.** The Mac build has not been opened by anyone, and
+>   0.9.4 changes the window library (`wry`, `tao`). The public 0.9.3 Mac
+>   disk image had 5 downloads on 2026-12-07. The installer's own screens.
+>   Listening. Machines with fewer than 24 logical cores.
+> - **Next.** The website: done, in the block above. A further speed pass
+>   for 0.9.5 runs in its own session on branch `speed-hunt`; nothing from
+>   it is merged.
+
+> **2026-12-07, night — The 0.9.4 draft is built and verified. Not
+> published.** `main` is `e22a63f` ("Merge the Preview LUFS speed-up and
+> version 0.9.4 into main"; its tree is identical to the tested branch tip
+> `75b0db8`). PR #64 is merged.
+>
+> - **Release run 12** (`47960168285`, manual, from `e22a63f`): all seven
+>   jobs passed, the three encoder qualifications, both builds and "Audit
+>   complete draft" included. Draft `yes-master-v0.9.4-manual-12`, release
+>   id `473136582`, created 2026-12-08T02:04:19Z, 14 files.
+> - **Files.** Downloaded with credentials (a draft is private); all 13
+>   listed files match `SHA256SUMS.txt`.
+>   `YES.Master_0.9.4_x64-setup.exe`: 14,711,470 bytes, SHA-256
+>   `59d58c389b8d9bf8089a3e8bae05b8bc799f4c08c7fffb0086a6596108301b2a`.
+>   `YES.Master_0.9.4_universal.dmg`: 34,620,541 bytes, SHA-256
+>   `d6a4376c8b5f57c098a54eccda43a3d7171670c5a7670f769faa000a649eb37f`.
+>   `YES.Master_0.9.4_x64_en-US.msi`: 17,190,912 bytes, `2970e876…7d34`.
+>   `YES.Master_universal.app.tar.gz`: 34,821,350 bytes, `ad5946e4…d4f0`.
+> - **Update manifest.** The draft's `latest.json` says 0.9.4, has the same
+>   seven platform entries as the public 0.9.3 one, and its links are under
+>   the draft's tag.
+> - **The updater inside 0.9.3 will accept these files.** The newer signing
+>   tool adds `version:0.9.4` to each signature's trusted comment, which
+>   0.9.3's signatures did not have. A scratch program that verifies the
+>   way `tauri-plugin-updater` 2.10.1 does (`minisign-verify` 0.2.5, legacy
+>   allowed, the public key from `tauri.conf.json`) accepted the installer,
+>   the `.msi` and the Mac update archive with their `.sig` files, and
+>   rejected a copy of the installer with one byte changed. This tests the
+>   verifier only, not a download or an install.
+> - **Installed check, office PC, without the screen.** `session.json`
+>   copied aside first. The draft's installer ran silently (`/S`) over the
+>   public 0.9.3, exit code 0; the installed `yes-master.exe` reported
+>   version 0.9.4 (`5ccb8297…f7cb`). Started once: "YES Master 0.9.4 (build
+>   e22a63f · 2026-12-08 02:01) starting (windows x86_64)", then "update
+>   check: up to date" 0.4 s later; the eight restored tracks were analysed
+>   in 7.1 s; the window title was "• Untitled — YES Master"; no warning or
+>   error lines; the app closed on request. The PC was put back on the
+>   public 0.9.3 (installer `02bb4118…e3b6`, installed binary
+>   `513c2e74…`), and `session.json` was put back (`4961593f…39c4`).
+> - **Private-fixture lane on `75b0db8`.** `AMS_RUN_REAL_FIXTURE=1 cargo
+>   test`: 48 test binaries, 755 passed, 0 failed, 42 ignored. In that run
+>   the four real-fixture tests printed "Skipping: no real-audio fixture":
+>   a worktree has no `private-audio-fixtures/` folder, and the totals look
+>   the same either way. Run again with `AMS_REAL_FIXTURE_PATH` set to
+>   `private-audio-fixtures\Doors Open.wav` in the main checkout: 4 passed,
+>   with "Fixture file: Doors Open.wav" (48 kHz, 209.52 s) in the output.
+>   The "755 passed" the speed-up session reported from the same worktree
+>   may have had the same four skips; that was not established.
+> - **Not checked.**
+>   - The five-step hand check through the screen on this build. The
+>     screen-control request got no answer (the owner was away from the PC).
+>     The same check passed earlier in the day on the dependency-update
+>     build, which has the same Tauri 2.12.7.
+>   - A real in-app update: it needs a published release.
+>   - Anything on a Mac. The installer's own screens. Listening.
+> - **CI on `main`** (`47960104728`, on `e22a63f`) was still running when
+>   this was written. It is a condition for publication.
+
 > **2026-12-07, evening — 0.9.4 is on `main`: the Preview LUFS speed-up and
 > the version bump. Not tagged, not published.** Branch
 > `claude/release-0.9.4` (`54a1248`) holds the speed-up branch
