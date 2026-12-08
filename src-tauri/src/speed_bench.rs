@@ -458,3 +458,61 @@ fn speed_chain_stages() {
         table.print(&format!("chain stages: {}", name(&path)));
     }
 }
+
+/// Owner-option data only (nothing ships from this): how long LAME takes at
+/// 320 kbps CBR for each quality setting the app could use. The app encodes
+/// at `Quality::Best`; any other setting changes the MP3 bytes.
+#[test]
+#[ignore = "opt-in real-audio timing; set YES_SPEED_FILES"]
+fn speed_lame_quality_options() {
+    use mp3lame_encoder::{Bitrate, Builder, FlushGap, InterleavedPcm, Quality, VbrMode};
+    for path in files() {
+        let pcm = crate::decode::decode_full(Path::new(&path)).unwrap();
+        assert_eq!(pcm.channels, 2);
+        let samples = if pcm.sample_rate == 48_000 {
+            pcm.samples.clone()
+        } else {
+            crate::sample_rate::convert_interleaved(&pcm.samples, pcm.sample_rate, 48_000, 2)
+                .unwrap()
+        };
+        let mut table = Table::new();
+        for _ in 0..runs() {
+            for (label, quality) in [
+                ("q0 Best (app today)", Quality::Best),
+                ("q2 NearBest", Quality::NearBest),
+                ("q3 VeryNice", Quality::VeryNice),
+                ("q5 Good", Quality::Good),
+            ] {
+                let t = Instant::now();
+                let mut encoder = Builder::new()
+                    .unwrap()
+                    .with_num_channels(2)
+                    .unwrap()
+                    .with_sample_rate(48_000)
+                    .unwrap()
+                    .with_brate(Bitrate::Kbps320)
+                    .unwrap()
+                    .with_quality(quality)
+                    .unwrap()
+                    .with_vbr_mode(VbrMode::Off)
+                    .unwrap()
+                    .build()
+                    .unwrap();
+                let mut out = Vec::new();
+                for chunk in samples.chunks(8192) {
+                    let input: Vec<f32> = chunk.iter().map(|s| s * 0.5).collect();
+                    // The encoder writes into spare capacity; reserve as the
+                    // app's writer does.
+                    out.reserve(65_536);
+                    encoder
+                        .encode_to_vec(InterleavedPcm(&input), &mut out)
+                        .unwrap();
+                }
+                out.reserve(65_536);
+                encoder.flush_to_vec::<FlushGap>(&mut out).unwrap();
+                table.add(label, t.elapsed().as_secs_f64());
+            }
+        }
+        table.print(&format!("LAME 320 kbps encode: {}", name(&path)));
+    }
+}
