@@ -1,5 +1,21 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-12-08 — MP3 export encodes at LAME quality 2 (owner's choice;
+> branch `claude/mp3-quality-2`, draft PR [#66](https://github.com/DanielKinsner/yes-master/pull/66), not merged).**
+> Asked "Which MP3 setting should 0.9.5 use?" with the options in the speed
+> hunt review, the owner answered "Quality 2". `mp3.rs` now encodes at LAME
+> quality 2 (LAME's `-h`) instead of quality 0; bitrate, constant bitrate,
+> the gapless tag and the receipt are unchanged, and only MP3 files change.
+> Release builds, office PC, alternating: MP3 320 export of "It's a coat"
+> 17.8 -> 11.3 s, Doors Open 15.6 -> 9.8 s (the LAME encode alone 2.5x
+> faster). Evidence: a new test reads the setting back from the delivered
+> file's LAME tag (failed at quality 0, passes at 2); export-identity harness
+> on `c1e10d7`: all 891 non-MP3 fields identical to the baseline, to 0.9.4
+> and to the speed-hunt head; the eight MP3 outputs keep their size and
+> length, loudness within 0.0005 LU, true peak within 0.062 dB; strict
+> clippy; fixture lane with Doors Open 764 passed, 0 failed. Not checked: by
+> ear, Mac. See [the evidence](reviews/evidence/2026-12-08-mp3-quality-2/README.md).
+
 > **2026-12-08 — Speed hunt for 0.9.5: analysis, export, Album and the
 > dynamics stage are faster; every sample and number unchanged (merged to
 > `main` at `3556843` on the owner's word; branch
