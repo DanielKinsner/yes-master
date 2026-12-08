@@ -154,8 +154,9 @@ explains a gain, so I treat it as run-to-run spread.
 - **Nothing by ear, and nothing clicked in the real window.** The build was
   not started as an app in this session. The interface was exercised in the
   browser lanes only.
-- **No Mac build, no installed build.** The Swift receipt change on the
-  stack is still uncompiled.
+- **Not installed, not on a Mac.** The installer was built but neither
+  installed nor started; no Mac build exists. CI has not run on this
+  branch (see "Release readiness").
 - **With the features on, speed and audio callbacks were not re-measured.**
   The callback bench and the native audio probes were not run. The stack's
   recorded gain staging timings (for example the 13 s to exact numbers with
@@ -166,79 +167,155 @@ explains a gain, so I treat it as run-to-run spread.
   opt-in) were not run; the export-identity run covers every format's
   output.
 
-## Open feature items, carried unchanged
+## Release readiness: every known open item on the three features
 
-None of these was touched by the merge. My recommendation for each, by the
-rule agreed with the owner on 2026-12-01 (an item blocks only if it loses
-work, makes a wrong master, or is hit in ordinary use). F09 and F11 are
-described from the beta-fixes plan's parking lot; the audit file itself is
-not in the repository and was not re-read here.
+Asked for by the release session on 2026-12-08, after the owner decided the
+features go in the next release. The rule is the owner's (2026-12-01): an
+item blocks only if it loses work, makes a wrong master, or is hit in
+ordinary use; everything else goes on a list. The two audit files are
+git-ignored and on the office PC only
+(`test-output/audit-4fef970-20261201/`,
+`test-output/audit-feature-branches-20261201/`); they were read for this
+list. Nothing below was fixed in this pass except the two items marked
+closed.
 
-| Item | Where it bites | Recommendation |
+**My recommendation: nothing here blocks by that rule.** One item is close
+to the line (the first row), and I say why.
+
+### Gates that are not defects
+
+| Gate | Where it stands |
+| --- | --- |
+| The owner's hand test by ear | His call whether the features sound better. Steps below |
+| CI on this branch | Never run: CI runs on a pull request or on `main`, and this session was told to open neither. So the Mac lanes have not compiled or tested the merged engine. Run it before the merge to `main` |
+
+### From the three features
+
+| Item | What you would see | Recommendation |
 | --- | --- | --- |
-| The owner's hand tests of Smart Match and auto gain staging | Whether they sound better is his call | The gate before the merge to `main`, which is his word |
-| V4: two EQ bands dragged together, Smart Match reports more than the EQ delivers | Moved bands only; direction always right | List (a wording decision) |
-| V7: no reason sentence when the drive search stops short | Short clips and a -6 target; the receipt already shows the target | List (wording) |
-| V12: "never boost what the track lacks" fails on bass-only stems | Four or more empty bands | List |
-| V13: heavy `Reach target` limiting warns only above -8 LUFS | `Reach target` is the opt-in mode | List (needs new copy) |
-| V6's label at the -24 dB drive bound | Hand-made settings only | List |
-| F09: the fast estimate's loudness depends on the thread budget (audit: overstated) | Audition with `Clean`, until the exact result lands; never an export | List, but re-check when it is taken up: `main` now gives analysis and export helper threads from the same budget |
-| F11: the receipt's target on lossy exports | The receipt of an MP3, M4A or Ogg export with the switch on | List |
-| Cancel inside the gain staging exact pass | How quickly a late cancel is noticed; the outcome (cancelled, no file) holds | List |
-| A mix bounced over the same file keeps its old analysis | Audition stages gain from the old level until the song is re-analysed; export measures the new file. The stale analysis itself is in 0.9.4 too | Its own plan, as recorded; not a block |
-| F08: the tone scan skips a song's ending | Small on full songs | Its own evaluation plan, as recorded |
-| F12, F14, F15 | Owner wording and behaviour decisions | Owner |
-| `Reach target` has no fast estimate; limiter versus final peak check | Known, parked together | List |
+| A mix bounced over the same file while the project is open (second audit, finding 4) | With Auto gain staging on, Mastered playback keeps staging gain from the old mix's level (in the audit's extreme case the line says "Not enough audio to measure this track"), while the export measures the new file. What you hear and what you export differ until you re-analyse the song (in Insight) or reopen the project. | **List, and the closest to the line.** The exported file is measured from the new audio; the mismatch is playback only, behind a Beta switch that is off by default, and re-analysing clears it. The stale analysis underneath already ships in 0.9.4, where Adapt's trims read it in playback and export alike. If bouncing over the same file is your habit, tell me and I move this to block. What I would do: stamp the stored analysis with the file's version (path and modified time, which decoded audio already uses) and re-analyse when it changes, with an in-place rebounce test. |
+| F09: the fast estimate depends on the thread budget | With priority `Clean`, for the seconds between switching on and ` · refining…` clearing, the level can differ slightly between computers with different core counts. The audit's stress signal showed 3.6 LU; real music is unmeasured. Exports never use the estimate. | List. Re-check when taken up, because `main` now lends analysis and export helper threads from the same budget. What I would do: carry the loudness meter's history across the chunks, and assert the same answer at every budget with the test-only core switch `main` added. |
+| F11: a lossy export judged twice | On an MP3, M4A or Ogg export with the switch on that lands within a hair of the target, the receipt's "Reached … LUFS of …" line and the "target not reached" note can disagree: one is judged before encoding, the other after. | List. What I would do: take both from the delivered file's measurement. |
+| Cancel inside the gain staging exact pass | Cancel during an export with the switch on can take about a second longer to respond on a 4-minute song: one limiter pass and its sample-rate conversion run to their end first. It then cancels cleanly and leaves no file (the new test). The delay is read from the code and the bench's stage times, not timed. | List. What I would do: check the cancel flag inside `limiter_pass` and use `main`'s cancellable sample-rate conversion there; extend the new cancel test to more points. Small, but it is a parked item, so I left it. |
+| V4: two EQ bands dragged together | With Mid dragged to 3 kHz or High-mid to 2 kHz and a gap of about 6 dB or more, the Smart Match line and receipt say for example 4.0 dB while the EQ delivers about 2.2 dB. The direction is always right; default band positions are exact. | List (wording: report the realized move, or add a sentence to the docs). |
+| V7: no reason sentence | When the drive search runs out short of the target (seen on 60 s clips and at -6 only), nothing says why. The receipt does show "Reached … LUFS of …". | List (wording). |
+| V12: bass-only material | On stems with four or more of the six bands empty, "never boost what the track lacks" fails and a boost lands on content 80 dB down. | List. |
+| V13: heavy `Reach target` limiting | `Reach target` can limit heavily (the line shows the dB) and the export warns only when the result is louder than -8 LUFS. | List (needs new copy; `Reach target` is the opt-in mode). |
+| V6's label at the drive bound | With hand-made settings the interface cannot create, the line can say "stopped at the clean limit" while showing more than 6 dB of limiting. | List. |
+| `Reach target` has no fast estimate | After a change with `Reach target`, the new sound waits for the exact result (about 7 s on the reference song before `main`'s speed work). | List (parked with the limiter versus final-peak-check item). |
+| Waits with the switch on were not re-timed | The recorded waits (exact numbers about 13 s after a change on a 4-minute song with `Preview LUFS` on) predate `main`'s speed work. An export with the switch on makes several passes and does not use the new three-lane render, so it is slower than one with it off. | List. Note what you feel in the hand test. |
+| Small notes from the 2026-11-30 verification | A reference with sound only above 16 kHz, or only DC, is accepted with meaningless numbers; a pick cannot be cancelled while it measures (under a second); the bindings drift gate does not cover the gain staging readout types (they match today, by reading). | List. |
+
+### Already in 0.9.4, not caused by the features
+
+| Item | What you would see | Recommendation |
+| --- | --- | --- |
+| F08: the tone scan skips the ending | The tone reading ignores the end of a song that does not fill a whole analysis window: up to about 3 seconds (2.3 s in the audit's example). Adapt and Smart Match both read it; a reference whose only sound is in that last stretch is refused. Small on full songs. | List. Its own evaluation plan, as recorded: fixing it shifts the measurements both were tuned on. |
+| F12: a moderate peak note in Standard | In Standard, an MP3 or AAC export whose decoded peak lands a little over the ceiling (for example -0.6 against -1.0 dBTP) says "Master created" with no note. Advanced shows the detail. | Owner decision; list. |
+| F14: Album audition and the sequence offset | In Album, Mastered playback with `Preview LUFS` uses the album's base loudness while the export adds each song's position offset (+1.6 LU for one song in the audit's six-song example). The smart features are inert in Album. | Owner decision; list. |
+| F15: Flow Off and single-song Albums | Flow Off and a one-song Album still get small loudness offsets (about 0.14 LU; -0.58 or +0.90 LU) that the interface text says are not there. | Owner decision; list. |
+
+### New from this session
+
+| Item | What you would see | Recommendation |
+| --- | --- | --- |
+| The website's screenshots | The site's Standard and Advanced pictures are your own plates from before these features, so the page would show the old Advanced layout. The scripted captures are current, but the page does not use them. | List. Re-shoot the two plates when the features ship. |
+| The test build's version | The test build calls itself 0.9.4, the public version's number. Only the build line in Help tells them apart. | Not a defect. The version change belongs to the release. |
+| The iPhone app's receipt model | The stack's change to the Swift receipt model has never been compiled. Mobile is parked. | List. |
+| MP3 quality 2 | It is on its own branch, not on `main`. When it reaches this branch, MP3 checksums change and the export comparison needs a fresh run on that `main`. | For the release session. |
+
+### Closed
+
+- **A Smart Match pick landing in another project** (second audit, finding
+  1, rated high): closed in this pass, with tests.
+- **F13, a song switch carrying the last song's limiter drive:** fixed on
+  the stack on 2026-12-01, and its tests pass on the merged result.
 
 ## How to try it
 
-The branch lives in the folder
+The owner tests the **installed** build. The release session installs it
+(it tracks what is installed on this PC and the saved session file); this
+session only built the installer.
+
+### The installer
+
+Built with `npm run build:windows` from the branch head, on a clean tree,
+unsigned and local only: no key, no updater artifacts, no upload, tag,
+release or deployment, and it was neither installed nor started. Windows
+may show a SmartScreen prompt for an unsigned installer. Its exact commit,
+checksum and build stamp are in the session's report and in the shared
+session notes, because a commit cannot name itself.
+
+- NSIS: `src-tauri\target\release\bundle\nsis\YES Master_0.9.4_x64-setup.exe`
+- MSI: `src-tauri\target\release\bundle\msi\YES Master_0.9.4_x64_en-US.msi`
+
+Both are in the branch folder,
 `C:\Users\SM - Dan\Documents\GitHub\yes-master\.claude\worktrees\loving-raman-8a1bf0`.
-The main folder is on `main` and has none of the features.
 
-1. Close the installed YES Master first: both use the same autosave file.
-2. In PowerShell:
+### Hand test, installed app
 
-   ```powershell
-   cd "C:\Users\SM - Dan\Documents\GitHub\yes-master\.claude\worktrees\loving-raman-8a1bf0"
-   npm.cmd run tauri dev -- --release
-   ```
-
-   Leave `CARGO_TARGET_DIR` unset: the app then builds into this folder's own
-   `src-tauri\target`. If a terminal already has it set, set it to
-   `C:\Users\SM - Dan\Documents\GitHub\yes-master\.claude\worktrees\loving-raman-8a1bf0\src-tauri\target`,
-   never to `target\codex-rc` (the test builds). The first start compiles
-   for several minutes. `-- --release` makes the waits comparable with an
-   installed app; plain `npm.cmd run tauri dev` starts sooner and runs
-   slower.
-3. The app still calls itself 0.9.4 (no version change on this branch). The
-   build line in Help shows this branch's commit.
-
-What to click, short version. The full hand tests are unchanged and still
-apply: Smart Match in
+The full hand tests are unchanged and still apply: Smart Match in
 [its plan](../plans/2026-11-24-smart-match-execution-plan.md#hand-test-for-the-owner),
 auto gain staging in
 [the Phase C note](2026-11-25-auto-gain-staging-phase-c.md#hand-test-for-the-owner).
+This is the short version, click by click.
 
-1. **Smart Match.** Load "It’s a coat-original-test.wav" from
-   `tests for presets`. In Standard, under Loudness, find **Smart Match**
-   with its Beta tag and click `Choose reference…`; pick
+1. **Check which build is running.** Start YES Master from the Start menu.
+   Click `?` (top right). The last line of the Help panel reads
+   `YES Master 0.9.4 · build <commit> · <date and time>`. The commit should
+   be the one the release session gave you, with no `+` after it.
+2. **Check it has the 0.9.3 and 0.9.4 work.** The toolbar has New project,
+   Open and Save buttons, and the window title shows the project name.
+3. **Smart Match, Standard.** Import "It’s a coat-original-test.wav" from
+   `tests for presets`. If the app shows Advanced, click `‹ Back to
+   Standard` (top right). Under Loudness, find **Smart Match** with its Beta
+   tag and the line "Pick a song you want this track to sit next to." Press
+   Play and switch to Mastered. Click `Choose reference…` and pick
    "LANDR-It’s a coat-original-test-Warm-High.wav" from the same folder.
-   Expect "Listening to your reference…" briefly, then a line starting
-   `Matching "LANDR-It’s a coat-original-test-Warm-High":`. In Advanced the
-   same control is in the Equalizer header (`SMART MATCH`, Beta); clicking
-   it opens a panel with the six bands and the Match amount (50%), and the
-   Equalizer graph shows a bar per band (outline: the gap; solid: what was
-   closed).
-2. **Auto gain staging.** In Advanced, tick `Preview LUFS` first (the
-   checkbox in the track header, beside Original / Mastered and
-   `Volume Match`; without it the off version simply plays louder). In the
-   Loudness Target block choose a target, then switch **Auto gain staging**
-   (Beta) on. Expect "Measuring this song…", then a line with level in,
+   **Expect:** "Listening to your reference…" briefly, then a line starting
+   `Matching "LANDR-It’s a coat-original-test-Warm-High":`, with no click in
+   the sound and the playhead still moving. Flip the Smart Match switch off
+   and on: the sound changes, and the line reads `Match to "…" is off.`
+   while it is off.
+4. **Smart Match, Advanced.** Click `Advanced` (top right). In the
+   Equalizer header, click `SMART MATCH`. **Expect:** a panel with the six
+   bands and Match amount at 50%, and on the Equalizer graph a bar per band
+   (outline: the gap; solid: what was closed). Drag Match amount to 100%:
+   the numbers grow, and no band passes a 4 dB cut or a 3 dB boost.
+5. **Auto gain staging.** Still in Advanced, tick `Preview LUFS` (track
+   header, beside `Volume Match`; it is off each time the app starts, and
+   without it the off version simply plays louder). In the Loudness Target
+   block choose `Hot master (-9)`, then switch **Auto gain staging** (Beta)
+   on. **Expect:** "Measuring this song…", then a line with level in,
    limiter drive and limiting, ending ` · refining…` until the exact
-   numbers arrive, and the `Clean` / `Reach target` choice. Export a
-   master: the receipt shows the `Auto gain staging:` line.
+   numbers arrive, and the `Clean` / `Reach target` choice. Play Mastered
+   and flip the switch a few times: the loudness should stay the same.
+   Whether the on version sounds better is the part only you can judge.
+6. **Export.** Click `EXPORT MASTER` and choose where to save. **Expect:**
+   the receipt carries a `Smart Match: "…" at …` line and an
+   `Auto gain staging:` line.
+7. **Two songs.** With the switch on, import a second song. Play Mastered
+   on the first, select the second, play it as Original, then flip to
+   Mastered. **Expect:** the second song starts clean and settles on its
+   own numbers.
+8. **Save and reopen.** Press Ctrl+S, save the project, choose New project,
+   then open the saved project (Ctrl+O). **Expect:** the reference, the
+   switches and the amount are all still there.
 
 The project guard has no practical hand test: the file dialog blocks the
 window while it is open, and a reference is measured in well under a
 second. It is proved by the four hook tests above.
+
+### From the source folder instead (fallback)
+
+Close the installed YES Master first: both use the same autosave file. In
+PowerShell:
+
+```powershell
+cd "C:\Users\SM - Dan\Documents\GitHub\yes-master\.claude\worktrees\loving-raman-8a1bf0"
+npm.cmd run tauri dev -- --release
+```
+
+Leave `CARGO_TARGET_DIR` unset: the app then builds into this folder's own
+`src-tauri\target`. Never point it at `target\codex-rc` (the test builds).
+The first start compiles for several minutes.

@@ -36,9 +36,17 @@
 >   and auto gain staging, and everything listed in the 2026-11-30 and
 >   2026-12-01 entries below (V4, V7's reason sentence, V12, V13, V6's
 >   label; F09, F11 and the cancel gap inside the exact pass; the stale
->   analysis of a file bounced in place; F08; F12, F14, F15). The note
->   gives a recommendation for each; none is a block by the 2026-12-01
->   rule.
+>   analysis of a file bounced in place; F08; F12, F14, F15). The note's
+>   release-readiness list says for each what a user would see and gives a
+>   recommendation; none is a block by the 2026-12-01 rule. The closest to
+>   the line is the file bounced in place (playback and export disagree
+>   with the switch on until the song is re-analysed).
+> - **Installer.** An unsigned Windows installer is built from the branch
+>   head with `npm run build:windows` for the release session to install
+>   (step 3 below). This session neither installed nor started it. The
+>   owner's hand test is written for the installed app.
+> - **Before the merge to `main`:** CI has never run on this branch, so the
+>   Mac lanes have not compiled the merged engine.
 > - **Not checked:** nothing by ear and nothing clicked in the real window;
 >   no Mac build and no installed build; timings and audio callbacks with a
 >   feature switched on (the stack's recorded gain staging timings predate
