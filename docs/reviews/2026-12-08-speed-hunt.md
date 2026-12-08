@@ -4,8 +4,9 @@ Owner request, 2026-12-07, after trying 0.9.4: "id like to still try and make
 things faster. this was built by so many agents over so long a time frame with
 so many commits theres gotta be a way." Branch
 `claude/quizzical-bhaskara-475d02`, cut from `main` at `e22a63f` (0.9.4). Meant
-for 0.9.5; draft PR
-[#65](https://github.com/DanielKinsner/yes-master/pull/65). No merge, version change, release or deployment.
+for 0.9.5; PR
+[#65](https://github.com/DanielKinsner/yes-master/pull/65). Merged to `main` at `3556843` on 2026-12-08 on the owner's
+word ("Yes, merge"). No version change, release or deployment.
 
 ## Bottom line
 

@@ -1,8 +1,9 @@
 # YES Master — Open Threads & Owner Decisions
 
 > **2026-12-08 — Speed hunt for 0.9.5: analysis, export, Album and the
-> dynamics stage are faster; every sample and number unchanged (branch
-> `claude/quizzical-bhaskara-475d02`, draft PR [#65](https://github.com/DanielKinsner/yes-master/pull/65), not merged).** Owner
+> dynamics stage are faster; every sample and number unchanged (merged to
+> `main` at `3556843` on the owner's word; branch
+> `claude/quizzical-bhaskara-475d02`, PR [#65](https://github.com/DanielKinsner/yes-master/pull/65)).** Owner
 > request after trying 0.9.4: make things faster. Measured first: the
 > waits, stage by stage, on release builds. Three exact changes: analysis
 > runs the whole-song FFT once for both tonal readings (it ran twice) and its
@@ -33,6 +34,17 @@
 > after listening). Not checked: first playback and switching in the window,
 > by ear, Mac, installed build. See the
 > [review](reviews/2026-12-08-speed-hunt.md).
+>
+> **Merged 2026-12-08.** The owner, asked "Merge the speed hunt into main
+> now?", answered "Yes, merge". `main` moved from `4ff5990` to the merge
+> commit `3556843` (parents `4ff5990` and `87e4915`). `main` had not moved
+> since the branch point, so the merged tree (`39df60b1`) is identical to
+> the PR head's tree and to GitHub's test merge, on which all 13 PR checks
+> passed. `87e4915` differs from `fe4a076` in docs only, so the
+> export-identity run on `fe4a076` covers the merged engine code. No
+> version change, tag, release or deployment: the public version stays
+> 0.9.4 and the speed-up waits for 0.9.5. Still open for the owner: the MP3
+> speed choice above, which would be its own change.
 
 > **2026-12-08 — The website offers 0.9.4.** On the owner's word ("Yes,
 > update site", 2026-12-07), `RELEASE_TAG` and `RELEASE_METADATA` in
