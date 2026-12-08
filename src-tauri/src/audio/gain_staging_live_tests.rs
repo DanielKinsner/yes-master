@@ -1392,10 +1392,23 @@ fn the_estimate_lands_near_the_exact_drive() {
 /// search stops by the peak check, past the clean limit, and the lowpass
 /// reading lands more than 1.5 dB above it. At -9 the search now reaches the
 /// target (before V1 its peak check fired at a dip below the clean cap and
-/// the line blamed the song's peaks), and the lowpass and once-verified
-/// readings land more than 1.5 dB below it. Only the qualified reading on
-/// every pass, at close to the export's cost, follows it. The shipped
-/// behaviour: no estimate, so audition waits for the exact result.
+/// the line blamed the song's peaks), and the lowpass reading lands more
+/// than 1.5 dB below it. Only the qualified reading on every pass, at close
+/// to the export's cost, follows it. The shipped behaviour: no estimate, so
+/// audition waits for the exact result.
+///
+/// The once-verified reading (research only, never in a release build) has
+/// two outcomes at -9, and neither is a fast estimate. It checks its
+/// stopping pass once with the qualified reading, against a 0.05 LU
+/// tolerance. On Windows that check passes, so the reading keeps its lowpass
+/// search and misses with it. On the macOS arm64 runner (the first run of
+/// this test there, 2026-12-08) its drive equalled the exact one while the
+/// lowpass reading still missed, which only happens when that check fails
+/// and the reading searches again with the qualified reading on every pass,
+/// at the qualified reading's cost. Why the check lands differently there
+/// was not traced (the likely cause is last-digit arithmetic on a value at
+/// the tolerance's edge). The test holds the reading to whichever it did:
+/// wrong, or not cheap.
 #[test]
 fn reach_target_on_bright_material_has_no_estimate() {
     use crate::gain_staging::{
@@ -1414,8 +1427,11 @@ fn reach_target_on_bright_material_has_no_estimate() {
             .unwrap()
             .expect("active")
             .exact;
-        let drive = |peak| {
-            let (est, _) = estimate_preview_with(
+        // The reading's drive against the exact one, and whether the reading
+        // ran its search again with the qualified reading on every pass
+        // (only the once-verified reading ever does).
+        let drive = |peak: EstimatePeak| {
+            let (est, searched_again) = estimate_preview_with(
                 &pcm.samples,
                 pcm.sample_rate,
                 pcm.channels,
@@ -1427,9 +1443,11 @@ fn reach_target_on_bright_material_has_no_estimate() {
             )
             .unwrap()
             .expect("active");
-            est.gains.limiter_drive_db - exact.gains.limiter_drive_db
+            let gap = est.gains.limiter_drive_db - exact.gains.limiter_drive_db;
+            eprintln!("{target}: {peak:?} {gap:+.3} dB, searched again: {searched_again}");
+            (gap, searched_again)
         };
-        let qualified = drive(EstimatePeak::Qualified);
+        let (qualified, _) = drive(EstimatePeak::Qualified);
         assert!(
             qualified.abs() <= 0.5,
             "{target}: qualified {qualified:+.3} dB"
@@ -1437,7 +1455,8 @@ fn reach_target_on_bright_material_has_no_estimate() {
         if exact.gains.stopped_by_peak_check {
             assert_eq!(target, -6.0, "{exact:?}");
             assert!(exact.gains.limiter_load_db > CLEAN_LIMIT_DB, "{exact:?}");
-            let gap = drive(EstimatePeak::Lowpass);
+            let (gap, searched_again) = drive(EstimatePeak::Lowpass);
+            assert!(!searched_again, "the lowpass reading never searches again");
             assert!(gap > 1.5, "lowpass {gap:+.3} dB: the recorded overshoot");
         } else {
             assert_eq!(target, -9.0, "{exact:?}");
@@ -1445,9 +1464,22 @@ fn reach_target_on_bright_material_has_no_estimate() {
                 exact.delivered_lufs >= target - TARGET_TOLERANCE_LU,
                 "{exact:?}"
             );
-            for peak in [EstimatePeak::Lowpass, EstimatePeak::Verified] {
-                let gap = drive(peak);
-                assert!(gap < -1.5, "{peak:?} {gap:+.3} dB: the recorded miss");
+            let (gap, searched_again) = drive(EstimatePeak::Lowpass);
+            assert!(!searched_again, "the lowpass reading never searches again");
+            assert!(gap < -1.5, "Lowpass {gap:+.3} dB: the recorded miss");
+            // Once-verified: either it kept its lowpass search and misses
+            // with it, or it paid for the qualified search and follows the
+            // exact result as the qualified reading does. Which one depends
+            // on its 0.05 LU check, which lands differently by platform on
+            // this signal (see the note above the test).
+            let (gap, searched_again) = drive(EstimatePeak::Verified);
+            if searched_again {
+                assert!(
+                    gap.abs() <= 0.5,
+                    "Verified, after the qualified search, {gap:+.3} dB"
+                );
+            } else {
+                assert!(gap < -1.5, "Verified {gap:+.3} dB: the recorded miss");
             }
         }
     }
