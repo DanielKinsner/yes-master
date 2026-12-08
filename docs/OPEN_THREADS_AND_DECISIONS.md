@@ -1,5 +1,29 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-12-07, later — The 0.9.4 dependency update is merged into `main`;
+> nothing is tagged or released.** Branch `claude/deps-094-rustsec` at
+> `74b276d` (PR [#63](https://github.com/DanielKinsner/yes-master/pull/63))
+> was merged as `71640a3`. The version is still 0.9.3.
+>
+> - **The owner's word.** Asked the same day whether to take "PR #63 first,
+>   then the speed-up on top of it, both shipping in 0.9.4", the owner
+>   answered "ya sure brother. lets keep it rolling."
+> - **CI on the merged tip `74b276d`: all 13 checks passed** (run
+>   `47884395175`, second attempt), including "Dependency advisories (npm +
+>   RustSec)", "Windows desktop and host bridge lanes" and "macOS desktop
+>   and iPhone lanes". On the first attempt GitHub gave three Mac jobs no
+>   machine; they were queued again and passed.
+> - **Next.** The Preview LUFS speed-up (branch `claude/preview-lufs-speed`,
+>   draft PR [#64](https://github.com/DanielKinsner/yes-master/pull/64)) is
+>   brought up to this `main` and goes through CI again. On its run before
+>   this merge every test that ran passed; the one failing check was the
+>   advisory gate this update clears. GitHub gave two Mac jobs no machine on
+>   that run, so the two desktop lanes did not run.
+> - **Still owed for 0.9.4:** the version bump, the release run, a Mac
+>   install on the MacBook, the update proof from the public 0.9.3, and the
+>   owner's word to publish. The block below records the branch as it stood
+>   before the merge.
+
 > **2026-12-07 — The 0.9.4 dependency update is ready on a branch; nothing
 > is merged, tagged or released.** Branch `claude/deps-094-rustsec`, draft
 > PR [#63](https://github.com/DanielKinsner/yes-master/pull/63), cut from
