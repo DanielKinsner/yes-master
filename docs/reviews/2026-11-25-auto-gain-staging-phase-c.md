@@ -581,6 +581,12 @@ by design; changing that is an owner decision.
 
 ## Hand test for the owner
 
+**Since 2026-12-08** the build to test is the merged branch
+`claude/loving-raman-8a1bf0`, which has this work and everything on `main`;
+how to start it is in
+[the merge note](2026-12-08-smart-features-on-main.md#how-to-try-it). The
+steps below are unchanged.
+
 Run it from the layout branch's worktree (`claude/advanced-layout-06d0cc`,
 the top of the stack) with `npm run tauri dev`. That branch carries this
 work, the interface fixes, from merge `a2cad63` the engine fixes above, and

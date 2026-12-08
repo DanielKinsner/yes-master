@@ -394,7 +394,11 @@ without the answer.
 
 ## Hand test for the owner
 
-Run from the branch with `npm run tauri dev`.
+Run from the branch with `npm run tauri dev`. Since 2026-12-08 that branch
+is the merged `claude/loving-raman-8a1bf0`
+([how to start it](../reviews/2026-12-08-smart-features-on-main.md#how-to-try-it)).
+In Advanced the controls are in the Equalizer header since the 2026-11-30
+layout change (step 5's strip and amount are in its popover).
 
 1. Load "It’s a coat-original-test.wav" from the `tests for presets` folder.
 2. In Standard, find **Smart Match** with its Beta tag, a `Choose reference…`

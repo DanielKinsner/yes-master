@@ -12,6 +12,28 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
+## 2026-12-08 — Smart features brought up to date with `main` (branch)
+
+Internal entry, not a release. On `claude/loving-raman-8a1bf0`; not merged to
+`main`, no version change.
+
+- One branch now holds Smart Match, auto gain staging and the Advanced
+  layout together with everything `main` gained since the 0.9.2 beta: the
+  0.9.3 fixes, the app basics, the 0.9.4 Preview LUFS speed-up and the speed
+  hunt. `main` was merged into the feature stack's top (`6bdec2f`) at
+  `8c8945b` and `5acd828`; 17 files conflicted and both sides survive in
+  each. The three original feature branches are untouched.
+- A Smart Match reference pick now belongs to the project it was started
+  in: it can no longer land in another project that shares the song ID (two
+  saved copies of one project).
+- New regressions: the pick's project check (four hook tests) and Cancel on
+  the gain staging export path.
+- With both features off, exports equal `main`'s: the export-identity run
+  compared 987 fields with 0 differences. Session analysis and WAV export
+  are no slower than `main`.
+- Details and what was not checked:
+  `docs/reviews/2026-12-08-smart-features-on-main.md`.
+
 ## 2026-12-08 — YES Master 0.9.4 published
 
 Release `yes-master-v0.9.4-manual-12`, built from `main` at `e22a63f` by

@@ -1,5 +1,50 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-12-08 — The smart features and today's `main` are on one branch,
+> proven; ready for the owner's hand test.** Branch
+> `claude/loving-raman-8a1bf0` (pushed; not merged to `main`; no version
+> change, release or deployment). It starts at the feature stack's top
+> (`6bdec2f`) and has `main` merged in at `8c8945b` and `5acd828`. The three
+> original feature branches are untouched
+> ([note](reviews/2026-12-08-smart-features-on-main.md)). This is step (1)
+> of the order of work in the entry below.
+>
+> - **The merge.** 17 files conflicted; both sides survive in each.
+>   `engine.rs` keeps the gain staging render, the release line's cancel
+>   path and the speed hunt's three-lane export; `dsp.rs` and `analysis.rs`
+>   keep the exact shortcuts and the threaded analysis together with Smart
+>   Match's stage, gain staging's limiter drive and its level reading.
+>   Generated files were rebuilt from the merged source, never hand-merged:
+>   the web demo engine, the wire samples and the landing captures.
+> - **Closed at the merge** (the 2026-12-01 "to do at the merge"): a Smart
+>   Match reference pick now belongs to the project it was started in, so it
+>   cannot land in another project that shares the song ID. Four new hook
+>   tests; the release line's wait-guard pin now counts 57 waits. Also new:
+>   a Cancel test for exports that take the gain staging render.
+> - **Proof, both features off.** Export-identity harness at `f27cdd6`: 987
+>   fields, 0 differences against `main`'s run (`export-fe4a076.json`) and
+>   against the original baseline. The speed hunt's bench, `main` and this
+>   branch alternating: four songs analysed in 2.27 s against `main`'s
+>   2.32 s; WAV export 4.14 s against 4.29 s ("It's a coat") and 3.45 s
+>   against 3.67 s (Doors Open).
+> - **Lanes on the merged result.** fmt and strict clippy clean; Rust
+>   fixture lane 922 passed, 0 failed (Doors Open, as `main`'s lanes; the
+>   reference-song tests pass with "It's a coat"); `npm test` 1,264 passed; `npm run
+>   verify:headless` passed (100 app checks); iPhone (46) and Android (26,
+>   arm64 check) bridges; web demo engine rebuilt (54 tests).
+> - **Open, unchanged by the merge:** the owner's hand tests of Smart Match
+>   and auto gain staging, and everything listed in the 2026-11-30 and
+>   2026-12-01 entries below (V4, V7's reason sentence, V12, V13, V6's
+>   label; F09, F11 and the cancel gap inside the exact pass; the stale
+>   analysis of a file bounced in place; F08; F12, F14, F15). The note
+>   gives a recommendation for each; none is a block by the 2026-12-01
+>   rule.
+> - **Not checked:** nothing by ear and nothing clicked in the real window;
+>   no Mac build and no installed build; timings and audio callbacks with a
+>   feature switched on (the stack's recorded gain staging timings predate
+>   `main`'s speed work).
+> - **Still the owner's word:** the merge to `main`, 0.9.5 and the website.
+
 > **2026-12-08 — Owner decision: the smart features go in the next
 > release.** Smart Match, auto gain staging and the Advanced layout have
 > been parked on three stacked branches since the 0.9.2 beta (top:

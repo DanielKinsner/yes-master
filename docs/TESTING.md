@@ -918,6 +918,7 @@ cargo run --release --example smart_match_evaluation -- --phase development --li
 | `smart_match.rs`, `smart_match_reference.rs`, or the Smart Match parts of `dsp.rs`, `guardrails.rs` or `types.rs` | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --target-dir target\codex-rc` (includes `smart_match_readout`, the evaluation runner's tests, the identity and fingerprint suites), the slow fixture lane, both mobile bridge lanes, `npm run build:tryit-wasm` and its tests (the try-it compiles `smart_match.rs`) |
 | A wire type (`types.rs`, `bindings.ts`) | The above, plus `npm test` (`bindings-drift`, `wire-samples`) and `npm run build` |
 | The row, the Advanced header control, popover or graph bars, the copy or the hook | `npm test`, `npm run build`, `npm run verify:headless` (the Smart Match scenarios and the advanced layout gates above), and `npm run verify:landing-assets` (Standard and Advanced are captured surfaces) |
+| The reference pick (`chooseSmartMatchReference`) or anything else in the hook that waits | `npm test`: the hook's "a pick stays in the project it started in" tests (a pick never lands in another project that shares the song ID) and the wait-guard pin `useTrackMaster.wait-guards.test.ts`. A new wait fails the pin until it is added, with its guard, to the sweep table in `docs/reviews/2026-12-01-beta-fixes.md` |
 | Caps, default amount, dead zone or fade | An owner decision first. Then the development phase of the evaluation runner, and a new holdout only with the planning session's agreement |
 
 ## Auto Gain Staging Research
@@ -999,6 +1000,13 @@ cargo run --release --example auto_gain_staging_research -- --library "<free-cc 
   pinned by `src-tauri/tests/auto_gain_staging.rs`. Its reference-song test
   needs the slow fixture lane with `AMS_REAL_FIXTURE_PATH` set to
   `It’s a coat-original-test.wav`.
+- **Cancel:** an export with the switch on takes the gain staging render in
+  place of the three-lane chain render.
+  `tests/export_cancellation.rs::cancel_with_auto_gain_staging_on_leaves_the_folder_untouched`
+  cancels one before the decode, before the render, in the middle of the
+  render and before the write: the status is cancelled, the folder and the
+  source are exactly as before, and a mid-render cancel stops the render by
+  its own checks.
 - **Audition (Slice 5), in the normal suite:**
   - `audio::gain_staging_live::tests` cover the inert states, rule 8 (level
     in at once, the drive held, never settled while pending), audition
