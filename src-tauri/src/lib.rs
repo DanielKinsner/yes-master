@@ -490,6 +490,7 @@ pub fn run() {
             guardrails::resolve_compression_plan,
             exports::open_output,
             profile_store::evict_source_profile,
+            profile_store::changed_sources,
             confidence::set_confidence_gating,
             confidence::confidence_gating_enabled,
             guardrails::set_adaptive_compression,

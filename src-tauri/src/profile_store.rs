@@ -16,9 +16,33 @@
 //! present and `strength > 0`.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
-use crate::types::{MasteringSettings, SourceProfile, TrackId};
+use crate::engine::AnalyzeRequest;
+use crate::types::{CommandResult, MasteringSettings, SourceProfile, TrackId};
+
+/// One version of a source file: its canonical path and modification time,
+/// the same identity the decode caches use. A new bounce written over the
+/// same name is a different version.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourceStamp {
+    pub path: PathBuf,
+    pub mtime: Option<SystemTime>,
+}
+
+impl SourceStamp {
+    /// The file at `path` as it is on disk now. A file that cannot be read
+    /// has no modification time.
+    pub fn of(path: &Path) -> Self {
+        let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        let mtime = std::fs::metadata(&path)
+            .ok()
+            .and_then(|m| m.modified().ok());
+        Self { path, mtime }
+    }
+}
 
 /// Thread-safe map of `TrackId -> SourceProfile`. Shared (as an `Arc`) between
 /// the analysis command (writer), the render/readout commands (readers), and the
@@ -41,6 +65,11 @@ pub struct SourceProfileStore {
     /// so audition can apply level in at once when the switch turns on
     /// (contract rule 8) without measuring the song again.
     by_track_level: Mutex<HashMap<TrackId, crate::analysis::SourceLevel>>,
+    /// The file version each track's analysis measured (or, after a failed
+    /// analysis, tried to). Recorded by the desktop analysis command. A track
+    /// with no entry was analysed by a caller that records none; its analysis
+    /// is then taken as current, as it was before stamps existed.
+    by_track_source: Mutex<HashMap<TrackId, SourceStamp>>,
 }
 
 impl SourceProfileStore {
@@ -156,6 +185,65 @@ impl SourceProfileStore {
             .copied()
     }
 
+    /// Record (or clear) the file version a track's analysis measured.
+    pub fn set_source(&self, track_id: TrackId, source: Option<SourceStamp>) {
+        let mut guard = self
+            .by_track_source
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match source {
+            Some(value) => {
+                guard.insert(track_id, value);
+            }
+            None => {
+                guard.remove(&track_id);
+            }
+        }
+    }
+
+    /// The file version a track's analysis measured, when one was recorded.
+    pub fn source(&self, track_id: &TrackId) -> Option<SourceStamp> {
+        self.by_track_source
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(track_id)
+            .cloned()
+    }
+
+    /// Whether the track's analysis is of this file version. False only when
+    /// a recorded version differs.
+    pub fn measured(&self, track_id: &TrackId, path: &Path, mtime: Option<SystemTime>) -> bool {
+        self.source(track_id)
+            .is_none_or(|stamp| stamp.path == path && stamp.mtime == mtime)
+    }
+
+    /// The analysed level of this file version. `None` when the analysis has
+    /// not arrived, or measured another version of the file (a new bounce
+    /// over the same name): a level is never applied to audio it did not
+    /// measure.
+    pub fn get_level_of(
+        &self,
+        track_id: &TrackId,
+        path: &Path,
+        mtime: Option<SystemTime>,
+    ) -> Option<crate::analysis::SourceLevel> {
+        if !self.measured(track_id, path, mtime) {
+            return None;
+        }
+        self.get_level(track_id)
+    }
+
+    /// Whether the file at `path` is no longer the version this track's
+    /// analysis measured. False when no version was recorded, and when the
+    /// file cannot be read now (there is nothing newer to analyse).
+    pub fn source_changed(&self, track_id: &TrackId, path: &Path) -> bool {
+        let Some(recorded) = self.source(track_id) else {
+            return false;
+        };
+        let now = SourceStamp::of(path);
+        now.mtime.is_some() && now != recorded
+    }
+
     /// Remove both adaptive cache entries for a track. Used when the frontend
     /// removes a track from the session so backend-only DeepAnalysis data does
     /// not linger for the life of the app process.
@@ -164,7 +252,24 @@ impl SourceProfileStore {
         self.insert_deep(track_id.clone(), None);
         self.set_stand_down(track_id.clone(), None);
         self.set_level(track_id.clone(), None);
+        self.set_source(track_id.clone(), None);
     }
+}
+
+/// The tracks whose file on disk is no longer the version their analysis
+/// measured: a new bounce written over the same name while the project is
+/// open. The frontend asks when the window regains focus and before it plays
+/// or exports, and analyses those tracks again.
+#[tauri::command]
+pub async fn changed_sources(
+    tracks: Vec<AnalyzeRequest>,
+    profile_store: tauri::State<'_, Arc<SourceProfileStore>>,
+) -> CommandResult<Vec<TrackId>> {
+    Ok(tracks
+        .into_iter()
+        .filter(|track| profile_store.source_changed(&track.id, Path::new(&track.path)))
+        .map(|track| track.id)
+        .collect())
 }
 
 #[tauri::command]

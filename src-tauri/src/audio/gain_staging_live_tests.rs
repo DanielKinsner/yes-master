@@ -91,6 +91,79 @@ fn analysis() -> SourceLevel {
     }
 }
 
+/// A bounce over the same file (2026-12-08): the track analysis's level, and
+/// its "no usable loudness", count only for the file version the analysis
+/// measured. For another version audition plans as it does while no analysis
+/// has arrived: pending, to be measured from the loaded audio itself.
+#[test]
+fn the_analysed_level_is_not_applied_to_a_new_bounce_of_the_file() {
+    use crate::profile_store::{SourceProfileStore, SourceStamp};
+    use crate::types::TrackId;
+    use std::time::Duration;
+
+    let on = switched_on(-9.0, LoudnessPriority::Clean);
+    let path = PathBuf::from("/virtual/auto-gain-staging/rebounce.wav");
+    let old = Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000));
+    let new = Some(SystemTime::UNIX_EPOCH + Duration::from_secs(2_000));
+    let id = TrackId("rebounce".into());
+    let store = SourceProfileStore::default();
+    let silent = SourceLevel {
+        lufs_integrated: -70.0,
+        lra: 0.0,
+        true_peak_dbtp: -120.0,
+    };
+    assert_eq!(crate::gain_staging::level_in_for(&silent), None);
+    store.set_level(id.clone(), Some(silent));
+    store.set_source(
+        id.clone(),
+        Some(SourceStamp {
+            path: path.clone(),
+            mtime: old,
+        }),
+    );
+
+    // The version the analysis measured: unusable, as before.
+    let analysed = crate::audio::analysed_level(&store, &id, Some((path.as_path(), old)));
+    assert_eq!(analysed, Some(silent));
+    assert_eq!(
+        plan(&on, false, analysed, Some((path.as_path(), old)), None),
+        LivePlan::Inert(Some(AutoGainStagingReadout::Unusable))
+    );
+
+    // An audible bounce over it: the silent verdict must not veto it.
+    let analysed = crate::audio::analysed_level(&store, &id, Some((path.as_path(), new)));
+    assert_eq!(analysed, None, "the old level must not reach the new file");
+    let rebounced = plan(&on, false, analysed, Some((path.as_path(), new)), None);
+    assert_eq!(
+        rebounced.key(),
+        Some(Key::new(&path, new, &on).unwrap()),
+        "the new file is resolved from its own audio, not held unusable: {rebounced:?}"
+    );
+
+    // A louder mix over a usable one: its level in must not be the old one.
+    let quiet = analysis();
+    store.set_level(id.clone(), Some(quiet));
+    let quiet_in = crate::gain_staging::level_in_for(&quiet).unwrap();
+    assert_ne!(quiet_in, 0.0);
+    let held = ResolvedGainStaging::default();
+    let LivePlan::Pending { pending, .. } = plan(
+        &on,
+        false,
+        crate::audio::analysed_level(&store, &id, Some((path.as_path(), new))),
+        Some((path.as_path(), new)),
+        Some(held),
+    ) else {
+        panic!("a new bounce is pending until it is measured");
+    };
+    assert_eq!(
+        pending.level_in_db, held.level_in_db,
+        "the old mix's level in ({quiet_in} dB) must not be applied to the new mix"
+    );
+
+    // Nothing is loaded yet (no file version to compare): the level as stored.
+    assert_eq!(crate::audio::analysed_level(&store, &id, None), Some(quiet));
+}
+
 fn source(name: &str) -> (PathBuf, Option<SystemTime>) {
     (
         PathBuf::from(format!("/virtual/auto-gain-staging/{name}.wav")),

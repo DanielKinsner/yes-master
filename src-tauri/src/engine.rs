@@ -88,7 +88,6 @@ pub async fn analyze_tracks(
     batch_id: Option<String>,
     profile_store: tauri::State<'_, std::sync::Arc<crate::profile_store::SourceProfileStore>>,
 ) -> CommandResult<Vec<AnalysisResult>> {
-    let requested_ids: Vec<TrackId> = tracks.iter().map(|r| r.id.clone()).collect();
     let batch_id = batch_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let profile_store = profile_store.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -98,44 +97,123 @@ pub async fn analyze_tracks(
         let _worker = ANALYSIS_WORKER.lock().unwrap_or_else(|e| e.into_inner());
         let started = std::time::Instant::now();
         crate::diagnostics::info(format!("analysis batch {batch_id} start: {} tracks", tracks.len()));
-        let result = analyze_tracks_incremental_sync(tracks, |_, _, track_id, fraction, label| {
+        let result = analyze_tracks_into_store(&profile_store, tracks, |_, _, track_id, fraction, label| {
             let _ = app.emit(
                 "analysis:progress",
                 serde_json::json!({"batch_id":batch_id,"track_id":track_id,"fraction":fraction,"label":label}),
             );
         }, |result| {
-            populate_profile_store(&profile_store, std::slice::from_ref(result));
             crate::diagnostics::info(format!("analysis batch {batch_id} ready {} at {:.3}s", result.track_id.as_str(), started.elapsed().as_secs_f64()));
             let _ = app.emit("analysis:ready", serde_json::json!({"batch_id":batch_id,"result":result}));
         });
         crate::diagnostics::info(format!("analysis batch {batch_id} finished at {:.3}s", started.elapsed().as_secs_f64()));
-        match &result {
-            Ok(results) => {
-                // B2: the backend is the SINGLE point that derives the adaptive source
-                // profile (kills the dual TS/Rust mapper). The render / readout commands
-                // and the live chain resolve from this store instead of an FE-injected
-                // profile.
-                populate_profile_store(&profile_store, results);
-                // Evict stale profiles for any requested track that HARD-failed analysis
-                // (skipped under the partial-success policy). Otherwise a re-analysis
-                // whose source moved / was replaced under a persisted TrackId would keep
-                // adapting the audition from old audio.
-                let succeeded: Vec<TrackId> = results.iter().map(|r| r.track_id.clone()).collect();
-                crate::profile_store::prune_failed_profiles(
-                    &profile_store,
-                    &requested_ids,
-                    &succeeded,
-                );
-            }
-            Err(_) => {
-                // Every requested track failed — evict any stale profiles outright.
-                crate::profile_store::prune_failed_profiles(&profile_store, &requested_ids, &[]);
-            }
-        }
         result
     })
     .await
     .map_err(|e| CommandError::Other(format!("analyze task: {e}")))?
+}
+
+/// The desktop analysis, free of the Tauri runtime: analyse `tracks`, publish
+/// each result to the backend-owned store before `ready` hears of it, and
+/// record which version of its file each analysis measured.
+///
+/// The version (path and modification time) is read before the file is
+/// decoded, so a file replaced during its own analysis reads as changed
+/// afterwards and is analysed again. A track that fails keeps the version of
+/// the attempt with no analysis, so it is tried again when the file next
+/// changes (a bounce still being written) and not on every check.
+pub fn analyze_tracks_into_store(
+    profile_store: &crate::profile_store::SourceProfileStore,
+    tracks: Vec<AnalyzeRequest>,
+    progress: impl Fn(usize, usize, &TrackId, f32, &str),
+    ready: impl Fn(&AnalysisResult),
+) -> CommandResult<Vec<AnalysisResult>> {
+    let requested: Vec<(TrackId, crate::profile_store::SourceStamp)> = tracks
+        .iter()
+        .map(|r| {
+            (
+                r.id.clone(),
+                crate::profile_store::SourceStamp::of(Path::new(&r.path)),
+            )
+        })
+        .collect();
+    let requested_ids: Vec<TrackId> = requested.iter().map(|(id, _)| id.clone()).collect();
+    let record_source = |track_id: &TrackId| {
+        let stamp = requested
+            .iter()
+            .find(|(id, _)| id == track_id)
+            .map(|(_, stamp)| stamp.clone());
+        profile_store.set_source(track_id.clone(), stamp);
+    };
+    let result = analyze_tracks_incremental_sync(tracks, progress, |result| {
+        // The analysis first, its version second: in between, the new
+        // analysis reads as not current, never the old one as current.
+        populate_profile_store(profile_store, std::slice::from_ref(result));
+        record_source(&result.track_id);
+        ready(result);
+    });
+    // B2: the backend is the SINGLE point that derives the adaptive source
+    // profile (kills the dual TS/Rust mapper). The render / readout commands
+    // and the live chain resolve from this store instead of an FE-injected
+    // profile.
+    let succeeded: Vec<TrackId> = match &result {
+        Ok(results) => {
+            populate_profile_store(profile_store, results);
+            results.iter().map(|r| r.track_id.clone()).collect()
+        }
+        // Every requested track failed.
+        Err(_) => Vec::new(),
+    };
+    // Evict stale profiles for any requested track that HARD-failed analysis
+    // (skipped under the partial-success policy). Otherwise a re-analysis
+    // whose source moved / was replaced under a persisted TrackId would keep
+    // adapting the audition from old audio.
+    crate::profile_store::prune_failed_profiles(profile_store, &requested_ids, &succeeded);
+    for id in requested_ids.iter().filter(|id| !succeeded.contains(id)) {
+        record_source(id);
+    }
+    result
+}
+
+/// The analysis a Track Master render of `path` applies: the stored one when
+/// it measured this version of the file, otherwise a fresh analysis of the
+/// file as it is now, held for this render only. The shared store is left
+/// alone, so the frontend still finds the file changed and brings its own
+/// copy (the numbers on screen, the waveform) up to date.
+///
+/// The frontend analyses a changed file before it exports. This is the
+/// second lock: an export never applies Adapt or Smart Match moves computed
+/// from another mix.
+pub fn analysis_store_for_render(
+    profile_store: &std::sync::Arc<crate::profile_store::SourceProfileStore>,
+    track_id: &TrackId,
+    path: &Path,
+) -> CommandResult<std::sync::Arc<crate::profile_store::SourceProfileStore>> {
+    if !profile_store.source_changed(track_id, path) {
+        return Ok(profile_store.clone());
+    }
+    crate::diagnostics::info(format!(
+        "render {}: the file changed since its analysis; analysing it again for this render",
+        track_id.as_str()
+    ));
+    let result = analyze_one_with_progress(track_id.clone(), path, true, &|_, _| {})?;
+    let fresh = crate::profile_store::SourceProfileStore::default();
+    populate_profile_store(&fresh, std::slice::from_ref(&result));
+    Ok(std::sync::Arc::new(fresh))
+}
+
+/// [`analysis_store_for_render`] off the async runtime's own threads.
+async fn analysis_store_for_render_blocking(
+    profile_store: &std::sync::Arc<crate::profile_store::SourceProfileStore>,
+    track_id: &TrackId,
+    track_path: &str,
+) -> CommandResult<std::sync::Arc<crate::profile_store::SourceProfileStore>> {
+    let store = profile_store.clone();
+    let id = track_id.clone();
+    let path = PathBuf::from(track_path);
+    tauri::async_runtime::spawn_blocking(move || analysis_store_for_render(&store, &id, &path))
+        .await
+        .map_err(|e| CommandError::Other(format!("render analysis task: {e}")))?
 }
 
 /// Analysis core, free of the Tauri `State` so unit / contract tests can call it
@@ -742,6 +820,8 @@ pub async fn render_track_preview(
     // B2: the backend owns the adaptive profile. Track Master is the adaptive
     // surface (album renders via render_album_plan), so album = false; any
     // FE-supplied profile is honored as an override.
+    let profile_store =
+        analysis_store_for_render_blocking(profile_store.inner(), &track_id, &track_path).await?;
     let cached_deep = profile_store.get_deep(&track_id);
     crate::profile_store::apply_resolved_profile(
         &mut settings,
@@ -810,6 +890,8 @@ pub async fn render_track_master(
     let encoding = crate::export_format::ExportEncoding::resolve(encoding, mp3_bitrate)?;
     // B2: backend-owned profile (override > backend-derived cache; album = false
     // because album exports go through render_album_plan, which strips it).
+    let profile_store =
+        analysis_store_for_render_blocking(profile_store.inner(), &track_id, &track_path).await?;
     let cached_deep = profile_store.get_deep(&track_id);
     crate::profile_store::apply_resolved_profile(
         &mut settings,

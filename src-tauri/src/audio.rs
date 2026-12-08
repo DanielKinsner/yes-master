@@ -413,12 +413,6 @@ pub async fn auto_gain_staging_readout(
     if let Some(readout) = crate::gain_staging::inert_readout(&settings, album) {
         return Ok(Some(readout));
     }
-    if profile_store
-        .get_level(&track_id)
-        .is_some_and(|level| crate::gain_staging::level_in_for(&level).is_none())
-    {
-        return Ok(Some(AutoGainStagingReadout::Unusable));
-    }
     let encoding = encoding.unwrap_or_default();
     encoding.validate()?;
     let path = std::path::PathBuf::from(&track_path);
@@ -431,6 +425,15 @@ pub async fn auto_gain_staging_readout(
     let mtime = std::fs::metadata(&canonical)
         .ok()
         .and_then(|m| m.modified().ok());
+    // The analysis's "no usable loudness" holds only for the file version it
+    // measured. A song analysed while silent and then bounced over with real
+    // audio is measured from the new file below.
+    if profile_store
+        .get_level_of(&track_id, &canonical, mtime)
+        .is_some_and(|level| crate::gain_staging::level_in_for(&level).is_none())
+    {
+        return Ok(Some(AutoGainStagingReadout::Unusable));
+    }
     let deep = profile_store.get_deep(&track_id);
     crate::profile_store::apply_resolved_profile(
         &mut settings,
@@ -3095,11 +3098,18 @@ fn process_audio_command(
                     s.live_album,
                 );
                 // Auto gain staging (Slice 5): a verified resolution, or level
-                // in now with the drive held while the worker resolves.
-                let analysis = s
-                    .current_track
-                    .as_ref()
-                    .and_then(|t| profile_store.get_level(t));
+                // in now with the drive held while the worker resolves. The
+                // analysed level counts only for the file version that is
+                // loaded.
+                let analysis = s.current_track.as_ref().and_then(|t| {
+                    analysed_level(
+                        profile_store,
+                        t,
+                        s.decoded_cache
+                            .as_ref()
+                            .map(|e| (e.canonical_path.as_path(), e.mtime)),
+                    )
+                });
                 let gain_plan = gain_staging_live::plan(
                     &settings,
                     s.live_album,
@@ -3823,6 +3833,22 @@ fn handle_play(
     Ok(())
 }
 
+/// The track analysis's own level for the file version that is loaded.
+/// `None` when the analysis measured another version (a new bounce over the
+/// same name): audition then measures the loaded audio itself, exactly as it
+/// does while an analysis has not arrived, so a level in, or a "no usable
+/// loudness", from the old mix never reaches the new one.
+fn analysed_level(
+    profile_store: &crate::profile_store::SourceProfileStore,
+    track_id: &TrackId,
+    loaded: Option<(&Path, Option<std::time::SystemTime>)>,
+) -> Option<crate::analysis::SourceLevel> {
+    match loaded {
+        Some((path, mtime)) => profile_store.get_level_of(track_id, path, mtime),
+        None => profile_store.get_level(track_id),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn handle_play_master(
     state: &mut Option<AudioThreadState>,
@@ -3887,7 +3913,7 @@ fn handle_play_master(
     let cache_stale = enter_source(state, &canonical, mtime);
     // Auto gain staging (Slice 5): a verified resolution, or level in now
     // with the drive held while the worker resolves (rule 8).
-    let analysis = profile_store.get_level(&track_id);
+    let analysis = analysed_level(profile_store, &track_id, Some((canonical.as_path(), mtime)));
     let gain_plan = gain_staging_live::plan(
         &settings,
         album,
