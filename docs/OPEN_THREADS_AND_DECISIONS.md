@@ -1,5 +1,19 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-12-08 — Read-only review of the smart features: speed, DSP math,
+> bloat and the feature itself** ([review](reviews/2026-12-08-smart-features-review.md)),
+> on `926442c`. Nothing found loses work or makes a wrong master in ordinary
+> use. One item is recommended before release: the first switch-on of Auto
+> gain staging can step the level until the fast estimate arrives, on every
+> song whose level in is not 0, which every test so far (the reference song)
+> could not show (`dsp-2`). Not fixed yet. Also new: four bit-identical speed
+> fixes for the switch-on paths; the known bounce-over row also reaches the
+> export through Smart Match (`dsp-1`); two sound questions for the owner
+> (Smart Match and the Style stacking, `product-1`; level in set by the
+> single loudest peak, `dsp-3`); and measuring the reference's loudness as
+> the most valuable next feature. Nothing was built, run, timed or listened
+> to.
+
 > **2026-12-08 — The smart features and today's `main` are on one branch,
 > proven; ready for the owner's hand test.** Branch
 > `claude/loving-raman-8a1bf0` (pushed; not merged to `main`; no version
