@@ -1093,6 +1093,12 @@ export async function mockListen<T>(
     analysisReadyHandlers.add(wrapped);
     return () => analysisReadyHandlers.delete(wrapped);
   }
+  if (channel === "tauri://focus") {
+    // The desktop shell's "the window is active again" signal. A browser tab
+    // has the page's own focus and visibility events, which the hook also
+    // listens to, so this is a known no-op.
+    return () => {};
+  }
   // Unknown channel — return a no-op unlisten.
   console.warn(`[preview-mock] unhandled listen channel: ${channel}`);
   return () => {};

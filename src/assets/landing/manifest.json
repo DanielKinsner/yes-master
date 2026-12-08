@@ -1,6 +1,6 @@
 {
-  "sourceCommit": "c7c3261ffb7a0bce4e91dd96482a9147b977721e",
-  "captureInputDigest": "529fe12db6fabba2e8e666a915ab8d933ec4f6eea564b20c937e686cebe0e49f",
+  "sourceCommit": "b0c19e55e35c69ece33968bf33af65bc29df5ace",
+  "captureInputDigest": "c1194fb5ab75f3c1ab61c4c8fc554e7d98eb35ad16afdc80c73c0e9522125dfc",
   "browser": {
     "runtime": "playwright-bundled-chromium",
     "version": "149.0.7827.55"
@@ -21,8 +21,8 @@
         "width": 1440,
         "height": 1000
       },
-      "bytes": 531214,
-      "sha256": "623fe8a60142a512e123d80319de814dc57f9cdcac3e3012d34d92a21da84802",
+      "bytes": 531201,
+      "sha256": "cbd45571433243d4be80cf0e9571fa37f79bbe2e7be9210467848792787ab6a4",
       "loading": "lazy",
       "alt": "YES Master Standard view"
     },
@@ -39,8 +39,8 @@
         "width": 1440,
         "height": 1000
       },
-      "bytes": 588664,
-      "sha256": "513723f0b083d6bcfc4c3c51a5fc5b4325b21282dc5dc687778faf16c1400c0b",
+      "bytes": 588691,
+      "sha256": "85177544c1454846d87e325dc74c78db5194f53733488f59e2769c44f16d8875",
       "loading": "lazy",
       "alt": "YES Master Advanced view"
     },
