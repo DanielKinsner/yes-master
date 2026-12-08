@@ -16,6 +16,34 @@
 > clippy; fixture lane with Doors Open 764 passed, 0 failed. Not checked: by
 > ear, Mac. See [the evidence](reviews/evidence/2026-12-08-mp3-quality-2/README.md).
 
+> **2026-12-08 — Owner decision: the smart features go in the next
+> release.** Smart Match, auto gain staging and the Advanced layout have
+> been parked on three stacked branches since the 0.9.2 beta (top:
+> `claude/advanced-layout-06d0cc`, `6bdec2f`, untouched since 2026-12-01;
+> none of it is on `main` or in 0.9.4). On 2026-12-08 `main` was 111
+> commits ahead of that stack and a trial merge conflicted in 17 files. The
+> owner started a separate session to merge `main` into a copy of the
+> stack and prove it, then said: "i'd like to get the smart features in
+> the next release. so after they are vetted to the new main, lets focus
+> on getting those out. get the app setup for me as an installed version
+> when ready as it works faster than in a tauri dev server."
+>
+> - **Order of work.** (1) The merge session finishes and reports its
+>   commit and proof, including exports with both features off matching
+>   `main` exactly. (2) The release session checks that report against the
+>   diff. (3) A Windows release build is installed on the office PC for the
+>   owner's hand test. (4) On the owner's word the branch merges to `main`,
+>   then 0.9.5 is prepared.
+> - **Still the owner's word:** the merge to `main`, publishing 0.9.5, and
+>   the website update. This entry authorizes none of them.
+> - **Installed build on the office PC.** The PC holds public 0.9.3, kept
+>   to prove the in-app update to 0.9.4. Installing the test build replaces
+>   it, so that proof moves to the 0.9.5 release (install public 0.9.4,
+>   then update). The saved `session.json` is backed up before the install.
+> - **Not on this branch yet:** the feature code, its plans and its
+>   verification notes are on the stack; older entries below that mention
+>   "Smart Balance" describe the idea before it was built.
+
 > **2026-12-08 — Speed hunt for 0.9.5: analysis, export, Album and the
 > dynamics stage are faster; every sample and number unchanged (merged to
 > `main` at `3556843` on the owner's word; branch
