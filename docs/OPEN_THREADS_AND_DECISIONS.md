@@ -45,6 +45,16 @@
 > version change, tag, release or deployment: the public version stays
 > 0.9.4 and the speed-up waits for 0.9.5. Still open for the owner: the MP3
 > speed choice above, which would be its own change.
+>
+> **Owner decision, 2026-12-08: the Preview LUFS wait stays as it is.**
+> Told that about 4 s per edit is close to the floor while the level stays
+> exact, and offered (a) leave it, (b) build "measure while rendering"
+> (about 1 s off per edit on the office PC, little on 4-core machines, a
+> large change) or (c) reopen the provisional-level idea declined on
+> 2026-12-07, the owner answered "Leave it". "Measure while rendering" is
+> not being built; it stays described in the review as a possible later
+> exact win. The exact whole-song measurement (2026-12-07, "i like keeping
+> it exact") stands.
 
 > **2026-12-08 — The website offers 0.9.4.** On the owner's word ("Yes,
 > update site", 2026-12-07), `RELEASE_TAG` and `RELEASE_METADATA` in
