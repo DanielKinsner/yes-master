@@ -12,6 +12,25 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
+## 2026-12-08 — A mix bounced over the same file is noticed (branch)
+
+Internal entry, not a release. On `claude/loving-raman-8a1bf0`; not merged
+to `main`, no version change. Owner-approved for 0.9.5 ("Yes, fix it
+first").
+
+- A fixed mix bounced over the same file while its project is open is read
+  again by itself: when the window becomes active, before a play and before
+  an export. Before, the old mix's loudness, peak and tone profile kept
+  being applied until a manual Re-analyze: Auto gain staging's level in
+  during playback (and "not enough audio" for a song first analysed while
+  silent), Smart Match's and Adapt's tone moves in playback and in the
+  export, and a paused song resumed the old audio.
+- The engine stamps each analysis with the file version it measured and
+  never applies an analysed level, or at export a tone profile, to another
+  version.
+- New regressions: six in the engine (real files written over on disk),
+  eleven in the app.
+
 ## 2026-12-08 — Smart features brought up to date with `main` (branch)
 
 Internal entry, not a release. On `claude/loving-raman-8a1bf0`; not merged to

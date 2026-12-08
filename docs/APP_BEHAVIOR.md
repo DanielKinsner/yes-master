@@ -41,6 +41,22 @@ Track Master supports:
 - Source analysis publishes each completed result and backend profile immediately.
   One desktop analysis batch worker runs at a time; ready tracks can be selected
   and played while later tracks finish. The list shows the remaining count.
+- A source file replaced on disk while its project is open (a fixed mix
+  bounced over the same name) is read again without the user asking. Each
+  analysis belongs to the file version it measured (path and modification
+  time). The app asks the engine which songs changed when the window becomes
+  active again, before a play, and before a Track export, a preview render
+  and an Album export (after the save dialog). A changed song is analysed
+  again as by Re-analyze, so its numbers, waveform and `REVIEW` badge are
+  the new file's. Play on a paused song then loads the new file at the
+  playhead and does not resume the old audio; a song playing at that moment
+  switches to the new file at the same spot. A file that cannot be analysed
+  (a bounce still being written) is not exported or played as Mastered; the
+  analysis error is shown and the file is tried again when it next changes.
+  The engine holds a second lock: Auto gain staging never applies an
+  analysed level to another version of the file, and a Track render of a
+  file that changed since its analysis analyses it again for that render.
+  The song's length in the list is not re-read.
 - Waveform display.
 - Original/Mastered audition at the same playhead.
 - Region selection and loop playback. Return to start sits beside Loop; Standard

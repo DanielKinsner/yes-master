@@ -200,6 +200,8 @@ In order of value:
   they change. **The row's open question matters more now: do you bounce
   fixed mixes over the same file while the project is open?** If yes, my
   recommendation moves it to block.
+  **Fixed 2026-12-08** (owner: "Yes, fix it first"), the export side
+  included: [2026-12-08-rebounce-fix.md](2026-12-08-rebounce-fix.md).
 - **"Waits not re-timed" is likely worse on laptops** (`perf-6`). See
   section 2.
 

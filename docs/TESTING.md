@@ -1000,6 +1000,20 @@ cargo run --release --example auto_gain_staging_research -- --library "<free-cc 
   pinned by `src-tauri/tests/auto_gain_staging.rs`. Its reference-song test
   needs the slow fixture lane with `AMS_REAL_FIXTURE_PATH` set to
   `It’s a coat-original-test.wav`.
+- **A bounce over the same file (2026-12-08):** `tests/source_rebounce.rs`
+  writes a real file, analyses it through the desktop analysis path
+  (`analyze_tracks_into_store`) and writes a different mix over it: the
+  change is found, the old level and a silent file's "no usable loudness"
+  are not applied to the new file, a render never applies the old mix's tone
+  profile (`analysis_store_for_render`), and a half-written file is tried
+  again only when it next changes. The audition side is
+  `the_analysed_level_is_not_applied_to_a_new_bounce_of_the_file`. Both run
+  in the normal suite, with no private fixture. App side: `npm test`, the
+  hook's "a new bounce over the same file is noticed" tests (focus, play,
+  resume, export, Album, a failed analysis, the project guard). A change to
+  `profile_store.rs`, to `analyze_tracks`, to gain staging's use of the
+  analysed level in `audio.rs`, or to the hook's `refreshChangedSources`
+  runs these; a new wait in the hook also needs its sweep-table row.
 - **Cancel:** an export with the switch on takes the gain staging render in
   place of the three-lane chain render.
   `tests/export_cancellation.rs::cancel_with_auto_gain_staging_on_leaves_the_folder_untouched`

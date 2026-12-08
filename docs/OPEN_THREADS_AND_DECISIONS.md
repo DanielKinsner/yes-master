@@ -1,5 +1,49 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-12-08 — A mix bounced over the same file is now noticed. On the
+> smart-features branch, owner-approved for 0.9.5; not merged to `main`.**
+> Asked "Fix the re-bounce level mismatch before 0.9.5 goes public?", the
+> owner answered **"Yes, fix it first"**
+> ([note and hand test](reviews/2026-12-08-rebounce-fix.md)). No version
+> change, release or deployment.
+>
+> - **What was wrong.** An analysis was filed under the song's ID only;
+>   nothing recorded which version of the file it had measured. After a
+>   bounce over the same name, the old mix's loudness, peak and tone profile
+>   kept being applied until a manual Re-analyze: Auto gain staging's level
+>   in during playback (and, for a song first analysed while silent, "not
+>   enough audio", the review bot's lead on pull request #67), Smart Match's
+>   and Adapt's tone moves in playback **and in the export** (the review's
+>   `dsp-1`), and a paused song resumed the old audio.
+> - **The fix** (`440efdb` engine; `b0c19e5`, `987160f`, `bbf2d82` app).
+>   Each analysis is stamped with the file version it measured (path and
+>   modification time). The app asks the engine which songs changed when
+>   the window becomes active again, before a play and before an export,
+>   and analyses those again as Re-analyze does. The engine holds a second
+>   lock: Auto gain staging never applies an analysed level to another
+>   version of the file, and a Track render of a changed file analyses it
+>   again for that render. No saved-project format changed.
+> - **Proof.** Seventeen new regressions (six engine, on real files written
+>   over on disk; eleven app), fifteen of them failing with the check
+>   switched off and two pinning what must not change. `cargo fmt`, strict
+>   clippy, both fixture lanes (928 passed, 0 failed, in each), `npm test`
+>   (1,275), `npm run verify:headless`. Export identity with both features
+>   off at `bbf2d82`: 987 fields, 0 differences against this branch's
+>   earlier record, `main`'s and the beta-fixes baseline.
+> - **Branch.** `claude/loving-raman-8a1bf0` now also holds the release
+>   branch (`435dbaa`, merged in at `c7c3261`; it could not fast-forward,
+>   because it also carries the review note `8486e83`). An unsigned Windows
+>   installer is built from the branch head for the hand test; the release
+>   session installs it.
+> - **Open.** The owner's hand test of this fix (steps in the note). CI has
+>   not run on it (no pull request while #67 is in flight). Not watched in
+>   the installed window: that the app hears "the window is active again";
+>   Play and Export check for themselves. Not part of this change: the
+>   review's `dsp-2` (the level step on the first switch-on) and its two
+>   copy lines. Listed, not fixed: a bounce of a different length keeps the
+>   old length in the list and on the time ruler (as after reopening a
+>   project, in 0.9.4 too).
+
 > **2026-12-08 — Read-only review of the smart features: speed, DSP math,
 > bloat and the feature itself** ([review](reviews/2026-12-08-smart-features-review.md)),
 > on `926442c`. Nothing found loses work or makes a wrong master in ordinary
