@@ -29,7 +29,7 @@ pub mod confidence;
 #[path = "../../../../src-tauri/src/guardrails.rs"]
 pub mod guardrails;
 mod stubs;
-pub use stubs::{decode, files, mp3};
+pub use stubs::{decode, files, mp3, peak_meter};
 
 use ebur128::{EbuR128, Mode};
 use types::*;
