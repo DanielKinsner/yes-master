@@ -1,14 +1,16 @@
 {
-  "stamp": "93b531130fee",
+  "stamp": "a18f23a50167",
   "sources": {
-    "src-tauri/src/types.rs": "5e5aa1e1ad58b4b4ae3f5f4e3c3bfcd0c1efd5713ef9e8da4bb2b522184661d1",
-    "src-tauri/src/dsp.rs": "690df992f9852eea82332530b3a0af334ec85e6c7656f2073e60412498b22d77",
+    "src-tauri/src/types.rs": "7b593a842ab5ca8e6b8d790f9db59f20ab308b9459ba872cc0640191e88abc12",
+    "src-tauri/src/dsp.rs": "80ae42e62eb9d834809389ee6d024f3caf458f8daa4c0cfb48ea51408688e326",
     "src-tauri/src/export_format.rs": "b41a07e665ee0efe14bead53b10e9a1cbb71e64d5b9920216012555fd4113fc9",
-    "src-tauri/src/analysis.rs": "540c62caa3e4580024102024337dc6d211d02e4e485456f546b879c3776dc446",
+    "src-tauri/src/analysis.rs": "e66274a060e60cde32f15bdd75d9b23899952f003a2a25b0f4111d4953a7429f",
     "src-tauri/src/deep_analysis.rs": "188315205a08c04efafc134456099f8f26e6e415a3c113d2c410aed8c1f75adb",
     "src-tauri/src/confidence.rs": "d64b043bf4d19abdbecbb1bb2cb336b9c6dcd42daa028244cc4e49dfe668c94d",
-    "src-tauri/src/guardrails.rs": "1a6388ca9a8f9a056162ea26cc0da031ff2ee6f757ef4333799e80af19a13294",
-    "web/tryit/wasm/src/lib.rs": "b4daf2439ad9d4dd02289a94f1db15c28374e9c397612b29fd39375ed67b3e27",
+    "src-tauri/src/guardrails.rs": "1edb4bfdf347329c9e211a192fb8e6b5ef5b6fcdceaa2bab4e7152d9f716d230",
+    "src-tauri/src/smart_match.rs": "587c6765ff5f8ab894d79c4b3ca5d4be295e110371b191bf246fa7585ca2a3bc",
+    "src-tauri/src/smart_match_typical_shape.rs": "b8b302db108127a4a303710b8dc51790fc312fa872b4195cfe4e4db399e52263",
+    "web/tryit/wasm/src/lib.rs": "920cb256e320572febf435cb2454e201ee7f2280e147705c848e21907937a204",
     "web/tryit/wasm/src/stubs.rs": "d098d8ac24853afea94c1afffb9d6df47e1a85b542ac6e46e7f889f13bbd08d1",
     "web/tryit/wasm/Cargo.toml": "d300587add9177e995fd70078f8c6212cca0d65d45270148de9f235470b38f65"
   }

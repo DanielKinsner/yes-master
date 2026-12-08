@@ -174,6 +174,24 @@ function baseTrackMasterState(): Record<string, unknown> {
     clearError: vi.fn(),
     lastExportReceipt: null,
     clearExportReceipt: vi.fn(),
+    // Smart Match (plan Slice 7): the real hook always supplies a view.
+    smartMatch: {
+      state: "no_reference", name: null, enabled: true, amount: 0.5,
+      line: "Pick a song you want this track to sit next to.",
+      partial: false, measuring: false, pending: false, bands: null,
+    },
+    chooseSmartMatchReference: vi.fn(),
+    toggleSmartMatch: vi.fn(),
+    removeSmartMatchReference: vi.fn(),
+    setSmartMatchAmount: vi.fn(),
+    // Auto gain staging (plan Slice 6): the real hook always supplies a view.
+    autoGainStaging: {
+      state: "off", enabled: false, priority: "clean",
+      line: "Sets the level for this song automatically, so it is limited only as much as your loudness needs.",
+      pending: false, disabled: false, showPriority: false,
+    },
+    toggleAutoGainStaging: vi.fn(),
+    setLoudnessPriority: vi.fn(),
     reorderTracks: vi.fn(),
     overrideAlbum: new Set(),
     albumArcKind: "cinematic",
@@ -545,6 +563,216 @@ describe("album export actions", () => {
       container.querySelector(".bottom-status-left")?.textContent ?? "",
     ).toBe("");
     expect(container.textContent).not.toContain("Quality OK");
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+});
+
+// Advanced layout relocation (plan 2026-11-30): auto gain staging and Smart
+// Match leave the right rail; each sits beside what it changes in the deck.
+describe("Advanced layout relocation", () => {
+  const AGS_ON = {
+    state: "limiting", enabled: true, priority: "clean",
+    line: "Level in −2.4 dB · limiter drive +2.6 dB · limiting up to 1.8 dB.",
+    pending: false, disabled: false, showPriority: true,
+  };
+  const AGS_ALBUM = {
+    state: "album_disabled", enabled: true, priority: "clean",
+    line: "Auto gain staging applies to Track Master, not Album renders.",
+    pending: false, disabled: true, showPriority: false,
+  };
+
+  function advancedState(overrides: Record<string, unknown>): Record<string, unknown> {
+    return {
+      ...baseTrackMasterState(),
+      mode: "track",
+      selectedTrackId: track.id,
+      selectedTrack: track,
+      selectedAnalysis: hotAnalysis,
+      selectedSettings: settings,
+      ...overrides,
+    };
+  }
+
+  it("puts auto gain staging in the Loudness Target block, not the rail (L1, L2)", async () => {
+    const toggleAutoGainStaging = vi.fn();
+    const setLoudnessPriority = vi.fn();
+    mocks.tm = advancedState({
+      autoGainStaging: AGS_ON,
+      toggleAutoGainStaging,
+      setLoudnessPriority,
+    });
+    const { container, root } = await renderApp();
+
+    const rail = container.querySelector(".right-rail")!;
+    expect(rail).not.toBeNull();
+    expect(rail.querySelector('[class*="ags-"]')).toBeNull();
+    const block = container.querySelector(".loudness-target-block")!;
+    const row = block.querySelector(".ags-row")!;
+    expect(row).not.toBeNull();
+    // Below the profile select (L2).
+    const select = block.querySelector("select.loudness-profile-select")!;
+    expect(select.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(row.querySelector('[role="status"]')!.textContent).toBe(AGS_ON.line);
+
+    await act(async () => {
+      row.querySelector<HTMLButtonElement>('[role="switch"]')!.click();
+    });
+    expect(toggleAutoGainStaging).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      Array.from(row.querySelectorAll<HTMLButtonElement>('[role="radio"]'))
+        .find((b) => b.textContent === "Reach target")!
+        .click();
+    });
+    expect(setLoudnessPriority).toHaveBeenCalledWith("reach_target");
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
+  it("keeps the deck's gain staging row visible and disabled in Album (L12)", async () => {
+    mocks.tm = advancedState({ mode: "album", autoGainStaging: AGS_ALBUM });
+    const { container, root } = await renderApp();
+
+    expect(container.querySelector('.right-rail [class*="ags-"]')).toBeNull();
+    const toggle = container.querySelector<HTMLButtonElement>(
+      '.loudness-target-block .ags-row [role="switch"]',
+    )!;
+    expect(toggle.disabled).toBe(true);
+    expect(container.querySelector('.loudness-target-block [role="status"]')!.textContent).toBe(
+      AGS_ALBUM.line,
+    );
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
+  it("puts Smart Match in the Equalizer header as a pill, not the rail (L1, L8)", async () => {
+    const chooseSmartMatchReference = vi.fn();
+    mocks.tm = advancedState({ chooseSmartMatchReference });
+    const { container, root } = await renderApp();
+
+    expect(container.querySelector('.right-rail [class*="smart-match"]')).toBeNull();
+    const head = container.querySelector(".equalizer-block-head")!;
+    const parts = Array.from(head.children).map((el) => el.className);
+    // Between the EQUALIZER label and the reset button.
+    expect(parts[0]).toContain("section-label");
+    expect(parts[1]).toContain("smart-match-pill-anchor");
+    expect(parts[2]).toContain("panel-reset-button");
+    const pill = head.querySelector<HTMLButtonElement>("#jump-smart-match")!;
+    expect(pill.classList.contains("smart-match-pill")).toBe(true);
+    await act(async () => {
+      pill.click();
+    });
+    await act(async () => {
+      // The popover is portalled to <body> (it must not be clipped by the deck).
+      document.querySelector<HTMLButtonElement>(".smart-match-popover .smart-match-choose")!.click();
+    });
+    expect(chooseSmartMatchReference).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
+  it("draws the bars on the deck's EQ from the table's numbers (R5)", async () => {
+    const bands = [
+      { gap_db: -0.6, correction_db: -0.3, capped: false },
+      { gap_db: -2.4, correction_db: -1.2, capped: false },
+      { gap_db: -2.6, correction_db: -1.3, capped: false },
+      { gap_db: 0.4, correction_db: 0, capped: false },
+      { gap_db: 7.8, correction_db: 3, capped: true },
+      { gap_db: 1.6, correction_db: 0.8, capped: false },
+    ];
+    mocks.tm = advancedState({
+      smartMatch: {
+        state: "applied", name: "Warm Reference", enabled: true, amount: 0.5,
+        line: 'Matching "Warm Reference": cleared 1.3 dB of mud, tamed 1.2 dB of boom, added 0.8 dB of air.',
+        partial: true, measuring: false, pending: false, bands,
+      },
+    });
+    const { container, root } = await renderApp();
+
+    const layer = container.querySelector(".equalizer-block g.eq-sm-bars")!;
+    expect(layer).not.toBeNull();
+    const gaps = Array.from(layer.querySelectorAll("rect.eq-sm-gap")).map((r) => Number(r.getAttribute("data-db")));
+    const closed = Array.from(layer.querySelectorAll("rect.eq-sm-closed")).map((r) => Number(r.getAttribute("data-db")));
+    expect(gaps).toEqual(bands.map((b) => b.gap_db));
+    expect(closed).toEqual(bands.map((b) => b.correction_db).filter((c) => c !== 0));
+    expect(layer.querySelectorAll(".eq-sm-cap")).toHaveLength(1);
+
+    // The popover's table prints the same numbers.
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("#jump-smart-match")!.click();
+    });
+    const rows = Array.from(document.querySelectorAll(".smart-match-popover tbody tr"));
+    expect(Array.from(rows[0].querySelectorAll("td")).map((td) => td.textContent)).toEqual([
+      "−0.6", "−2.4", "−2.6", "+0.4", "+7.8", "+1.6",
+    ]);
+    expect(Array.from(rows[1].querySelectorAll("td")).map((td) => td.textContent)).toEqual([
+      "−0.3", "−1.2", "−1.3", "0.0", "+3.0", "+0.8",
+    ]);
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
+  it("draws no bars without a reference or in Album", async () => {
+    mocks.tm = advancedState({});
+    const none = await renderApp();
+    expect(none.container.querySelector("g.eq-sm-bars")).toBeNull();
+    await act(async () => {
+      none.root.unmount();
+    });
+  });
+
+  it("keeps the Smart Match pill visible and disabled in Album (L12)", async () => {
+    mocks.tm = advancedState({
+      mode: "album",
+      smartMatch: {
+        state: "album_disabled", name: null, enabled: true, amount: 0.5,
+        line: "Smart Match applies to Track Master, not Album renders.",
+        partial: false, measuring: false, pending: false, bands: null,
+      },
+    });
+    const { container, root } = await renderApp();
+
+    expect(container.querySelector('.right-rail [class*="smart-match"]')).toBeNull();
+    expect(container.querySelector<HTMLButtonElement>(".equalizer-block-head #jump-smart-match")!.disabled).toBe(true);
+    expect(container.querySelector("g.eq-sm-bars")).toBeNull();
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+
+  it("still turns auto gain staging off from Reset all (the Standard-managed reset)", async () => {
+    // The effect of the reset is pinned in standard-managed.test.ts; this pins
+    // that Reset all, now the only rail control that reaches the switch,
+    // still runs it.
+    const resetToStandardManaged = vi.fn();
+    mocks.tm = advancedState({
+      autoGainStaging: AGS_ON,
+      resetToStandardManaged,
+      selectedSettings: {
+        ...settings,
+        advanced: { ...settings.advanced, auto_gain_staging: { enabled: true, priority: "clean" } },
+      },
+    });
+    const { container, root } = await renderApp();
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Reset all Advanced controls"]')!.click();
+    });
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>("button.rail-reset-all-confirm")!.click();
+    });
+    expect(resetToStandardManaged).toHaveBeenCalledTimes(1);
 
     await act(async () => {
       root.unmount();

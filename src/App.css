@@ -3013,6 +3013,20 @@ button.primary:disabled {
   color: var(--text-2);
 }
 
+/* Smart Match (plan Slice 7): the render's digest, under the style card. */
+.receipt-smart-match,
+.receipt-gain-staging,
+.receipt-gain-staging-reached {
+  margin: 0.55rem 0 0;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+/* The delivered loudness against the target reads as the second line of the
+   gain staging line above it. */
+.receipt-gain-staging-reached { margin-top: 0.1rem; }
+
 .receipt-intensity {
   flex: 0 0 auto;
   display: flex;
@@ -3314,7 +3328,8 @@ button.primary:disabled {
 }
 
 .panel-reset-button:hover,
-.panel-reset-button:focus-visible {
+.panel-reset-button:focus-visible,
+.smart-match-pill:focus-visible {
   border-color: rgba(111, 163, 255, 0.45);
   background: rgba(111, 163, 255, 0.12);
   color: var(--text-0);
@@ -4451,9 +4466,19 @@ button.primary:disabled {
    "knobs left, curve in the middle, target right" — matching the
    mockup's deck composition. */
 .knobs-row {
+  /* Advanced layout plan L6 (2026-11-30): the Equalizer and Loudness Target
+     share the third column (.deck-tone-target). Each size below states the
+     Equalizer's and Loudness Target's old column bounds as variables, so the
+     pair reproduces the old split exactly until the Equalizer has width to
+     spare beyond its 280 px plot floor; only then does Loudness Target widen,
+     up to 240 px, for the auto gain staging row. */
+  --deck-gap: 1.25rem;
+  --deck-eq-min: 280px;
+  --deck-loud-min: 170px;
+  --deck-loud-max: 170px;
   display: grid;
-  grid-template-columns: auto auto minmax(280px, 1fr) minmax(170px, auto);
-  gap: 1.25rem;
+  grid-template-columns: auto auto minmax(calc(var(--deck-eq-min) + var(--deck-loud-min) + var(--deck-gap)), 1fr);
+  gap: var(--deck-gap);
   align-items: stretch;
   padding: 1rem 1.15rem;
   background:
@@ -4463,6 +4488,29 @@ button.primary:disabled {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.04),
     0 20px 42px rgba(0, 0, 0, 0.28);
+}
+
+/* The Equalizer + Loudness Target pair (plan L6). The Equalizer's basis is
+   its 280 px plot floor (plus the panel's 18 px of padding and border), or,
+   when the pair cannot afford that beside Loudness Target's old width, exactly
+   the old width: so it is never narrower than before. Loudness Target takes
+   what is left, up to 240 px, and never less than its old minimum. */
+.knobs-row {
+  --deck-eq-floor: 298px;
+}
+.deck-tone-target {
+  display: flex;
+  gap: var(--deck-gap);
+  min-width: 0;
+  align-self: stretch;
+}
+.deck-tone-target > .equalizer-block {
+  flex: 1 0 min(var(--deck-eq-floor), calc(100% - var(--deck-gap) - var(--deck-loud-max)));
+  min-width: var(--deck-eq-min);
+}
+.deck-tone-target > .loudness-target-block {
+  flex: 0 1 240px;
+  min-width: var(--deck-loud-min);
 }
 
 .equalizer-block {
@@ -5033,16 +5081,20 @@ button.primary:disabled {
   }
 
   .knobs-row {
+    --deck-gap: clamp(0.65rem, 1.1vw, 1rem);
+    --deck-eq-min: 260px;
+    --deck-loud-min: 150px;
+    --deck-loud-max: 170px;
     height: 100%;
     min-height: 0;
-    grid-template-columns: minmax(118px, auto) minmax(210px, auto) minmax(260px, 1fr) minmax(150px, 170px);
-    gap: clamp(0.65rem, 1.1vw, 1rem);
+    grid-template-columns: minmax(118px, auto) minmax(210px, auto) minmax(calc(var(--deck-eq-min) + var(--deck-loud-min) + var(--deck-gap)), 1fr);
     padding: 0.75rem 0.9rem;
     overflow: hidden;
   }
 
   .intensity-block,
   .tone-shape-block,
+  .deck-tone-target,
   .equalizer-block,
   .loudness-target-block {
     min-height: 0;
@@ -5152,7 +5204,12 @@ button.primary:disabled {
   }
 
   .knobs-row {
-    grid-template-columns: minmax(150px, auto) minmax(260px, auto) minmax(360px, 1fr) minmax(190px, 220px);
+    /* The Equalizer's old 360 px floor drops to the 280 px plot floor so
+       Loudness Target can take its 240 px (plan L6). */
+    --deck-eq-min: var(--deck-eq-floor);
+    --deck-loud-min: 190px;
+    --deck-loud-max: 220px;
+    grid-template-columns: minmax(150px, auto) minmax(260px, auto) minmax(calc(var(--deck-eq-min) + var(--deck-loud-min) + var(--deck-gap)), 1fr);
     padding: 0.95rem 1.15rem;
   }
 
@@ -5287,8 +5344,11 @@ button.primary:disabled {
   }
 
   .knobs-row {
-    grid-template-columns: minmax(104px, auto) minmax(190px, auto) minmax(230px, 1fr) minmax(130px, 150px);
-    gap: 0.48rem;
+    --deck-gap: 0.48rem;
+    --deck-eq-min: 230px;
+    --deck-loud-min: 130px;
+    --deck-loud-max: 150px;
+    grid-template-columns: minmax(104px, auto) minmax(190px, auto) minmax(calc(var(--deck-eq-min) + var(--deck-loud-min) + var(--deck-gap)), 1fr);
     padding: 0.55rem 0.62rem;
   }
 
@@ -5335,8 +5395,11 @@ button.primary:disabled {
      knobs overlapped each other (owner screenshot 2026-08-19). Clamp the
      dials and give each block a real minimum column. */
   .knobs-row {
-    grid-template-columns: minmax(112px, auto) minmax(196px, auto) minmax(230px, 1fr) minmax(160px, 190px);
-    gap: 0.75rem;
+    --deck-gap: 0.75rem;
+    --deck-eq-min: 230px;
+    --deck-loud-min: 160px;
+    --deck-loud-max: 190px;
+    grid-template-columns: minmax(112px, auto) minmax(196px, auto) minmax(calc(var(--deck-eq-min) + var(--deck-loud-min) + var(--deck-gap)), 1fr);
   }
   .intensity-block .knob-vis { max-width: 100px; }
   .tone-shape-knobs { gap: 0.45rem; }
@@ -6780,7 +6843,8 @@ button.primary.std-create-master {
 .std-delivery-change:hover,
 .std-add-track:hover,
 .std-reanalyze-track:hover,
-.panel-reset-button:hover {
+.panel-reset-button:hover,
+.smart-match-pill:hover:not(:disabled):not([aria-expanded="true"]) {
   background: rgba(255, 255, 255, 0.07);
   border-color: var(--border-strong);
   color: var(--text-0);
@@ -7123,6 +7187,47 @@ button.primary.std-create-master {
 .eq-grid-major { stroke: rgba(132, 154, 205, 0.12); }
 .eq-zero-line { stroke: rgba(236, 240, 250, 0.28); stroke-width: 1; }
 .eq-label { fill: rgba(158, 176, 214, 0.55); }
+
+/* Smart Match bars on the deck's EQ graph (advanced layout plan L10): the
+   outline is the gap to the reference, the solid bar is what the match
+   closes; cuts amber, boosts blue, like the curve. Off, outlines only,
+   dimmed. A capped band ends in the strip's amber cap mark. */
+.eq-sm-bars.is-off { opacity: 0.45; }
+.eq-sm-gap {
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.eq-sm-gap.is-boost {
+  stroke: var(--eq-boost);
+  fill: color-mix(in srgb, var(--eq-boost) 8%, transparent);
+}
+.eq-sm-gap.is-cut {
+  stroke: var(--eq-cut);
+  fill: color-mix(in srgb, var(--eq-cut) 8%, transparent);
+}
+.eq-sm-closed.is-boost { fill: var(--eq-boost); fill-opacity: 0.5; }
+.eq-sm-closed.is-cut { fill: var(--eq-cut); fill-opacity: 0.5; }
+.eq-sm-cap-halo {
+  stroke: rgba(8, 12, 20, 0.95);
+  stroke-width: 4;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.eq-sm-cap {
+  stroke: #f0c060;
+  stroke-width: 2;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.eq-sm-value {
+  fill: var(--text-0);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  paint-order: stroke;
+  stroke: rgba(8, 12, 20, 0.9);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
 
 .eq-response-line-boost {
   stroke: var(--eq-boost);
@@ -8569,3 +8674,550 @@ button.chain-stage:hover .chain-stage-label { color: var(--text-0); }
 .std-track-item > .std-track-row {min-width:0; flex:1;}
 
 .analysis-remaining { margin:.35rem 1rem; font-size:.7rem; color:var(--text-2); }
+
+/* ------------------------------------------------------------------------
+   Smart Match (plan Slice 7). Standard: the right half of the Intensity /
+   Loudness pair stacks Loudness over a compact Smart Match card. Loudness
+   keeps its options at full size and only gives up the empty space it had
+   around them; the card's result line is capped so it always fits at the
+   1360x740 minimum (the full line is on hover, to screen readers, and in
+   Advanced).
+   ------------------------------------------------------------------------ */
+.std-pair-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--std-col-gap);
+  min-height: 0;
+  /* A grid item's automatic minimum is its content width; without this the
+     card's single-line header would widen this column and squeeze Intensity. */
+  min-width: 0;
+}
+.std-pair-side > .std-step-loudness { flex: 1 0 auto; }
+.std-steps .std-pair-side > .std-step { animation-delay: 180ms; }
+.std-pair .std-pair-side .std-step-loudness .std-seg { gap: 0.35rem; }
+.std-steps .std-smart-match {
+  /* Loudness never gives up its natural height; this card takes what is
+     left and clips its own line before it could squeeze the options. */
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  /* The pair's bottom edge sits just past a 740px window; the extra bottom
+     padding keeps the result line inside the window. */
+  padding: 0.3rem 1rem 0.6rem 1.25rem;
+  gap: 0;
+}
+.std-smart-match .smart-match-row { gap: 0.15rem; }
+.std-smart-match .smart-match-head { min-height: 24px; }
+.std-smart-match .smart-match-line { line-height: 1.25; }
+
+.smart-match-row,
+.ags-row { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.smart-match-head,
+.ags-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 26px;
+}
+.smart-match-label,
+.ags-label,
+.smart-match-pill-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex: none;
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+.smart-match-label::before,
+.ags-label::before {
+  content: "";
+  flex-shrink: 0;
+  width: 3px;
+  height: 13px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 65%, transparent);
+}
+.smart-match-beta,
+.ags-beta {
+  font-size: 0.58rem;
+  letter-spacing: 0.08em;
+  padding: 0.04rem 0.38rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  color: #8fb2ff;
+  font-weight: 700;
+}
+.smart-match-controls,
+.ags-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.smart-match-choose,
+.smart-match-change {
+  flex: none;
+  font-size: 0.72rem;
+  padding: 0.22rem 0.6rem;
+  min-height: 24px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-0);
+  cursor: pointer;
+}
+.smart-match-choose:hover:not(:disabled),
+.smart-match-change:hover:not(:disabled) { border-color: var(--accent); }
+.smart-match-choose:disabled,
+.smart-match-change:disabled { opacity: 0.45; cursor: default; }
+.smart-match-name {
+  flex: 0 1 auto;
+  min-width: 2.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.72rem;
+  color: var(--text-0);
+  border-radius: 4px;
+}
+.smart-match-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.smart-match-switch,
+.ags-switch {
+  flex: none;
+  position: relative;
+  width: 30px;
+  height: 18px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-inset);
+  cursor: pointer;
+}
+.smart-match-switch[aria-checked="true"],
+.ags-switch[aria-checked="true"] {
+  background: color-mix(in srgb, var(--accent) 70%, transparent);
+  border-color: var(--accent);
+}
+.smart-match-switch-knob,
+.ags-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text-0);
+  transition: transform 160ms ease;
+}
+.smart-match-switch[aria-checked="true"] .smart-match-switch-knob,
+.ags-switch[aria-checked="true"] .ags-switch-knob { transform: translateX(12px); }
+.smart-match-switch:disabled,
+.ags-switch:disabled { opacity: 0.45; cursor: default; }
+.smart-match-remove {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-1);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.smart-match-remove:hover:not(:disabled) { border-color: var(--border); color: var(--text-0); }
+.smart-match-line {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.3;
+  color: var(--text-1);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  /* Two lines fit beside Loudness at the 1360x740 minimum without touching
+     its options; a longer line ends in an ellipsis, and the full line is on
+     hover, read by screen readers, and shown in Advanced. Taller windows
+     have room for four. */
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+@media (min-height: 860px) {
+  .smart-match-line { -webkit-line-clamp: 4; line-clamp: 4; }
+}
+.smart-match-line.is-pending { opacity: 0.7; }
+@media (prefers-reduced-motion: reduce) {
+  .smart-match-switch-knob,
+  .ags-switch-knob { transition: none; }
+}
+
+/* Advanced: the card (the full line, the strip and the slider), shown in the
+   Equalizer pill's popover. The controls take their own row under the label,
+   as they did in the rail. */
+.smart-match-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.smart-match-card .smart-match-head {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.35rem;
+}
+.smart-match-card .smart-match-controls { justify-content: flex-start; }
+.smart-match-card .smart-match-name { flex: 1 1 auto; }
+.smart-match-card .smart-match-line {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  overflow: visible;
+}
+.smart-match-strip {
+  width: 100%;
+  margin-top: 0.5rem;
+  border-collapse: collapse;
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-1);
+}
+.smart-match-strip th,
+.smart-match-strip td {
+  padding: 0.18rem 0.15rem;
+  text-align: center;
+  font-weight: 500;
+}
+.smart-match-strip thead th { color: var(--text-2); font-weight: 600; font-size: 0.64rem; }
+.smart-match-strip tbody th { text-align: left; color: var(--text-2); font-weight: 600; }
+.smart-match-strip td.is-capped { color: #f0c060; }
+.smart-match-card .adv-field { margin-top: 0.45rem; }
+
+/* Smart Match in Advanced (advanced layout plan L8), restyled after the
+   owner's look as a sibling of the Auto gain staging head row: a flat header
+   button at the deck's control radius, no border at rest, the icon-button
+   hover and focus treatment (grouped with .panel-reset-button above), a
+   state dot, the label in the deck's small caps (grouped with the gain
+   staging label below) and the same Beta tag; with a reference, the name and
+   the amount in normal case, dimmer than the label. No taller than the
+   header's reset button, so the plot keeps its height. */
+.smart-match-pill-anchor {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  margin-left: auto;
+  border-radius: var(--radius-sm);
+}
+.smart-match-pill-anchor:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+.smart-match-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  max-width: 100%;
+  height: 20px;
+  padding: 0 0.4rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-1);
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 90ms, color 90ms, background 90ms;
+}
+.smart-match-pill[aria-expanded="true"] {
+  border-color: rgba(111, 163, 255, 0.45);
+  background: rgba(111, 163, 255, 0.12);
+}
+.smart-match-pill:disabled { opacity: 0.45; cursor: default; }
+/* Measuring: the old pill's pending fade and progress cursor, and the
+   session dot's busy throb on a warm ring. */
+.smart-match-pill[aria-busy="true"] { opacity: 0.7; cursor: progress; }
+.smart-match-pill-dot {
+  flex: none;
+  box-sizing: border-box;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid var(--text-2);
+  background: transparent;
+}
+.smart-match-pill[data-dot="on"] .smart-match-pill-dot {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.smart-match-pill[data-dot="partial"] .smart-match-pill-dot {
+  border-color: var(--accent-warm);
+  background: var(--accent-warm);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent-warm) 55%, transparent);
+}
+.smart-match-pill[data-dot="busy"] .smart-match-pill-dot {
+  border-color: var(--accent-warm);
+  animation: busy-pulse 1s ease-in-out infinite;
+}
+.smart-match-pill-label-short { display: none; }
+.smart-match-pill-name,
+.smart-match-pill-amount {
+  font-size: 0.66rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-2);
+}
+.smart-match-pill-name {
+  flex: 0 1 auto;
+  min-width: 3rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.smart-match-pill-amount {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+/* A narrow header (SmartMatchPill measures it): first the Beta tag goes,
+   then the name, then the label shortens to MATCH. The amount stays. */
+.smart-match-pill:is([data-fit="1"], [data-fit="2"], [data-fit="3"]) .smart-match-beta,
+.smart-match-pill:is([data-fit="2"], [data-fit="3"]) .smart-match-pill-name,
+.smart-match-pill[data-fit="3"] .smart-match-pill-label-full { display: none; }
+.smart-match-pill[data-fit="3"] .smart-match-pill-label-short { display: inline; }
+/* The result line, above the header (never over the plot). Portalled and
+   fixed, so the deck's clipping cannot cut it; SmartMatchPill places it. */
+.smart-match-pill-tip {
+  position: fixed;
+  z-index: var(--z-dropdown);
+  top: 0;
+  left: 0;
+  width: max-content;
+  max-width: min(18rem, calc(100vw - 16px));
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--bg-1);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+  color: var(--text-1);
+  font-size: 0.66rem;
+  font-weight: 400;
+  line-height: 1.35;
+  white-space: normal;
+  pointer-events: none;
+  animation: smart-match-tip-in 120ms ease both;
+}
+@keyframes smart-match-tip-in {
+  from { opacity: 0; transform: translateY(2px); }
+  to { opacity: 1; transform: none; }
+}
+/* The popover: fixed, so it costs the deck no height and the deck's clipping
+   does not reach it; SmartMatchPill places it inside the window. */
+.smart-match-popover {
+  position: fixed;
+  z-index: var(--z-dropdown);
+  top: 0;
+  left: 0;
+  width: min(22rem, calc(100vw - 16px));
+  overflow-y: auto;
+  padding: 0.6rem 0.75rem 0.65rem;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  /* Opaque: the console underneath must not show through the table. */
+  background: linear-gradient(180deg, #1e2432 0%, #0e1119 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 18px 44px -14px rgba(0, 0, 0, 0.85),
+    0 4px 12px -4px rgba(0, 0, 0, 0.6);
+  text-align: left;
+}
+.smart-match-popover:focus { outline: none; }
+@media (prefers-reduced-motion: reduce) {
+  .smart-match-pill-tip { transition: none; }
+}
+
+/* Auto gain staging (Beta) in the deck's Loudness Target block (advanced
+   layout plan L2 to L5). The block's own label, number and select keep their
+   place at the top; the gain staging slot takes the rest of the block's
+   height and adds none of its own (`contain: size`), so the deck never grows
+   for it. Off it is one row; on, the line takes the whole lines that fit
+   (AutoGainStagingRow measures them) and the tabs sit on the block's floor. */
+.loudness-target-block.has-ags {
+  justify-content: flex-start;
+  gap: 0.35rem;
+}
+/* Tidy-up after the owner's look: with the gain staging row under it, the
+   select spans the block, so its edges line up with the hairline and the
+   row (it stopped at 220 px inside a 240 px block). */
+.loudness-target-block.has-ags .loudness-profile-select { max-width: none; }
+/* The hairline sits midway: the block's 0.35rem gap above, 0.35rem below. */
+.ags-slot {
+  flex: 1 1 0;
+  align-self: stretch;
+  min-height: calc(18px + 0.35rem + 1px);
+  contain: size;
+  border-top: 1px solid var(--hairline);
+  padding-top: 0.35rem;
+}
+.ags-slot .ags-row {
+  position: relative;
+  height: 100%;
+  gap: 0.2rem;
+}
+.ags-slot .ags-head {
+  min-height: 18px;
+  gap: 0.4rem;
+  border-radius: 4px;
+}
+.ags-slot .ags-head:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+/* The deck's sub-rows share one type: the gain staging head and the Smart
+   Match header control (the block labels carry the accent tick). */
+.ags-slot .ags-label,
+.smart-match-pill-label {
+  gap: 0.35rem;
+  font-size: 0.6rem;
+  letter-spacing: 0.08em;
+}
+.ags-slot .ags-label::before { display: none; }
+.ags-slot .ags-beta,
+.smart-match-pill .smart-match-beta {
+  font-size: 0.52rem;
+  padding: 0 0.3rem;
+}
+.ags-slot .ags-switch {
+  width: 26px;
+  height: 16px;
+}
+.ags-slot .ags-switch-knob {
+  width: 10px;
+  height: 10px;
+}
+.ags-slot .ags-switch[aria-checked="true"] .ags-switch-knob { transform: translateX(10px); }
+.ags-line {
+  margin: 0;
+  font-size: 0.66rem;
+  line-height: 1.3;
+  color: var(--text-1);
+  text-align: left;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--ags-line-clamp, 2);
+  line-clamp: var(--ags-line-clamp, 2);
+  overflow: hidden;
+  flex: none;
+}
+.ags-line.is-pending { opacity: 0.7; }
+/* Not one whole line fits (only in windows narrower than the supported
+   1360 px at the console heights, such as 1280x820): the line
+   leaves the layout but stays the live status for assistive technology,
+   like .sr-only, and its text is the tooltip. */
+.ags-line[data-clamped-away] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+.ags-priority {
+  margin-top: auto;
+}
+.ags-priority-options {
+  grid-template-columns: repeat(2, 1fr);
+  margin: 0;
+}
+/* Compact tabs: the deck's shortest console size (820 px tall) keeps one
+   whole line of status above them. */
+.ags-slot .ags-priority-options {
+  padding: 2px;
+}
+.ags-slot .ags-priority-options .compressor-mode-tab {
+  padding: 0.1rem 0.3rem;
+  font-size: 0.6rem;
+  line-height: 1.2;
+}
+/* V11 (since-beta verification): at 1700 px wide and up, below 960 px tall,
+   the console's base rule gives the deck its 145 px floor, and the block
+   above had no room for one line of the status while the switch is on. In
+   that band (the existing breakpoint, so the block changes with the rest of
+   the console) the block's label and loudness share one header row, as the
+   Equalizer's label and its control do, the number a size smaller so
+   `-23.0 LUFS` fits beside the label, and the spacing tightens a little. One
+   line of the status then shows at every console size; the deck's height
+   and the rail are unchanged. Applies with the gain staging row only, off
+   or on, so the switch never moves the block's top half. */
+@media (min-width: 1700px) and (min-height: 820px) and (max-height: 959px) {
+  .loudness-target-block.has-ags {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    column-gap: 0.4rem;
+    row-gap: 0.3rem;
+  }
+  .loudness-target-block.has-ags > .section-label {
+    grid-column: 1;
+    align-self: center;
+    white-space: nowrap;
+  }
+  .loudness-target-block.has-ags > .loudness-readout {
+    grid-column: 2;
+    align-self: center;
+  }
+  .loudness-target-block.has-ags .loudness-number { font-size: 1.2rem; }
+  .loudness-target-block.has-ags > .loudness-profile-select,
+  .loudness-target-block.has-ags > .ags-slot { grid-column: 1 / -1; }
+  .loudness-target-block.has-ags .ags-slot { padding-top: 0.3rem; }
+  .loudness-target-block.has-ags .ags-row { gap: 0.15rem; }
+  .loudness-target-block.has-ags .ags-priority-options { padding: 1px; }
+}
+/* The head row's tooltip: the full line, above the row and inside the deck,
+   on hover and keyboard focus, whenever any of it is not on screen. */
+.ags-tip {
+  position: absolute;
+  z-index: 20;
+  bottom: calc(100% + 0.35rem);
+  right: 0;
+  width: max-content;
+  max-width: 100%;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--bg-1);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+  color: var(--text-1);
+  font-size: 0.66rem;
+  line-height: 1.35;
+  text-align: left;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(2px);
+  transition: opacity 120ms ease, transform 120ms ease, visibility 120ms;
+}
+.ags-row:is(.is-collapsed, [data-truncated]) > :is(.ags-head:hover, .ags-head:focus-within, .ags-line:hover) ~ .ags-tip {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ags-tip { transition: none; }
+}
+.smart-match-caption {
+  margin: 0.3rem 0 0;
+  font-size: 0.68rem;
+  line-height: 1.35;
+  color: var(--text-2);
+}

@@ -181,6 +181,9 @@ What deliberately does not adapt today:
   (see `docs/OPEN_THREADS_AND_DECISIONS.md`, 2026-08-25 block).
 - Phase-B per-window confidence gating is built but OFF by default,
   pending the owner calibration sitting.
+- Smart Match (below) is the one reference-matched tone layer, and it is
+  opt-in per song. It sits on top of the preset and leaves the preset's own
+  voicing unchanged.
 
 Adaptive Compressor (decided 2026-06-12): per-band track-aware compression
 with transient protection and already-mastered stand-down is **built,
@@ -190,6 +193,110 @@ code but is not current listening behavior; do not enable it or describe it
 as active. Note the distinction: the Tier-1 guardrail restraint described
 under Compressor Canon below IS active today; the per-band adaptive
 processing is what stays disabled.
+
+## Smart Match (Beta)
+
+Smart Balance (automatic tone fixing) was dropped, and Smart Match (the user
+picks a reference song) replaces it. This was approved on the planning
+session's recommendation at Checkpoint A, 2026-11-24. The plan is
+`docs/plans/2026-11-24-smart-match-execution-plan.md`, and the evaluation is
+`docs/reviews/2026-11-24-smart-match-evaluation.md`.
+
+The user picks a released song they want this track to sit next to. YES Master
+measures both songs with the same six-band meter, then moves the track's tone
+part of the way toward the reference with one small corrective EQ ahead of
+the compressor and limiter.
+
+- **Off until the user picks a reference.** A song with no reference renders
+  bit-identically to one made before Smart Match existed.
+- **Tone only.** Loudness, dynamics and stereo width are not matched, and the
+  Advanced strip says so.
+- **Bounded.** By default it closes 50% of the gap (Match amount, in Advanced).
+  No band moves more than a 4 dB cut or a 3 dB boost, and moves under 0.3 dB
+  are skipped. Do not raise the caps or the default amount without an owner
+  decision.
+- **Truthful.** The result line, the Advanced strip and the export receipt
+  report the corrections the chain actually used.
+- **Known limitation.** The end-to-end gate G6 failed as written and was
+  accepted with a documented limitation. The moves are applied before the
+  compressor and limiter, so on loud, heavily limited material the change
+  measured on the finished master can be smaller than the move shown. The EQ
+  stage itself does what is asked. The Advanced strip's second caption says so.
+- **Where it lives.** Standard has one row under Loudness: the label, a Beta
+  tag, the reference controls and a result line. In Advanced it sits beside
+  the Equalizer it shapes: a header control in the Equalizer header shows
+  the state, the reference and the amount, its popover holds the same row, a
+  six-band strip (the gap
+  to the reference and how much of it is closed) and the Match amount slider,
+  and the Equalizer graph draws the gap and the closed part as bars.
+- **Per song, never per preset.** Saving a preset never stores a reference,
+  and applying a preset keeps the song's reference.
+- **Standard-managed.** The reference and its switch survive Standard's resets
+  and Advanced's Reset all. A non-default Match amount is an Advanced edit,
+  and those resets put it back to 50%.
+- **Track Master only.** In Album mode it is disabled, with an explanation.
+  It is not on mobile or in the browser try-it.
+- **Refusals.** A reference is refused only when it can't be measured: under
+  30 seconds, silent, unreadable, or a sample rate too low for the air band.
+  Mono references are accepted.
+
+## Auto Gain Staging (Beta)
+
+Two automatic gains, so a song is limited only as much as the chosen loudness
+needs. The plan is
+`docs/plans/2026-11-24-auto-gain-staging-execution-plan.md`. The engine
+evaluation (Checkpoint B) is
+`docs/reviews/2026-11-25-auto-gain-staging-evaluation.md`, and the Phase C
+note (Checkpoint C) is `docs/reviews/2026-11-25-auto-gain-staging-phase-c.md`.
+
+- **Level in.** Before the Style's EQ, compressor and saturation, the song is
+  brought to the level the Styles were voiced at: the owner's reference song,
+  `It’s a coat-original-test.wav`, whose level in is exactly 0.0 dB. The rule
+  is `min(−12.33 LUFS − the song's loudness, −1.88 dBTP − its true peak)`,
+  within ±24 dB.
+- **Limiter drive.** After the Style and just before the limiter, only as much
+  gain as the loudness target needs. The drive is chosen on the delivered
+  loudness, after the export's sample-rate conversion and its final checks.
+  The existing landing and peak protection stay the last, exact step.
+- **Off by default.** It is a switch in Advanced, in the Loudness Target block
+  beside the loudness it serves, with a Beta tag. Off, or
+  inert (no loudness target, Album mode, or no usable measurement), the chain
+  and its renders are bit-identical to before the feature. Turning it on by
+  default, raising the clean limit or moving the reference level needs an
+  owner decision.
+- **Clean limit and Loudness priority.** With priority **Clean** (the
+  default) it never takes more than 6 dB off the loudest peak automatically:
+  it stops there and says what loudness it reached. **Reach target** goes
+  past the clean limit; the existing export checks still apply. Some songs cannot
+  reach a loud target at all under the ceiling, because the export's final
+  true-peak check holds them down; Reach target then stops and says so. It
+  keeps the loudest result it found, with the least limiting that reaches
+  it, and never stops short of where Clean would go.
+- **Truthful.** The Advanced line and the export receipt show the gains and
+  the limiting the chain used. Audition resolves the gains with the export's
+  own resolution, so the line, what you hear and the export agree.
+- **Waits.** Each new combination of settings is resolved over the whole song
+  before the line settles. With priority Clean, a fast estimate plays first:
+  on the office PC within about 0.8–1.2 s on a 2-minute song, 1.4–1.5 s on a
+  4-minute song and 2.2–4.4 s on a 7-minute song, while the line adds
+  ` · refining…`. The exact result follows in about 9–12 s, 16–17 s and
+  29–47 s, and changes what plays only when the two differ by 0.3 dB or more.
+  Reach target has no fast estimate: it waits for the exact result (about
+  4 s, 7 s and 13 s after a switch from Clean). Returning to settings already
+  resolved takes under 0.2 s. Playback keeps going meanwhile, with level in
+  applied and the drive held. With `Preview LUFS` on, the estimate first
+  plays at the level it predicts for itself, never louder than with
+  `Preview LUFS` off, until its real preview level is measured (about
+  4.5–18 s on those songs in the release build); on bright songs it can play
+  up to about 1.7 dB too loud until then, and the exact numbers arrive later
+  than without it. With `Volume Match` on, the estimate is matched from the
+  start.
+- **Works with Smart Match** and does not change its decisions.
+- **Track Master only.** Album mode shows it disabled, with an explanation.
+  It is not on mobile or in the browser try-it.
+- **Known limits.** Its quiet test material was classical and piano heavy,
+  so nothing yet establishes how it treats a typical unmastered band mix.
+  Whether it sounds better is the owner's hand test.
 
 ## Compressor Canon
 
@@ -351,7 +458,8 @@ Strategy detail: `docs/plans/2026-06-30-launch-plan.md`; execution sequencing:
 ## Deferred
 
 - Store-style distribution (Microsoft Store; Mac App Store skipped).
-- New reference-track UX.
+- Reference-track work beyond Smart Match (Beta): matching loudness, dynamics
+  or width; built-in references; time-varying or finer-than-six-band matching.
 - Major Album Master dashboard/report expansion.
 - Further subjective preset retuning beyond the 2026-06-22 "85% lean", without
   fresh listening notes.

@@ -22,6 +22,13 @@ Important frontend helpers:
 - `src/lib/export-location.ts` tracks last-used export folders and path helpers.
 - `src/lib/shortcuts.ts` is the one keyboard-shortcut catalogue (handlers,
   the `?` overlay and Help all read it).
+- `src/lib/smart-match.ts` words Smart Match from the backend readout (the
+  locked copy, the view state, and the per-edit settings helpers).
+  `src/components/SmartMatchRow.tsx` renders the Standard row and the
+  Advanced card. `useTrackMaster` owns the pick (file dialog, then
+  `measure_smart_match_reference`), the superseded-pick counter, the refusal
+  and the last-readout-while-pending state. Every number shown comes from the
+  readout; the frontend never recomputes a correction.
 
 ## Rust Backend
 
@@ -48,6 +55,31 @@ Important frontend helpers:
   app-data (`prepare_demo_track`); swap the generator for a bundled file
   without changing the command's contract.
 - `src-tauri/src/types.rs` defines shared command/data contracts.
+- `src-tauri/src/smart_match.rs` is Smart Match's decision and realization:
+  `decide_for_settings` turns the stored reference and the track's six-band
+  profile into per-band corrections (amount, caps, dead zone, fade, partial
+  flag), and `realize` fits those corrections onto the 7-band EQ plus one
+  corrective 140 Hz peak. The same decision feeds the chain, the readout
+  (`readout_for_settings`) and the receipt (`receipt_digest`), so all three
+  agree by construction. `smart_match_reference.rs` measures a chosen file
+  with the track analysis's own decoder and six-band meter, and
+  `smart_match_typical_shape.rs` is generated from the committed reference
+  statistics.
+- `src-tauri/src/gain_staging.rs` is auto gain staging (Beta): level in from
+  the source's measured loudness and true peak, and the limiter-drive search
+  on the delivered loudness. `render_export` runs the Style stages once,
+  then limiter passes over that signal (each through the post-limiter stages,
+  the export's sample-rate conversion and its qualified finalizer) and keeps
+  the last pass as the delivered audio. Reach target's peak-check stop is the
+  exception: it delivers its best pass (the loudest, or the lightest within
+  0.1 LU of it), rendered once more, and its peak check never fires below the
+  material's clean cap (`DriveSearch::delivered_pass`,
+  `DriveSearch::with_peak_check_floor`). A test pins the delivered audio
+  bit-identical to a chain built from the resolved gains. The gains live in
+  `AdvancedSettings::gain_staging_resolved`, backend-only (`serde(skip)`),
+  and the chain applies them only through
+  `MasteringSettings::active_gain_staging`, so off or inert is bit-identical.
+  The receipt line comes from the same resolved values (`receipt_digest`).
 - `src-tauri/src/album_render.rs` is the active album render path
   (`render_album_plan_impl`), invoked by the `render_album_plan` command in
   `engine.rs`. `album.rs` is the separate album *planner*; the two are
@@ -120,6 +152,32 @@ sinks. Rodio's stream helper hides its internal format fallback. Callback errors
 set a flag handled by the existing device-loss path on the control thread.
 Signal-chain indicators use backend-resolved stage activity rather than copied
 frontend preset tables.
+Auto gain staging (Beta) resolves on the same preview worker, before its
+Volume Match and landing measurements, with the export's own resolution
+(`gain_staging::resolve_preview`). `audio/gain_staging_live.rs` keeps the
+resolutions in a bounded cache keyed by file, modification time and the
+settings without resolved gains; the audio command thread only `try_lock`s
+it, so it never waits on a worker. While a resolution is pending, the chain
+plays level in from the analysis (stored in the profile store) and holds the
+limiter drive it already applies (contract rule 8). A superseded resolution
+is cancelled and never stored. With priority Clean, the worker first plays
+a fast estimate (Slice 8, `gain_staging::estimate_preview`: the same search
+on parallel chunks on the shared peak-measurement thread budget, its final
+check emulated from the lowpass half of the qualified peak meter), then the
+exact result, which replaces it only when the drives differ by 0.3 dB or
+more (`gain_staging_live::audition_gains`). With a preview level in use, the
+estimate carries the landing it predicts for itself (`gain_staging::Estimate`,
+never a boost), which the audio thread applies to exactly those settings
+from a one-slot store, never the measurement caches, while their real landing
+is pending; the worker measures the estimate chain's real landing before the
+exact search, so an exact result that keeps the estimate's gains reuses it,
+and the estimate's Volume Match gain is measured at once. Reach target has no estimate.
+Exports never use it. The research readings behind the
+`gain-staging-research` feature are never in a release build. The
+`auto_gain_staging_readout` command
+resolves the selected song in the background on the same permit and cache,
+and `auto-gain-staging:status` carries the loaded song's live line,
+`Measuring` while pending.
 
 ## Signal-Chain Direction
 
@@ -134,7 +192,11 @@ The mastering chain, as implemented in `MasteringChain::process_frame_inplace`
 
 1. Decode/source PCM.
 2. Input gain.
-3. Preset/tone EQ (7 bands).
+3. Preset/tone EQ (7 bands), then the Warmth and Presence/Air shelves.
+   Smart Match adds its corrections to the 7 band gains and places its
+   corrective 140 Hz peak in whichever shelf slot is idle, or in a stage of
+   its own when the user has both shelves in use. With no reference this
+   step is unchanged, bit for bit.
 4. Creative/preset multiband compression.
 5. Transient shaping.
 6. Stereo width (M/S) — applied before saturation so the non-linear stage

@@ -19,6 +19,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { launchHeadless, runtimeStamp } from "./lib/headless-browser.mjs";
 import { advancedLabelProbe } from "./lib/advanced-label-probe.mjs";
+import { readLayoutExtents } from "./measure-advanced-layout.mjs";
 
 // Audit A-02: the committed axe-core build (pinned by the lockfile) is the
 // scanner — never a CDN copy, so the gate is reproducible offline.
@@ -54,11 +55,28 @@ const forceFailScenario = option("--force-fail");
 // A scan that only ever passes proves nothing about the gate.
 const forceAxeFailScenario = option("--force-axe-fail");
 
+// Development convenience: `--only label[,label]` runs just those scenarios
+// (matched by label). The coverage matrices below are then skipped, so a
+// filtered run can never stand in for the lane; verify:headless never passes it.
+const onlyLabels = option("--only")?.split(",").filter(Boolean) ?? null;
+
 // The supported minimum desktop size is 1360x740 (APP_BEHAVIOR.md, resolved
 // 2026-07-08). Every scenario is checked there as well as at a common laptop
 // size, because "fits at 1440x900" has never been the interesting question.
 const MIN_DESKTOP = [1360, 740];
 const LAPTOP = [1440, 900];
+// The owner's working size (advanced-layout relocation plan, 2026-11-30).
+// His screenshot reads 1760x990, but main's own right rail already scrolls
+// 135 px there in the preview, so (plan rule) the gate size is the smallest
+// 1760-wide height where main does not scroll. 1760x990 stays covered as
+// OWNER_SCREENSHOT, where the layout gates compare against main's scroll.
+const OWNER_DESK = [1760, 1125];
+const OWNER_SCREENSHOT = [1760, 990];
+// V11 (since-beta verification): the shortest console height at 1700 px wide
+// and up, where the deck sits at its 145 px floor and the gain staging line
+// once had no room. Gated like the others against main's numbers.
+const CONSOLE_SHORT = [1760, 820];
+const CONSOLE_SHORT_WIDE = [1920, 820];
 
 // U10(c) reachability targets. The two the unit names explicitly, because both
 // live at the far end of a scroll container in a short viewport: Delivery
@@ -77,6 +95,98 @@ const EXPORT_MASTER = {
   label: "Export action",
   selector: "button.right-rail-export",
 };
+const CREATE_MASTER = {
+  label: "Create Master button",
+  selector: "button.std-create-master",
+};
+
+// Smart Match (plan Slice 7). The preview mock answers with fixed gaps and the
+// same visible rules as the backend (50% amount, 4 dB cut / 3 dB boost caps,
+// 0.3 dB dead zone), so these sentences are the locked copy applied to them.
+const SMART_MATCH_REFERENCE = "Warm Reference (browser preview)";
+const SMART_MATCH_APPLIED =
+  `Matching "${SMART_MATCH_REFERENCE}": cleared 1.3 dB of mud, tamed 1.2 dB of boom, added 0.8 dB of air.`;
+const SMART_MATCH_OFF = `Match to "${SMART_MATCH_REFERENCE}" is off.`;
+const SMART_MATCH_PARTIAL =
+  'Matching "Far Reference (browser preview)": tamed 4.0 dB of boom, cleared 3.0 dB of mud, ' +
+  "added 3.0 dB of presence. Your reference is very different from this track, so the match is partial.";
+const SMART_MATCH_CAPTIONS = [
+  "Tone only. Loudness and width are not matched.",
+  "Moves are applied before the compressor and limiter, so the final change can be smaller on loud material.",
+];
+const SMART_MATCH_SWITCH = {
+  label: "Smart Match switch",
+  selector: 'button.smart-match-switch[role="switch"]',
+};
+// Advanced layout plan (2026-11-30): in Advanced, Smart Match is a pill in the
+// Equalizer header (it keeps the jump anchor) whose popover holds the card.
+const SMART_MATCH_PILL = {
+  label: "Smart Match pill (Advanced, Equalizer header)",
+  selector: ".equalizer-block-head #jump-smart-match",
+};
+const SMART_MATCH_AMOUNT = {
+  label: "Match amount slider (popover)",
+  selector: '.smart-match-popover input[type="range"][aria-label="Match amount"]',
+};
+const SMART_MATCH_POPOVER_SWITCH = {
+  label: "Smart Match switch (popover)",
+  selector: '.smart-match-popover button.smart-match-switch[role="switch"]',
+};
+const SMART_MATCH_GRAPH_CAPTION =
+  "On the graph, the outline is the gap and the solid bar is what was closed.";
+const SMART_MATCH_MEASURING = "Listening to your reference…";
+
+// Auto gain staging (Beta, plan Slice 6). The preview mock answers with fixed,
+// plausible gains; these sentences are the locked copy applied to them.
+const AGS_LIMITING_LINE =
+  "Level in −2.4 dB · limiter drive +2.6 dB · limiting up to 1.8 dB.";
+const AGS_STOPPED_LINE =
+  "Reached −10.4 LUFS of −9.0. Going louder needs more than 6 dB of limiting.";
+const AGS_REACH_LINE =
+  "Level in −2.4 dB · limiter drive +7.8 dB · limiting up to 8.6 dB.";
+const AGS_OFF_LINE =
+  "Sets the level for this song automatically, so it is limited only as much as your loudness needs.";
+const AGS_SWITCH = {
+  label: "Auto gain staging switch",
+  selector: 'button.ags-switch[role="switch"]',
+};
+const AGS_PRIORITY = {
+  label: "Loudness priority",
+  selector: '.ags-priority-options[role="radiogroup"]',
+};
+const AGS_LINE = {
+  label: "Auto gain staging line (Loudness Target)",
+  selector: ".loudness-target-block .ags-line",
+};
+const AGS_MEASURING_LINE = "Measuring this song…";
+const AGS_ALBUM_LINE = "Auto gain staging applies to Track Master, not Album renders.";
+const SMART_MATCH_ALBUM_LINE = "Smart Match applies to Track Master, not Album renders.";
+const SMART_MATCH_NONE_LINE = "Pick a song you want this track to sit next to.";
+
+// Advanced layout plan gates R1 to R3: main's numbers, measured by
+// scripts/measure-advanced-layout.mjs from main 5a18eaf at the same sizes.
+const MAIN_LAYOUT_BASELINE = JSON.parse(
+  await readFile("docs/reviews/evidence/2026-11-30-advanced-layout/main-5a18eaf.json", "utf8"),
+);
+const LAYOUT_VIEWPORTS = [MIN_DESKTOP, LAPTOP, OWNER_DESK, OWNER_SCREENSHOT, CONSOLE_SHORT, CONSOLE_SHORT_WIDE];
+// Every state the plan names, each measured at every layout viewport.
+const EXPECTED_LAYOUT_STATES = [
+  "idle",
+  "sm-measuring",
+  "ags-measuring",
+  "both-in-use",
+  "popover-open",
+  "popover-closed",
+  "sm-amount-0",
+  "sm-switched-off",
+  "sm-partial",
+  "ags-on-settled",
+  "ags-stopped",
+  "ags-reach-target",
+  "album",
+];
+// viewport -> [{ state, height }]: R3 says one deck height across states.
+const layoutDeckHeights = new Map();
 
 // The preview's staged analysis runs 5 x 800ms. Settling is detected by
 // polling for a terminal state rather than sleeping a fixed amount, but this
@@ -287,11 +397,248 @@ const SCENARIOS = [
       "File format",
     ],
     mustHaveControls: ["Advanced", "Create Master", "Original", "Mastered"],
-    mustReach: [
-      { label: "Create Master button", selector: "button.std-create-master" },
-    ],
+    mustReach: [CREATE_MASTER],
     // Audit A-02 via Task 8: loaded Standard joins the axe matrix.
     axe: true,
+  },
+  // Smart Match (plan Slice 7). In Standard the row sits under Loudness and
+  // must fit at both supported sizes without moving or covering any existing
+  // control (the geometry probe checks every Standard control and the row).
+  {
+    name: "smart-match-none",
+    label: "smart-match-standard-pick",
+    scenarioId: "S-F1",
+    purpose:
+      "Smart Match in Standard: Choose reference measures the pick and shows the applied " +
+      "sentence; the switch turns it off and back on; Remove returns to the prompt.",
+    viewports: [LAPTOP, MIN_DESKTOP],
+    settle: "ready",
+    drive: async (page) => {
+      await driveToLoadedStandard(page);
+      await page.locator("button.smart-match-choose").click();
+      await waitForText(
+        page,
+        (text) => text.includes(SMART_MATCH_APPLIED),
+        "the applied Smart Match sentence after a pick",
+        documentText,
+      );
+    },
+    beforeScreenshot: standardControlsGeometryProbe,
+    mustContainAfterDrive: [SMART_MATCH_APPLIED],
+    mustReach: [SMART_MATCH_SWITCH, CREATE_MASTER],
+    assert: smartMatchStandardInteractions,
+  },
+  {
+    name: "smart-match-active",
+    label: "smart-match-standard-active",
+    scenarioId: "S-F1",
+    purpose: "Smart Match on in Standard: the reference, the switch and the applied sentence.",
+    viewports: [LAPTOP, MIN_DESKTOP],
+    settle: "ready",
+    drive: driveToLoadedStandard,
+    beforeScreenshot: standardControlsGeometryProbe,
+    mustContainAfterDrive: [SMART_MATCH_APPLIED],
+    mustHaveControls: ["Smart Match", "Change…", "Remove reference", "Create Master"],
+    mustReach: [SMART_MATCH_SWITCH, CREATE_MASTER],
+    axe: true,
+  },
+  {
+    name: "smart-match-off",
+    label: "smart-match-standard-off",
+    scenarioId: "S-F1",
+    purpose: "Smart Match switched off in Standard: the reference is kept and the line says it is off.",
+    viewports: [LAPTOP, MIN_DESKTOP],
+    settle: "ready",
+    drive: driveToLoadedStandard,
+    beforeScreenshot: standardControlsGeometryProbe,
+    mustContainAfterDrive: [SMART_MATCH_OFF],
+    mustReach: [SMART_MATCH_SWITCH, CREATE_MASTER],
+    assert: async (page, report) => {
+      const checked = await page
+        .locator(SMART_MATCH_SWITCH.selector)
+        .first()
+        .getAttribute("aria-checked");
+      if (checked !== "false") report(`Smart Match switch is aria-checked=${checked}, expected false`);
+    },
+  },
+  // Smart Match in Advanced (advanced layout plan, 2026-11-30, L8 to L11):
+  // the Equalizer pill opens a popover with today's card and the graph
+  // caption; the graph draws the bars. Nothing of it is in the rail.
+  {
+    name: "smart-match-active",
+    label: "smart-match-advanced",
+    scenarioId: "S-F1",
+    purpose:
+      "Smart Match in Advanced: the Equalizer pill opens a popover with the row, the six-band strip, " +
+      "the Match amount, the locked captions and the graph caption; the graph draws the same numbers.",
+    viewports: [LAPTOP, MIN_DESKTOP, OWNER_DESK],
+    settle: "ready",
+    drive: openSmartMatchPopover,
+    mustContainAfterDrive: [SMART_MATCH_APPLIED, ...SMART_MATCH_CAPTIONS, SMART_MATCH_GRAPH_CAPTION],
+    mustReach: [SMART_MATCH_PILL, SMART_MATCH_POPOVER_SWITCH, SMART_MATCH_AMOUNT, DELIVERY_FORMAT, EXPORT_MASTER],
+    axe: true,
+    assert: async (page, report) => {
+      await smartMatchStripCheck(0)(page, report);
+      await smartMatchBarsCheck({ capped: 0, on: true })(page, report);
+    },
+  },
+  {
+    name: "smart-match-partial",
+    label: "smart-match-advanced-partial",
+    scenarioId: "S-F1",
+    purpose:
+      "Smart Match with a very different reference: capped bands are marked in the strip and on the " +
+      "graph, the pill carries the partial mark and the line the partial notice.",
+    viewports: [LAPTOP, MIN_DESKTOP, OWNER_DESK],
+    settle: "ready",
+    drive: openSmartMatchPopover,
+    mustContainAfterDrive: [SMART_MATCH_PARTIAL],
+    mustReach: [SMART_MATCH_PILL, SMART_MATCH_AMOUNT],
+    assert: async (page, report) => {
+      await smartMatchStripCheck(3)(page, report);
+      await smartMatchBarsCheck({ capped: 3, on: true })(page, report);
+      if (!(await page.locator('#jump-smart-match[data-dot="partial"]').count())) report("the header control does not show the partial (warm) dot");
+    },
+  },
+  // Auto gain staging (Beta) in the deck's Loudness Target block (advanced
+  // layout plan L2 to L5): the switch, the line and the Clean / Reach target
+  // tabs, reachable at every size without hiding Delivery Format or Export.
+  {
+    name: "auto-gain-staging-on",
+    label: "auto-gain-staging-advanced",
+    scenarioId: "S-F1",
+    purpose:
+      "Auto gain staging on, in Loudness Target: the switch, the settled line and the Clean / Reach " +
+      "target tabs named Loudness priority without visible text.",
+    viewports: [LAPTOP, MIN_DESKTOP, OWNER_DESK],
+    settle: "ready",
+    mustContainAfterDrive: [AGS_LIMITING_LINE],
+    mustReach: [AGS_SWITCH, AGS_LINE, AGS_PRIORITY, DELIVERY_FORMAT, EXPORT_MASTER],
+    axe: true,
+    assert: async (page, report) => {
+      await agsDeckCheck({ on: true, line: AGS_LIMITING_LINE })(page, report);
+      await priorityKeysCheck(page, report);
+    },
+  },
+  {
+    name: "auto-gain-staging-stopped",
+    label: "auto-gain-staging-advanced-stopped",
+    scenarioId: "S-F1",
+    purpose:
+      "Auto gain staging stopped at the clean limit: Reach target goes louder, and the switch " +
+      "turns off (one row, tabs gone) and back on (keeping Reach target).",
+    viewports: [LAPTOP, MIN_DESKTOP, OWNER_DESK],
+    settle: "ready",
+    mustContainAfterDrive: [AGS_STOPPED_LINE],
+    mustReach: [AGS_SWITCH, AGS_PRIORITY, EXPORT_MASTER],
+    assert: async (page, report) => {
+      const line = async () =>
+        ((await page.locator(".ags-line").first().textContent()) ?? "").trim();
+      const wait = (expected, what) =>
+        waitForText(page, (text) => text === expected, what, line);
+      try {
+        await page.getByRole("radio", { name: "Reach target" }).click();
+        await wait(AGS_REACH_LINE, "the Reach target line");
+        await page.locator(AGS_SWITCH.selector).click();
+        await wait(AGS_OFF_LINE, "the off line");
+        if ((await page.locator(AGS_PRIORITY.selector).count()) !== 0) {
+          report("Loudness priority still shows with the switch off");
+        }
+        await agsDeckCheck({ on: false, line: AGS_OFF_LINE })(page, report);
+        await page.locator(AGS_SWITCH.selector).click();
+        await wait(AGS_REACH_LINE, "the Reach target line after switching back on");
+      } catch (error) {
+        report(String(error));
+      }
+    },
+  },
+  // Advanced layout plan gates R1 to R4, R6 and R7, at every layout size,
+  // through every state the plan names. Each preview state walks its steps in
+  // one page; every step is measured against main's numbers and screenshotted
+  // as advanced-layout-<state>-<viewport>.png.
+  {
+    // smart-match-none is the clean seed whose reference pick resolves.
+    name: "smart-match-none",
+    label: "advanced-layout-track",
+    scenarioId: "S-F1",
+    purpose:
+      "Advanced layout gates: idle, Smart Match and gain staging measuring (held), both in use, the " +
+      "popover open and closed (R6), Match amount 0; rail, workspace and deck against main.",
+    viewports: LAYOUT_VIEWPORTS,
+    settle: "ready",
+    previewHold: true,
+    beforeScreenshot: advancedLayoutProbe([
+      { state: "idle", check: idleLayoutCheck, axe: true },
+      { state: "sm-measuring", run: smartMatchMeasuringStart, check: smartMatchMeasuringCheck, after: smartMatchMeasuringEnd, axe: true },
+      { state: "ags-measuring", run: agsMeasuringStart, check: agsMeasuringCheck, after: agsMeasuringEnd },
+      { state: "both-in-use", check: bothInUseCheck, axe: true },
+      { state: "popover-open", run: popoverR6Check, check: popoverPlacementCheck, axe: true },
+      { state: "popover-closed", run: closePopoverWithEscape },
+      { state: "sm-amount-0", run: setMatchAmountZero, check: smartMatchBarsCheck({ capped: 0, on: true, solids: 0 }) },
+    ]),
+  },
+  {
+    name: "smart-match-off",
+    label: "advanced-layout-smart-match-off",
+    scenarioId: "S-F1",
+    purpose: "Advanced layout gates with Smart Match switched off: off pill, dimmed outlines only.",
+    viewports: LAYOUT_VIEWPORTS,
+    settle: "ready",
+    beforeScreenshot: advancedLayoutProbe([
+      { state: "sm-switched-off", check: switchedOffCheck },
+    ]),
+  },
+  {
+    name: "smart-match-partial",
+    label: "advanced-layout-smart-match-partial",
+    scenarioId: "S-F1",
+    purpose: "Advanced layout gates with a partial match: partial pill, capped bars.",
+    viewports: LAYOUT_VIEWPORTS,
+    settle: "ready",
+    beforeScreenshot: advancedLayoutProbe([
+      {
+        state: "sm-partial",
+        check: async (page, report) => {
+          await smartMatchBarsCheck({ capped: 3, on: true })(page, report);
+          if (!(await page.locator('#jump-smart-match[data-dot="partial"]').count())) report("sm-partial: the dot is not warm");
+          await headerControlCheck(page, report, { reference: true });
+        },
+      },
+    ]),
+  },
+  {
+    name: "auto-gain-staging-on",
+    label: "advanced-layout-gain-staging-on",
+    scenarioId: "S-F1",
+    purpose: "Advanced layout gates with gain staging on and settled.",
+    viewports: LAYOUT_VIEWPORTS,
+    settle: "ready",
+    beforeScreenshot: advancedLayoutProbe([
+      { state: "ags-on-settled", check: agsDeckCheck({ on: true, line: AGS_LIMITING_LINE }), axe: true },
+    ]),
+  },
+  {
+    name: "auto-gain-staging-stopped",
+    label: "advanced-layout-gain-staging-stopped",
+    scenarioId: "S-F1",
+    purpose: "Advanced layout gates with gain staging stopped at the clean limit, then on Reach target.",
+    viewports: LAYOUT_VIEWPORTS,
+    settle: "ready",
+    beforeScreenshot: advancedLayoutProbe([
+      { state: "ags-stopped", check: agsDeckCheck({ on: true, line: AGS_STOPPED_LINE }) },
+      { state: "ags-reach-target", run: chooseReachTarget, check: agsDeckCheck({ on: true, line: AGS_REACH_LINE }) },
+    ]),
+  },
+  {
+    name: "album-4",
+    label: "advanced-layout-album",
+    scenarioId: "S-F2",
+    purpose: "Advanced layout gates in Album: both controls visible and disabled, their sentences as tooltips.",
+    viewports: LAYOUT_VIEWPORTS,
+    settle: "album",
+    beforeScreenshot: advancedLayoutProbe([
+      { state: "album", check: albumLayoutCheck, axe: true },
+    ], "album"),
   },
   {
     name: "warning",
@@ -748,7 +1095,9 @@ async function exportClean(page, expectReceipt = true, filename = "preview-maste
 }
 
 async function standardControlsGeometryProbe(page, report) {
-  const controls = await page.locator('.std-zone-chip, .std-tile, .std-seg-option, .std-create-master').evaluateAll(nodes => nodes.map(node => {
+  // Smart Match (plan Slice 7): its buttons and name chip join the controls
+  // that must be visible and clickable before any scrolling.
+  const controls = await page.locator('.std-zone-chip, .std-tile, .std-seg-option, .std-create-master, .std-smart-match button, .std-smart-match .smart-match-name').evaluateAll(nodes => nodes.map(node => {
     const r = node.getBoundingClientRect();
     const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
     return { label: node.textContent?.trim(), top: r.top, bottom: r.bottom,
@@ -772,7 +1121,726 @@ async function standardControlsGeometryProbe(page, report) {
   for (const readout of preview.readouts) {
     if (readout.bottom > preview.bottom + 1) report(`Standard Preview ${readout.label} overflows its card (${readout.bottom} > ${preview.bottom})`);
   }
-  return { controls, preview };
+  // The Smart Match card sits below Loudness, never over it, and its result
+  // line is fully inside the card and the window (the card clips overflow,
+  // so a line pushed past it would be silently cut).
+  const smartMatch = await page.evaluate(() => {
+    const card = document.querySelector('.std-smart-match');
+    const loudness = document.querySelector('.std-pair-side > .std-step-loudness');
+    const line = document.querySelector('.std-smart-match .smart-match-line');
+    if (!card || !loudness || !line) return { found: false };
+    const c = card.getBoundingClientRect();
+    const l = loudness.getBoundingClientRect();
+    const t = line.getBoundingClientRect();
+    return {
+      found: true,
+      cardTop: c.top, cardBottom: c.bottom, loudnessBottom: l.bottom,
+      lineTop: t.top, lineBottom: t.bottom, lineHeight: t.height,
+      viewportHeight: innerHeight,
+    };
+  });
+  if (!smartMatch.found) {
+    report('Standard Smart Match row, its line or the Loudness card is missing');
+  } else {
+    if (smartMatch.cardTop < smartMatch.loudnessBottom - 1) report(`Smart Match card overlaps Loudness (${smartMatch.cardTop} < ${smartMatch.loudnessBottom})`);
+    if (smartMatch.lineHeight <= 0) report('Smart Match line renders to nothing');
+    if (smartMatch.lineBottom > smartMatch.cardBottom + 1) report(`Smart Match line is cut by its card (${smartMatch.lineBottom} > ${smartMatch.cardBottom})`);
+    if (smartMatch.lineBottom > smartMatch.viewportHeight) report(`Smart Match line is below the window (${smartMatch.lineBottom} > ${smartMatch.viewportHeight})`);
+  }
+  return { controls, preview, smartMatch };
+}
+
+/**
+ * Smart Match in Standard after a pick: the switch turns it off and back on,
+ * and Remove returns the row to Choose reference. Runs after the screenshot.
+ */
+async function smartMatchStandardInteractions(page, report) {
+  const line = () => page.locator('.std-smart-match .smart-match-line').first().textContent();
+  const toggle = page.locator(`.std-smart-match ${SMART_MATCH_SWITCH.selector}`).first();
+  await toggle.click();
+  await page.waitForTimeout(150);
+  if ((await toggle.getAttribute('aria-checked')) !== 'false') report('Smart Match switch did not turn off');
+  const off = await line();
+  if (off !== SMART_MATCH_OFF) report(`after switching off the line reads "${off}", expected "${SMART_MATCH_OFF}"`);
+  await toggle.click();
+  await page.waitForTimeout(150);
+  const on = await line();
+  if (on !== SMART_MATCH_APPLIED) report(`after switching back on the line reads "${on}", expected the applied sentence`);
+  await page.locator('.std-smart-match button[aria-label="Remove reference"]').first().click();
+  await page.waitForTimeout(150);
+  if ((await page.locator('.std-smart-match button.smart-match-choose').count()) !== 1) report('Remove reference did not bring back Choose reference');
+  const prompt = await line();
+  if (prompt !== 'Pick a song you want this track to sit next to.') report(`after Remove the line reads "${prompt}"`);
+}
+
+/**
+ * Smart Match in Advanced: six bands with a gap and a closed value each, and
+ * the expected number of bands marked as limited by a cap.
+ */
+function smartMatchStripCheck(expectedCapped) {
+  return async (page, report) => {
+    const strip = await page.evaluate(() => {
+      const table = document.querySelector('table.smart-match-strip');
+      if (!table) return { found: false };
+      const rows = [...table.querySelectorAll('tbody tr')];
+      return {
+        found: true,
+        heads: [...table.querySelectorAll('thead th')].length,
+        cells: rows.map((row) => [...row.querySelectorAll('td')].map((td) => td.textContent)),
+        capped: table.querySelectorAll('td.is-capped').length,
+      };
+    });
+    if (!strip.found) {
+      report('Smart Match strip not found in Advanced');
+      return;
+    }
+    if (strip.heads !== 7) report(`Smart Match strip has ${strip.heads} header cells, expected 7`);
+    if (strip.cells.length !== 2 || strip.cells.some((row) => row.length !== 6)) report(`Smart Match strip shape is ${JSON.stringify(strip.cells)}`);
+    if (strip.cells.flat().some((cell) => cell === '—')) report('Smart Match strip shows a dash where numbers should be');
+    if (strip.capped !== expectedCapped) report(`Smart Match strip marks ${strip.capped} capped bands, expected ${expectedCapped}`);
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Advanced layout plan (2026-11-30): the Smart Match pill, popover and graph
+// bars, the gain staging row in Loudness Target, and the layout gates.
+// ---------------------------------------------------------------------------
+
+async function openSmartMatchPopover(page) {
+  await page.locator(SMART_MATCH_PILL.selector).click();
+  await page.waitForSelector(".smart-match-popover");
+}
+
+/**
+ * Test-only hold on a preview command (planning ruling 7, Checkpoint L-A).
+ * The preview mock answers instantly, so the measuring states would flash
+ * past. The harness rewrites the browser-only preview-mock chunk as it loads
+ * so that `mockInvoke` waits while a command is held. Nothing in the app or in
+ * any build changes: the rewrite exists only in this browser session.
+ */
+async function installPreviewHold(page) {
+  await page.route("**/assets/preview-mock-*.js", async (route) => {
+    const response = await route.fetch();
+    const source = await response.text();
+    const match = source.match(/([A-Za-z_$][\w$]*) as mockInvoke\b/);
+    if (!match) {
+      throw new Error("preview hold: the preview-mock chunk no longer exports `<name> as mockInvoke`");
+    }
+    const body =
+      source.replace(match[0], "__previewHeldInvoke as mockInvoke") +
+      `\nasync function __previewHeldInvoke(cmd, args) {\n` +
+      `  const hold = globalThis.__previewHold;\n` +
+      `  if (hold && hold.commands.includes(cmd)) await new Promise((resolve) => hold.waiters.push(resolve));\n` +
+      `  return ${match[1]}(cmd, args);\n}\n`;
+    await route.fulfill({ status: 200, contentType: "text/javascript; charset=utf-8", body });
+  });
+}
+
+const holdPreview = (page, commands) =>
+  page.evaluate((list) => {
+    globalThis.__previewHold = { commands: list, waiters: [] };
+  }, commands);
+
+const releasePreview = (page) =>
+  page.evaluate(() => {
+    const hold = globalThis.__previewHold;
+    if (!hold) return;
+    hold.commands = [];
+    hold.waiters.splice(0).forEach((resolve) => resolve());
+  });
+
+const pillStatus = (page) =>
+  page.evaluate(() => {
+    const pill = document.querySelector("#jump-smart-match");
+    const status = pill && document.getElementById(pill.getAttribute("aria-describedby") ?? "");
+    return (status?.textContent ?? "").trim();
+  });
+
+/** R7: the result line is the pill's one live status, as it was the card's. */
+async function smartMatchStatusCheck(page, report, expected) {
+  const status = await page.evaluate(() => {
+    const pill = document.querySelector("#jump-smart-match");
+    const id = pill?.getAttribute("aria-describedby");
+    const el = id ? document.getElementById(id) : null;
+    return {
+      count: document.querySelectorAll('[role="status"]').length,
+      smartMatchStatuses: [...document.querySelectorAll('[role="status"]')].filter((node) =>
+        /Smart Match|Matching|Match to|reference|Pick a song|Listening to your/.test(node.textContent ?? ""),
+      ).length,
+      role: el?.getAttribute("role"),
+      live: el?.getAttribute("aria-live"),
+      text: (el?.textContent ?? "").trim(),
+    };
+  });
+  if (status.role !== "status" || status.live !== "polite") {
+    report(`R7: the pill's described-by line is not a polite live status (${status.role}/${status.live})`);
+  }
+  if (status.smartMatchStatuses !== 1) report(`R7: ${status.smartMatchStatuses} Smart Match live statuses, expected 1`);
+  if (expected && status.text !== expected) report(`Smart Match line reads "${status.text}", expected "${expected}"`);
+}
+
+/** The bars on the graph carry the table's numbers (R5) and the plan's look. */
+function smartMatchBarsCheck({ capped, on, solids }) {
+  return async (page, report) => {
+    const bars = await page.evaluate(() => {
+      const layer = document.querySelector(".equalizer-block g.eq-sm-bars");
+      if (!layer) return { found: false };
+      const svg = layer.ownerSVGElement;
+      const scale = svg.getBoundingClientRect().height / svg.viewBox.baseVal.height;
+      const table = document.querySelector(".smart-match-popover table.smart-match-strip");
+      const cells = table
+        ? [...table.querySelectorAll("tbody tr")].map((row) =>
+            [...row.querySelectorAll("td")].map((td) => Number((td.textContent ?? "").replace("−", "-").replace("+", ""))),
+          )
+        : null;
+      const plot = svg.getBoundingClientRect();
+      const labels = [...layer.querySelectorAll("text.eq-sm-value")].map((t) => {
+        const group = t.closest("g.eq-sm-band");
+        const gap = group.querySelector("rect.eq-sm-gap") ?? group.querySelector("rect.eq-sm-closed");
+        const r = t.getBoundingClientRect();
+        const g = gap.getBoundingClientRect();
+        return {
+          px: parseFloat(getComputedStyle(t).fontSize) * scale,
+          left: r.left,
+          right: r.right,
+          bandLeft: g.left - 2.5 * scale,
+          bandRight: g.right + 2.5 * scale,
+          inPlot: r.top >= plot.top - 1 && r.bottom <= plot.bottom + 1,
+        };
+      });
+      return {
+        found: true,
+        off: layer.classList.contains("is-off"),
+        pointerEvents: layer.getAttribute("pointer-events"),
+        underCurve: !!(layer.compareDocumentPosition(svg.querySelector(".eq-response-fill")) & Node.DOCUMENT_POSITION_FOLLOWING),
+        gaps: [...layer.querySelectorAll("rect.eq-sm-gap")].map((r) => Number(r.getAttribute("data-db"))),
+        closed: [...layer.querySelectorAll("rect.eq-sm-closed")].map((r) => Number(r.getAttribute("data-db"))),
+        caps: layer.querySelectorAll(".eq-sm-cap").length,
+        cells,
+        labels,
+      };
+    });
+    if (!bars.found) {
+      report("the Smart Match bars are not drawn on the Equalizer graph");
+      return;
+    }
+    if (bars.off === on) report(`the bars are ${bars.off ? "dimmed (off)" : "on"}, expected ${on ? "on" : "off"}`);
+    if (bars.pointerEvents !== "none") report("the bars take pointer events");
+    if (!bars.underCurve) report("the bars are not drawn under the response curve");
+    if (bars.caps !== capped) report(`the graph marks ${bars.caps} capped bands, expected ${capped}`);
+    if (solids !== undefined && bars.closed.length !== solids) report(`${bars.closed.length} solid bars, expected ${solids}`);
+    if (bars.cells) {
+      const gapCells = bars.cells[0].filter((v) => v !== 0);
+      const closedCells = bars.cells[1].filter((v) => v !== 0);
+      const round = (list) => list.map((v) => Math.round(v * 10) / 10);
+      if (JSON.stringify(round(bars.gaps)) !== JSON.stringify(gapCells)) {
+        report(`R5: graph gaps ${JSON.stringify(bars.gaps)} differ from the table ${JSON.stringify(bars.cells[0])}`);
+      }
+      if (JSON.stringify(round(bars.closed).filter((v) => v !== 0)) !== JSON.stringify(closedCells)) {
+        report(`R5: graph corrections ${JSON.stringify(bars.closed)} differ from the table ${JSON.stringify(bars.cells[1])}`);
+      }
+    }
+    for (const label of bars.labels) {
+      if (label.px < 10.9) report(`a bar value prints at ${label.px.toFixed(1)} px, under 11`);
+      if (label.left < label.bandLeft - 0.5 || label.right > label.bandRight + 0.5) report("a bar value spills out of its band");
+      if (!label.inPlot) report("a bar value leaves the plot");
+    }
+  };
+}
+
+/** The gain staging row in the deck (L2 to L5). */
+function agsDeckCheck({ on, line }) {
+  return async (page, report) => {
+    const state = await page.evaluate(() => {
+      const row = document.querySelector(".loudness-target-block .ags-row");
+      if (!row) return { found: false };
+      const block = row.closest(".loudness-target-block").getBoundingClientRect();
+      const lineEl = row.querySelector(".ags-line");
+      const group = row.querySelector('[role="radiogroup"]');
+      const name = group && document.getElementById(group.getAttribute("aria-labelledby") ?? "");
+      const visible = (el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 2 && r.height > 2;
+      };
+      const slot = row.closest(".ags-slot").getBoundingClientRect();
+      const kids = [...row.children].filter((el) => getComputedStyle(el).position !== "absolute" && visible(el));
+      return {
+        found: true,
+        inRail: !!row.closest(".right-rail"),
+        on: row.querySelector(".ags-switch")?.getAttribute("aria-checked"),
+        status: lineEl?.getAttribute("role"),
+        live: lineEl?.getAttribute("aria-live"),
+        text: (lineEl?.textContent ?? "").trim(),
+        lineVisible: !!lineEl && visible(lineEl),
+        lineClamp: lineEl ? Number(getComputedStyle(lineEl).webkitLineClamp) : null,
+        radios: group ? [...group.querySelectorAll('[role="radio"]')].map((el) => `${el.textContent}:${el.getAttribute("aria-checked")}`) : [],
+        groupName: name ? (name.textContent ?? "").trim() : null,
+        groupNameVisible: name ? visible(name) : null,
+        insideBlock: kids.every((el) => {
+          const r = el.getBoundingClientRect();
+          return r.bottom <= block.bottom + 0.5 && r.top >= slot.top - 0.5;
+        }),
+        visibleRows: kids.length,
+      };
+    });
+    if (!state.found) {
+      report("the auto gain staging row is not in the Loudness Target block");
+      return;
+    }
+    if (state.inRail) report("the auto gain staging row is in the rail");
+    if (state.status !== "status" || state.live !== "polite") report("R7: the gain staging line is not a polite live status");
+    if (line && state.text !== line) report(`gain staging line reads "${state.text}", expected "${line}"`);
+    if (!state.insideBlock) report("gain staging content leaves the Loudness Target block");
+    if (on) {
+      if (state.on !== "true") report(`the gain staging switch is aria-checked=${state.on}, expected true`);
+      if (!state.lineVisible) report("L5: the gain staging line shows no whole line while on");
+      if (state.groupName !== "Loudness priority") report(`the tabs are named "${state.groupName}", expected Loudness priority`);
+      if (state.groupNameVisible) report("L4: Loudness priority is visible text");
+      if (state.radios.length !== 2) report(`the tabs read ${JSON.stringify(state.radios)}`);
+    } else {
+      if (state.on !== "false") report(`the gain staging switch is aria-checked=${state.on}, expected false`);
+      if (state.lineVisible) report("L3: the off sentence is visible text");
+      if (state.visibleRows !== 1) report(`L3: the off state shows ${state.visibleRows} rows, expected 1`);
+    }
+  };
+}
+
+/**
+ * The Smart Match header control after the owner's look (planning ruling,
+ * 2026-11-30): a sibling of the gain staging head row. Its label and Beta tag
+ * compute to the same type; it fits its header by dropping the Beta tag, then
+ * the name, then shortening the label, always keeping the amount with a
+ * reference; its accessible name never changes; its tooltip sits above the
+ * header, off the plot and inside the window.
+ */
+async function headerControlCheck(page, report, { reference }) {
+  // At rest: no hover (and its 90 ms transition) left over from a tooltip check.
+  await page.mouse.move(2, 2);
+  await page.waitForTimeout(250);
+  const state = await page.evaluate(() => {
+    const keys = ["fontSize", "fontWeight", "letterSpacing", "textTransform", "color", "fontFamily"];
+    const pick = (el) => (el ? Object.fromEntries(keys.map((k) => [k, getComputedStyle(el)[k]])) : null);
+    const button = document.querySelector("#jump-smart-match");
+    const shown = (selector) => {
+      const el = button.querySelector(selector);
+      return !!el && getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0;
+    };
+    return {
+      label: JSON.stringify(pick(button.querySelector(".smart-match-pill-label-full"))) ===
+        JSON.stringify(pick(document.querySelector(".ags-label"))),
+      beta: JSON.stringify(pick(button.querySelector(".smart-match-beta"))) ===
+        JSON.stringify(pick(document.querySelector(".ags-beta"))),
+      fit: button.dataset.fit,
+      overflows: button.scrollWidth > button.clientWidth + 1,
+      fullLabel: shown(".smart-match-pill-label-full"),
+      shortLabel: shown(".smart-match-pill-label-short"),
+      betaShown: shown(".smart-match-beta"),
+      name: shown(".smart-match-pill-name"),
+      amount: shown(".smart-match-pill-amount"),
+      border: getComputedStyle(button).borderTopColor,
+      radius: getComputedStyle(button).borderTopLeftRadius,
+      radiusToken: getComputedStyle(document.documentElement).getPropertyValue("--radius-sm").trim(),
+      ariaLabel: button.getAttribute("aria-label"),
+    };
+  });
+  const say = (message) => report(`header control (fit ${state.fit}): ${message}`);
+  if (!state.label) say("its label's type differs from AUTO GAIN STAGING's");
+  if (!state.beta) say("its Beta tag differs from the gain staging Beta tag");
+  if (state.overflows) say("its content overflows the header");
+  if (state.radius !== state.radiusToken) say(`its radius is ${state.radius}, not the deck's ${state.radiusToken}`);
+  if (state.border !== "rgba(0, 0, 0, 0)") say(`it has a border at rest (${state.border})`);
+  const fit = Number(state.fit);
+  if (state.betaShown !== fit < 1) say("the Beta tag is not dropped first");
+  if (reference && state.name !== fit < 2) say("the name is not dropped second");
+  if (state.fullLabel !== fit < 3 || state.shortLabel !== fit >= 3) say("the label does not shorten last");
+  if (reference && !state.amount) say("the amount is missing with a reference set");
+  if (!reference && state.amount) say("an amount shows without a reference");
+  if (reference ? !state.ariaLabel?.startsWith("Smart Match, ") : state.ariaLabel !== "Smart Match Beta") {
+    say(`its accessible name is "${state.ariaLabel}"`);
+  }
+  // Ruling 6: the tooltip sits above the header, off the plot.
+  await page.locator(SMART_MATCH_PILL.selector).hover();
+  const tip = await page
+    .waitForSelector(".smart-match-pill-tip", { timeout: 3000 })
+    .then(() =>
+      page.evaluate(() => {
+        const t = document.querySelector(".smart-match-pill-tip").getBoundingClientRect();
+        const head = document.querySelector(".equalizer-block-head").getBoundingClientRect();
+        const plot = document.querySelector(".equalizer-block .eq-overlay").getBoundingClientRect();
+        return {
+          aboveHead: t.bottom <= head.top + 0.5,
+          overPlot: t.bottom > plot.top && t.top < plot.bottom && t.right > plot.left && t.left < plot.right,
+          inside: t.left >= 0 && t.top >= 0 && t.right <= document.documentElement.clientWidth && t.bottom <= document.documentElement.clientHeight,
+        };
+      }),
+    )
+    .catch(() => null);
+  if (!tip) say("hovering shows no tooltip");
+  else {
+    if (!tip.aboveHead) say("its tooltip is not above the header");
+    if (tip.overPlot) say("its tooltip covers the Equalizer plot");
+    if (!tip.inside) say("its tooltip leaves the window");
+  }
+  await page.mouse.move(2, 2);
+}
+
+/** Hover a trigger and read the tooltip it shows (L3, L5, L12). */
+async function tooltipCheck(page, report, trigger, tip, expected, what) {
+  await page.locator(trigger).first().hover();
+  const shown = await page
+    .waitForFunction(
+      (selector) => {
+        const el = document.querySelector(selector);
+        return !!el && getComputedStyle(el).opacity === "1" && getComputedStyle(el).visibility === "visible";
+      },
+      tip,
+      { timeout: 3000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+  if (!shown) report(`${what}: hovering does not show the tooltip`);
+  const text = ((await page.locator(tip).first().textContent()) ?? "").trim();
+  if (text !== expected) report(`${what}: tooltip reads "${text}", expected "${expected}"`);
+  await page.mouse.move(2, 2);
+}
+
+async function idleLayoutCheck(page, report) {
+  if ((await page.locator(SMART_MATCH_PILL.selector).getAttribute("aria-label")) !== "Smart Match Beta") {
+    report("the idle header control's accessible name is not Smart Match Beta");
+  }
+  if (!(await page.locator('#jump-smart-match[data-dot="hollow"]').count())) report("the idle header control's dot is not hollow");
+  await smartMatchStatusCheck(page, report, SMART_MATCH_NONE_LINE);
+  await agsDeckCheck({ on: false, line: AGS_OFF_LINE })(page, report);
+  await tooltipCheck(page, report, ".ags-head", ".ags-tip", AGS_OFF_LINE, "gain staging (off)");
+  await tooltipCheck(page, report, SMART_MATCH_PILL.selector, ".smart-match-pill-tip", SMART_MATCH_NONE_LINE, "Smart Match pill");
+  await headerControlCheck(page, report, { reference: false });
+  if (await page.locator("g.eq-sm-bars").count()) report("bars are drawn without a reference");
+}
+
+async function smartMatchMeasuringStart(page) {
+  await holdPreview(page, ["measure_smart_match_reference"]);
+  await openSmartMatchPopover(page);
+  await page.locator(".smart-match-popover .smart-match-choose").click();
+  await page.waitForSelector('#jump-smart-match[aria-busy="true"]');
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".smart-match-popover", { state: "detached" });
+}
+
+async function smartMatchMeasuringCheck(page, report) {
+  await smartMatchStatusCheck(page, report, SMART_MATCH_MEASURING);
+}
+
+async function smartMatchMeasuringEnd(page) {
+  await releasePreview(page);
+  await waitForText(page, (text) => text === SMART_MATCH_APPLIED, "the applied line after the measured pick", pillStatus);
+}
+
+async function agsMeasuringStart(page) {
+  await holdPreview(page, ["auto_gain_staging_readout"]);
+  await page.locator(AGS_SWITCH.selector).click();
+  await page.waitForFunction(
+    (expected) => (document.querySelector(".ags-line")?.textContent ?? "").trim() === expected,
+    AGS_MEASURING_LINE,
+  );
+}
+
+async function agsMeasuringCheck(page, report) {
+  await agsDeckCheck({ on: true, line: AGS_MEASURING_LINE })(page, report);
+  if ((await page.locator('.ags-row[aria-busy="true"]').count()) !== 1) report("the measuring gain staging row is not busy");
+}
+
+async function agsMeasuringEnd(page) {
+  await releasePreview(page);
+  await page.waitForFunction(
+    (measuring) => {
+      const text = (document.querySelector(".ags-line")?.textContent ?? "").trim();
+      return text !== "" && text !== measuring && !text.endsWith("refining…");
+    },
+    AGS_MEASURING_LINE,
+  );
+}
+
+async function bothInUseCheck(page, report) {
+  if (!(await page.locator('#jump-smart-match[data-dot="on"]').count())) report("both in use: the header control's dot is not on");
+  await headerControlCheck(page, report, { reference: true });
+  await smartMatchStatusCheck(page, report, SMART_MATCH_APPLIED);
+  await agsDeckCheck({ on: true })(page, report);
+  if (!(await page.locator("g.eq-sm-bars:not(.is-off)").count())) report("both in use: the graph draws no bars");
+}
+
+/** R6 (as amended at Checkpoint L-A: click and Enter open; Space stays play/pause). */
+async function popoverR6Check(page, report) {
+  const pill = page.locator(SMART_MATCH_PILL.selector);
+  const open = () => page.locator(".smart-match-popover").count();
+  const closed = (what) =>
+    page
+      .waitForSelector(".smart-match-popover", { state: "detached", timeout: 3000 })
+      .catch(() => report(`R6: ${what} did not close the popover`));
+  const pillFocused = () => pill.evaluate((el) => el === document.activeElement);
+
+  await pill.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".smart-match-popover", { timeout: 3000 }).catch(() => report("R6: Enter did not open the popover"));
+  if ((await pill.getAttribute("aria-expanded")) !== "true") report("R6: the pill is not aria-expanded while open");
+  await page.keyboard.press("Escape");
+  await closed("Escape");
+  if (!(await pillFocused())) report("R6: Escape did not return focus to the pill");
+
+  await pill.click();
+  await page.waitForSelector(".smart-match-popover");
+  await page.locator(".intensity-block .section-label").click();
+  await closed("an outside click");
+
+  await pill.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".smart-match-popover");
+  await page.keyboard.press("Tab");
+  if (!(await page.evaluate(() => !!document.activeElement?.closest(".smart-match-popover")))) {
+    report("R6: Tab from the pill did not enter the popover");
+  }
+  await page.keyboard.press("Shift+Tab");
+  if (!(await pillFocused())) report("R6: Shift+Tab from the popover's first control did not return to the pill");
+  for (let i = 0; i < 14 && (await open()); i += 1) await page.keyboard.press("Tab");
+  if (await open()) report("R6: tabbing past the popover's last control did not close it");
+  else if (await page.evaluate(() => document.activeElement === document.body)) {
+    report("R6: focus fell to the page after tabbing out of the popover");
+  }
+
+  await pill.click();
+  await page.waitForSelector(".smart-match-popover");
+  await page.locator(".loudness-target-block select.loudness-profile-select").focus();
+  await closed("focus leaving it");
+
+  await pill.click();
+  await page.waitForSelector(".smart-match-popover");
+}
+
+/** R6: fully inside the window and not clipped or covered. */
+async function popoverPlacementCheck(page, report) {
+  const placed = await page.evaluate(() => {
+    const el = document.querySelector(".smart-match-popover");
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth;
+    const vh = document.documentElement.clientHeight;
+    // Sampled just inside the 10 px rounded corners (a point in the cut-away
+    // corner is not part of the popover), plus the middle of each edge.
+    const inset = 8;
+    const points = [
+      [r.left + inset, r.top + inset],
+      [r.right - inset, r.top + inset],
+      [r.left + inset, r.bottom - inset],
+      [r.right - inset, r.bottom - inset],
+      [r.left + r.width / 2, r.top + 2],
+      [r.left + r.width / 2, r.bottom - 2],
+      [r.left + 2, r.top + r.height / 2],
+      [r.right - 2, r.top + r.height / 2],
+      [r.left + r.width / 2, r.top + r.height / 2],
+    ];
+    return {
+      rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
+      inside: r.left >= 0 && r.top >= 0 && r.right <= vw && r.bottom <= vh,
+      covered: points
+        .map(([x, y]) => ({ x: Math.round(x), y: Math.round(y), hit: document.elementFromPoint(x, y) }))
+        .filter((p) => !el.contains(p.hit))
+        .map((p) => `(${p.x},${p.y}) ${p.hit?.tagName ?? "nothing"}.${String(p.hit?.className?.baseVal ?? p.hit?.className ?? "")}`.slice(0, 120)),
+      scrolls: el.scrollHeight > el.clientHeight + 1,
+    };
+  });
+  if (!placed) {
+    report("R6: the popover is not open for the placement check");
+    return;
+  }
+  if (!placed.inside) report(`R6: the popover leaves the window ${JSON.stringify(placed.rect)}`);
+  if (placed.covered.length) report(`R6: part of the popover is clipped or covered: ${placed.covered.join("; ")}`);
+  if (placed.scrolls) report("R6: the popover has to scroll inside itself");
+  await smartMatchStatusCheck(page, report, SMART_MATCH_APPLIED);
+  await smartMatchStripCheck(0)(page, report);
+  await smartMatchBarsCheck({ capped: 0, on: true })(page, report);
+  const captions = await page.locator(".smart-match-popover .smart-match-caption").allTextContents();
+  if (JSON.stringify(captions) !== JSON.stringify([...SMART_MATCH_CAPTIONS, SMART_MATCH_GRAPH_CAPTION])) {
+    report(`R4: the popover's captions read ${JSON.stringify(captions)}`);
+  }
+}
+
+async function closePopoverWithEscape(page) {
+  await page.locator(".smart-match-popover").focus();
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".smart-match-popover", { state: "detached" });
+}
+
+async function setMatchAmountZero(page) {
+  await openSmartMatchPopover(page);
+  const field = page.getByLabel("Match amount value", { exact: true });
+  await field.fill("0");
+  await field.press("Enter");
+  await page.waitForFunction(() => document.querySelector(".smart-match-pill-amount")?.textContent === "0%");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".smart-match-popover", { state: "detached" });
+}
+
+async function switchedOffCheck(page, report) {
+  if (!(await page.locator('#jump-smart-match[data-dot="hollow"]').count())) report("the switched-off header control's dot is not hollow");
+  await headerControlCheck(page, report, { reference: true });
+  await smartMatchStatusCheck(page, report, SMART_MATCH_OFF);
+  await smartMatchBarsCheck({ capped: 0, on: false, solids: 0 })(page, report);
+}
+
+/**
+ * V5 (since-beta verification): the Loudness priority radios are a radio
+ * group in a real browser against the real transport. One Tab stop on the
+ * checked radio; Right/Left (and Down/Up) move the choice and focus, wrapping;
+ * Space chooses the focused radio; Enter still chooses. None of Space or the
+ * arrows plays the song or moves the playhead. Ends on Clean, as it started.
+ */
+async function priorityKeysCheck(page, report) {
+  const say = (message) => report(`V5 priority keys: ${message}`);
+  const read = () =>
+    page.evaluate(() => {
+      const radios = [...document.querySelectorAll('.ags-priority [role="radio"]')];
+      const slider = document.querySelector('[role="slider"][aria-valuenow]');
+      return {
+        state: radios.map((el) => `${(el.textContent ?? "").trim()}:${el.getAttribute("aria-checked")}:${el.tabIndex}`).join(","),
+        focused: radios.indexOf(document.activeElement),
+        playhead: slider ? Number(slider.getAttribute("aria-valuenow")) : null,
+        playing: !!document.querySelector('button[aria-label="Pause"]'),
+      };
+    });
+  const expect = async (step, state, focused, start) => {
+    const now = await read();
+    if (now.state !== state) say(`after ${step} the radios read ${now.state}, expected ${state}`);
+    if (now.focused !== focused) say(`after ${step} focus is on radio ${now.focused}, expected ${focused}`);
+    if (now.playing) say(`after ${step} the song is playing`);
+    if (now.playhead !== start.playhead) say(`after ${step} the playhead moved from ${start.playhead} to ${now.playhead}`);
+  };
+  const CLEAN = "Clean:true:0,Reach target:false:-1";
+  const REACH = "Clean:false:-1,Reach target:true:0";
+  try {
+    await page.getByRole("radio", { name: "Clean", exact: true }).focus();
+    const start = await read();
+    if (start.state !== CLEAN) say(`the group starts as ${start.state}, expected ${CLEAN}`);
+    if (start.playing) say("the song is already playing before the check");
+    await page.keyboard.press("ArrowRight");
+    await expect("ArrowRight", REACH, 1, start);
+    await page.keyboard.press("ArrowRight");
+    await expect("ArrowRight (wrap)", CLEAN, 0, start);
+    await page.keyboard.press("ArrowLeft");
+    await expect("ArrowLeft (wrap)", REACH, 1, start);
+    await page.keyboard.press("ArrowDown");
+    await expect("ArrowDown", CLEAN, 0, start);
+    await page.keyboard.press("ArrowUp");
+    await expect("ArrowUp", REACH, 1, start);
+    await page.getByRole("radio", { name: "Clean", exact: true }).focus();
+    await page.keyboard.press("Space");
+    await expect("Space on Clean", CLEAN, 0, start);
+    await page.getByRole("radio", { name: "Reach target", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect("Enter on Reach target", REACH, 1, start);
+    await page.getByRole("radio", { name: "Clean", exact: true }).click();
+  } catch (error) {
+    say(String(error));
+  }
+}
+
+async function chooseReachTarget(page) {
+  await page.getByRole("radio", { name: "Reach target" }).click();
+  await page.waitForFunction(
+    (expected) => (document.querySelector(".ags-line")?.textContent ?? "").trim() === expected,
+    AGS_REACH_LINE,
+  );
+}
+
+async function albumLayoutCheck(page, report) {
+  const pill = page.locator(SMART_MATCH_PILL.selector);
+  if (!(await pill.isDisabled())) report("L12: the Smart Match pill is not disabled in Album");
+  if (!(await page.locator(AGS_SWITCH.selector).isDisabled())) report("L12: the gain staging switch is not disabled in Album");
+  await smartMatchStatusCheck(page, report, SMART_MATCH_ALBUM_LINE);
+  await agsDeckCheck({ on: false, line: AGS_ALBUM_LINE })(page, report);
+  if (await page.locator("g.eq-sm-bars").count()) report("bars are drawn in Album");
+  await tooltipCheck(page, report, ".ags-head", ".ags-tip", AGS_ALBUM_LINE, "gain staging (Album)");
+  await tooltipCheck(page, report, ".smart-match-pill-anchor", ".smart-match-pill-tip", SMART_MATCH_ALBUM_LINE, "Smart Match pill (Album)");
+  // Keyboard users reach both sentences through the focusable anchors.
+  for (const selector of [".ags-head", ".smart-match-pill-anchor"]) {
+    const focusable = await page.locator(selector).first().evaluate((el) => el.tabIndex >= 0);
+    if (!focusable) report(`L12: ${selector} cannot take focus in Album`);
+  }
+}
+
+/** Every number the layout gates read, against main's at this size. */
+async function measureLayoutState(page, report, { state, mode, viewportLabel, width, height }) {
+  const m = await readLayoutExtents(page);
+  const main = MAIN_LAYOUT_BASELINE.results.find(
+    (r) => r.scenario === (mode === "album" ? "album-4" : "clean") && r.view.width === width && r.view.height === height,
+  );
+  const say = (gate, message) => report(`${gate} ${state}@${viewportLabel}: ${message}`);
+  if (!main) {
+    say("baseline", `no main measurement for ${mode} at this size`);
+    return { state, measured: m };
+  }
+  if (m.railFeatureElements !== 0) say("R1", `the rail holds ${m.railFeatureElements} Smart Match / gain staging element(s)`);
+  if (Math.abs(m.rail.scrollHeight - main.rail.scrollHeight) > 1) {
+    say("R1", `rail scroll height ${m.rail.scrollHeight}, main ${main.rail.scrollHeight}`);
+  }
+  if (m.rail.overflow > main.rail.overflow + 1) say("R2", `the rail scrolls ${m.rail.overflow} px, main ${main.rail.overflow}`);
+  if (m.workspace.overflow > main.workspace.overflow + 1) {
+    say("R2", `the workspace scrolls ${m.workspace.overflow} px, main ${main.workspace.overflow}`);
+  }
+  const allowance = width === MIN_DESKTOP[0] && height === MIN_DESKTOP[1] ? 24 : 1;
+  if (m.deck.height - main.deck.height > allowance || main.deck.height - m.deck.height > 1) {
+    say("R3", `deck ${m.deck.height.toFixed(1)} px, main ${main.deck.height.toFixed(1)}`);
+  }
+  // Nothing newly cut off inside the deck (it clips at the console sizes).
+  const mainPairCut = Math.max(main.deck.cut["equalizer-block"] ?? 0, main.deck.cut["loudness-target-block"] ?? 0);
+  for (const [cell, cut] of Object.entries(m.deck.cut)) {
+    const before = main.deck.cut[cell] ?? mainPairCut;
+    if (cut > before + 0.5) say("R3", `${cell} content is cut off by ${cut} px (main ${before})`);
+  }
+  // L6: the plot keeps its height, and 280 px of width where it had it.
+  if (Math.abs(m.eqPlot.height - main.eqPlot.height) > 1) {
+    say("L6", `EQ plot height ${m.eqPlot.height.toFixed(1)}, main ${main.eqPlot.height.toFixed(1)}`);
+  }
+  const widthFloor = main.eqPlot.width >= 280 ? 280 : main.eqPlot.width;
+  if (m.eqPlot.width < widthFloor - 0.5) say("L6", `EQ plot width ${m.eqPlot.width.toFixed(1)}, floor ${widthFloor.toFixed(1)}`);
+  const list = layoutDeckHeights.get(viewportLabel) ?? [];
+  list.push({ state, height: m.deck.height });
+  layoutDeckHeights.set(viewportLabel, list);
+  return {
+    state,
+    rail: m.rail,
+    workspace: m.workspace,
+    deck: m.deck.height,
+    cut: m.deck.cut,
+    eqPlot: { width: m.eqPlot.width, height: m.eqPlot.height },
+    loudnessBlock: { width: m.loudnessBlock.width, height: m.loudnessBlock.height },
+    main: { rail: main.rail, workspace: main.workspace, deck: main.deck.height, eqPlot: main.eqPlot },
+  };
+}
+
+function advancedLayoutProbe(steps, mode = "track") {
+  return async (page, report, { viewportLabel }) => {
+    const [width, height] = viewportLabel.split("x").map(Number);
+    const states = [];
+    for (const step of steps) {
+      try {
+        if (step.run) await step.run(page, report);
+        await page.mouse.move(2, 2);
+        await page.waitForTimeout(200);
+        states.push(await measureLayoutState(page, report, { state: step.state, mode, viewportLabel, width, height }));
+        if (step.check) await step.check(page, report);
+        if (step.axe) await runAxeScan(page, report, `advanced-layout ${step.state}@${viewportLabel}`);
+        // At the smallest size the console scrolls: bring the deck in view.
+        if (height < 820 && !(await page.locator(".smart-match-popover").count())) {
+          await page.locator(".knobs-row").scrollIntoViewIfNeeded();
+        }
+        await page.screenshot({ path: path.join(outDir, `advanced-layout-${step.state}-${viewportLabel}.png`) });
+        if (step.after) await step.after(page, report);
+      } catch (error) {
+        report(`${step.state}@${viewportLabel}: ${error?.message ?? error}`);
+        await releasePreview(page).catch(() => {});
+      }
+    }
+    return { states };
+  };
 }
 
 /**
@@ -1484,6 +2552,7 @@ function fail({ scenario, route, viewport, screenshot, message }) {
 }
 
 for (const scenario of SCENARIOS) {
+  if (onlyLabels && !onlyLabels.includes(scenario.label ?? scenario.name)) continue;
   // A scenario may reuse a preview state under its own name (e.g. the S-E1
   // rapid-A/B case drives the `clean` state), so evidence is keyed by label.
   const label = scenario.label ?? scenario.name;
@@ -1523,6 +2592,7 @@ for (const scenario of SCENARIOS) {
     page.on("pageerror", (error) => pageErrors.push(error.message));
 
     try {
+      if (scenario.previewHold) await installPreviewHold(page);
       await page.goto(url, { waitUntil: "networkidle" });
       let text = await waitForMarker(
         page,
@@ -1822,7 +2892,7 @@ const EXPECTED_AXE_MATRIX = [
   ["warning", "1440x900"],
   ["warning", "1360x740"],
 ];
-for (const [expectedLabel, expectedViewport] of EXPECTED_AXE_MATRIX) {
+for (const [expectedLabel, expectedViewport] of onlyLabels ? [] : EXPECTED_AXE_MATRIX) {
   const hits = axeRuns.filter(
     (run) => run.label === expectedLabel && run.viewport === expectedViewport,
   );
@@ -1834,6 +2904,22 @@ for (const [expectedLabel, expectedViewport] of EXPECTED_AXE_MATRIX) {
     failures.push(
       `[axeCoverage] the axe scan for ${expectedLabel}@${expectedViewport} ran zero rules`,
     );
+  }
+}
+
+// Advanced layout plan R3: at each size the deck has ONE height across every
+// state, and every state the plan names was measured at every layout size.
+for (const [width, height] of onlyLabels ? [] : LAYOUT_VIEWPORTS) {
+  const viewport = `${width}x${height}`;
+  const list = layoutDeckHeights.get(viewport) ?? [];
+  const heights = list.map((entry) => entry.height);
+  if (heights.length && Math.max(...heights) - Math.min(...heights) > 0.5) {
+    failures.push(`[advanced-layout] R3: the deck changes height across states at ${viewport}: ${JSON.stringify(list)}`);
+  }
+  for (const state of EXPECTED_LAYOUT_STATES) {
+    if (!list.some((entry) => entry.state === state)) {
+      failures.push(`[advanced-layout] state "${state}" was not measured at ${viewport}`);
+    }
   }
 }
 
@@ -1851,6 +2937,8 @@ await writeFile(
       // Audit A-02 — which states were axe-scanned and with how many rules;
       // per-scan violations/incomplete detail lives on each scenario record.
       axeCoverage: axeRuns,
+      // Advanced layout plan R3: deck heights per size, per state.
+      advancedLayoutDeckHeights: Object.fromEntries(layoutDeckHeights),
       consoleAllowlist: CONSOLE_ALLOWLIST.map((entry) => ({
         pattern: String(entry.pattern),
         reason: entry.reason,

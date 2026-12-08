@@ -212,6 +212,235 @@ Album-layer sound shaping (owner decisions 2026-07-03 D7/D9):
 Mastered preview readiness timeouts surface recoverable user-facing guidance
 instead of silent non-playback.
 
+### Smart Match (Beta)
+
+Smart Balance (automatic tone fixing) was dropped, and Smart Match (the user
+picks a reference song) replaces it. What it is and its limits are in
+`docs/PRODUCT.md`; the wording below is the plan's locked copy
+(`docs/plans/2026-11-24-smart-match-execution-plan.md`).
+
+- **Where.** Standard shows one row in the right column under Loudness.
+  Advanced keeps it out of the right rail (advanced layout plan, 2026-11-30):
+  a header control in the Equalizer header, between the `EQUALIZER` label
+  and the reset button, opens a popover that holds the same row, the six-band strip,
+  the Match amount slider and the captions, and the Equalizer graph draws the
+  gaps and corrections as bars.
+- **The Advanced header control.** A sibling of the Auto gain staging head
+  row (restyled after the owner's look, 2026-11-30): a flat button with no
+  border at rest and the deck's control radius, the reset button's hover and
+  focus treatment, a state dot, then `SMART MATCH` in the gain staging
+  label's exact type with the same Beta tag. The dot is hollow without a
+  reference, when switched off and in Album, the accent when on, the warm
+  accent when the match is partial, and throbs while a pick is measured.
+  With a reference, the name (shortened to fit) and the amount as a
+  percentage follow in normal case, dimmer than the label. When the header
+  is narrow it drops the Beta tag, then the name, then shortens the label to
+  `MATCH`; the amount always stays. Disabled in Album. Its accessible name
+  never changes with width: "Smart Match Beta" without a reference, "Smart
+  Match, <full name>, <amount>%" with one. The result line is always its
+  polite live status and its described-by text, and its tooltip on hover and
+  keyboard focus, shown above the header so it never covers the plot (in
+  Album the control's anchor takes focus, since the disabled button cannot).
+- **The popover.** It opens on click and Enter (Space stays play/pause, as on
+  every button) and closes on Escape, an outside click, or focus leaving it;
+  Escape returns focus to the header control. Tab runs from the control
+  into the popover and on to the control after it. It sits above the control
+  inside the window and costs the console no height. Without a reference it
+  is where `Choose reference…` lives. Only the header control's line is a
+  live status, so a change is announced once whether the popover is open or
+  not.
+- **Choosing.** `Choose reference…` opens the audio file dialog. While the file
+  is measured the line reads "Listening to your reference…" and the controls
+  are busy. A pick that is measured switches Smart Match on at the current
+  amount. A newer pick for the same song supersedes one still being
+  measured; a pick on another song does not. A pick belongs to the song it
+  was started for: it lands in that song's own Track settings even if Album
+  is showing by then (never in the Album settings), and is dropped if the
+  song was removed meanwhile. A pick also belongs to the project it was
+  started in: if another project is opened, or a new one started, while
+  the file is being chosen or measured, nothing is measured or applied
+  there, even when the other project has a song with the same ID (two
+  saved copies of one project). A refused or
+  unreadable file keeps the previous reference, and the line says why
+  ("That file can't be used as a reference: …") until the next pick, switch
+  or removal.
+- **The line.** It is built from the backend readout's numbers:
+  - no reference: "Pick a song you want this track to sit next to.";
+  - track not analysed yet: "Listening to your track…";
+  - track analysed without a six-band profile: "Not enough audio to analyze
+    this track.";
+  - applied: `Matching "<name>": cleared 1.2 dB of mud, added 0.8 dB of air.`,
+    naming up to three moves of 0.3 dB or more, largest first, with " Your
+    reference is very different from this track, so the match is partial."
+    added when a cap limited a band;
+  - nothing to move: `Already close to "<name>". Nothing to change.`;
+  - switched off: `Match to "<name>" is off.`;
+  - Match amount at 0: "Match amount is at 0, so Smart Match is idle.";
+  - Album mode: "Smart Match applies to Track Master, not Album renders."
+
+  While a fresh readout is on its way after an edit, the last numbers stay on
+  screen, dimmed. Coming back from switched off, an amount of 0 or Album there
+  are no numbers to keep: the line reads "Listening to your track…" until the
+  fresh readout arrives.
+- **Controls.** With a reference: the name (shortened past 60 characters, full
+  name on hover and keyboard focus), an on/off switch, `Change…` and a remove
+  button. Choosing, changing, switching, removing and each amount change are
+  one undo step each.
+- **Standard at the minimum window.** At 1360×740 the line shows two lines and
+  ends in an ellipsis when longer. The full line is on hover, read by screen
+  readers, and shown unclamped in Advanced's popover. From 860 px tall it
+  shows up to four lines.
+- **Advanced strip.** Per band (Sub, Bass, Low mids, Mids, Presence, Air): the
+  gap to the reference and the correction applied, with capped bands marked.
+  Three captions: "Tone only. Loudness and width are not matched.", "Moves
+  are applied before the compressor and limiter, so the final change can be
+  smaller on loud material." and "On the graph, the outline is the gap and
+  the solid bar is what was closed." The Match amount slider runs 0–100%
+  (default 50%) and is disabled without a reference.
+- **Bars on the Equalizer graph.** In the Advanced deck's compact graph only,
+  under the curve and the nodes, never in the pointer's way. Per band,
+  between the six-band meter's own edges (20, 80, 250, 800, 2500, 6500 Hz and
+  min(Nyquist, 16 kHz)) and on the graph's ±12 dB scale: an outline from
+  0 dB to the gap, and a solid bar from 0 dB to the correction; cuts amber,
+  boosts blue. Outlines show whenever the track and the reference both have
+  a profile and the song is not in Album; solid bars only while Smart Match
+  is on; switched off, outlines only, dimmed. A bar beyond ±12 dB stops at
+  the plot's edge; a capped band ends in an amber cap mark. A correction of
+  0.05 dB or more is printed by its bar at 11 px, where it fits inside its
+  band; the bar always shows. The numbers are the strip's.
+- **Known limitation (G6).** The corrective EQ runs ahead of the compressor
+  and limiter. On loud, heavily limited material the change measured on the
+  finished master can be smaller than the move shown. The gate that checked
+  the end-to-end change failed as written and was accepted with this
+  documented limitation; nothing was retuned to hide it.
+- **Persistence.** The reference (its name and six-band measurement, not the
+  audio) is saved with the song in the project and the session. Presets never
+  carry it.
+- **Resets.** Tone reset (EQ and Intensity) leaves Smart Match alone. Reset
+  all and the return to Standard keep the reference and its switch, and put
+  a non-default Match amount back to 50%.
+- **Receipt.** When the song has a reference, the Track export receipt shows
+  the render's own line under Mastering style, for example
+  `Smart Match: "<name>" at 50% · cleared 1.2 dB mud, added 0.8 dB air`, or
+  `Smart Match: off` when the reference is kept but inactive. A song that
+  never used Smart Match shows no line.
+- **Signal chain readout.** When Smart Match borrows the Warmth or Air slot,
+  the readout counts it as EQ and never shows the user's Warmth or Air as on.
+
+### Auto Gain Staging (Beta)
+
+What it is and its limits are in `docs/PRODUCT.md`; the wording below is the
+plan's locked copy
+(`docs/plans/2026-11-24-auto-gain-staging-execution-plan.md`).
+
+- **Where.** Advanced only, in the deck's Loudness Target block under the
+  loudness profile select, after a hairline (advanced layout plan,
+  2026-11-30): a head row with the label `Auto gain staging`, a Beta tag and
+  an on/off switch; while the switch is on, its line and the `Clean` /
+  `Reach target` tabs. `Loudness priority` names the tabs for screen readers
+  and is not shown. The tabs are a radio group: one Tab stop on the chosen
+  one, ← → ↑ ↓ choose the other and move focus with it, Space chooses the
+  focused one and Enter and click still work; while focus is in the group,
+  Space and the arrows never reach the transport (radios keep Space, the
+  2026-08-25 carve-out). Off and in Album the block shows the head row alone: the
+  line is not drawn but stays the polite live status and is the head row's
+  tooltip on hover and keyboard focus (in Album the head row takes focus,
+  since the disabled switch cannot). On, the line shows the whole lines the
+  block has room for, at least one at every supported console size, and ends
+  in an ellipsis when longer, with the full line in the same tooltip, so the
+  deck never grows. At 1700 px wide and up, below 960 px tall (where the deck
+  sits at its shortest), the block's `LOUDNESS TARGET` label and the loudness
+  number share one header row, the number a size smaller, to make that line's
+  room. Where the Equalizer has width to spare beyond a 280 px plot, the
+  block widens to 240 px. Standard shows nothing new.
+- **The line.** It is built from the backend's readout:
+  - off: "Sets the level for this song automatically, so it is limited only
+    as much as your loudness needs.";
+  - resolving: "Measuring this song…" (with Clean, until the fast estimate
+    plays; with Reach target, until the exact result lands);
+  - while the Clean estimate plays and the exact result is pending
+    (Slice 8): the estimate's line without its closing period, plus
+    ` · refining…`, for example `Level in −3.3 dB · limiter drive +1.4 dB ·
+    limiting up to 2.0 dB · refining…`;
+  - no limiting needed: `Level in −3.3 dB · limiter drive 0.0 dB · no
+    limiting needed.`;
+  - limiting: `Level in +2.1 dB · limiter drive +4.5 dB · limiting up to
+    3.1 dB.`;
+  - stopped at the clean limit: `Reached −11.2 LUFS of −9.0. Going louder
+    needs more than 6 dB of limiting.`;
+  - stopped by the peak check (Reach target): `Reached −11.3 LUFS of −9.0.
+    This song's peaks stop it going louder under your ceiling.`;
+  - no loudness target: "Choose a loudness target to use auto gain
+    staging.";
+  - no usable measurement: "Not enough audio to measure this track." This
+    is also the line when the measurement for the current settings fails
+    (the file moved, or would not decode); it is never left showing the
+    previous settings' numbers, and the next settings change measures again;
+  - Album mode (switch disabled): "Auto gain staging applies to Track
+    Master, not Album renders."
+
+  Numbers have one decimal place and a real minus sign.
+- **Audition.** After a settings change, level in applies at once (from the
+  analysis) and the limiter drive holds; it never rises on a value left over
+  from different settings.
+  - **Clean:** the preview worker then plays a fast estimate of the gains for
+    these settings (Slice 8: the export's search on parallel chunks, with
+    its final check emulated from the lowpass half of the qualified peak
+    meter), which may raise the drive, and then the exact resolution.
+  - **The estimate's level** (2026-11-30). With `Preview LUFS` on, the
+    estimate plays at once at the preview level it predicts for itself: the
+    export's landing rule on its own lowpass peak reading, for these
+    settings, and never a boost, so it is never louder than with
+    `Preview LUFS` off. The worker then measures its chain's real preview
+    level and applies it before the exact search starts: in the release
+    build on the office PC about 4.5 s after the change on a 2-minute song,
+    7.7–7.8 s on the 4-minute reference song and 16–18 s on a 7-minute song.
+    On most songs the prediction was within 0.1 dB of the real level (867 of
+    900 development cases). On bright material, where the export's final
+    peak check reads a higher peak, the estimate can play up to about
+    1.7 dB too loud until the real level is applied. With `Volume Match`
+    on, the estimate is matched for its own chain from its first moment.
+    With no preview level in use, none of this extra measurement runs.
+  - The exact result replaces the estimate only when their drives differ by
+    0.3 dB or more; otherwise nothing audible changes, the level included,
+    and the line shows the exact numbers. In that case audition keeps
+    playing the estimate's drive, less than 0.3 dB from the exact one, while
+    the line shows the exact resolution: a narrow, audition-only exception
+    to the line reporting the gains the chain used. Exports and receipts
+    always use and report the exact gains. When the drives do differ, the
+    level can move at settle along with the gains (on 8 of 900 development
+    cases by 0.3 dB or more, at most 1.0 dB).
+  - With `Preview LUFS` on, the exact numbers arrive later than without it,
+    because the estimate's real level is measured first (about 9 s, 13 s
+    and 34–43 s on the three songs above); the settled sound arrives about
+    as before.
+  - **Reach target has no fast estimate.** The drive holds or falls, and the
+    line reads "Measuring this song…" until the exact result lands. On
+    bright material the export's final peak check can stop a Reach target
+    search early, which a fast estimate cannot see, so an estimate could
+    land well above the exact result; Clean cannot, because its drive never
+    passes the clean limit.
+  - Every change goes through the usual coefficient crossfade. Settings
+    already resolved apply at once. Original/Mastered keeps the playhead,
+    and Volume Match measures the chain audition plays. Exports never use
+    the estimate.
+- **Where the numbers come from.** For the loaded Mastered song, the line
+  follows what the audio plays. Otherwise it comes from a background
+  resolution of the selected song, which shares the preview worker's permit
+  and the live chain's cache.
+- **Standard and resets.** Switched on, it is an Advanced edit: entering
+  Standard asks to reset it, and Reset all and the return to Standard turn
+  it off. The Advanced Controls card's reset and the Equalizer's reset leave
+  it alone. Switched off, it keeps the chosen priority.
+- **Receipt.** When the song used the switch, the Track export receipt shows
+  `Auto gain staging: off`, or the render's own line, for example
+  `Auto gain staging: level in −3.3 dB · limiter drive 0.0 dB · limiting
+  0.0 dB`, with ` · stopped at the clean limit` or ` · stopped by the peak
+  check` appended when that applies. It sits directly under the Smart Match
+  line. When the drive stopped short of the target, a second line gives the
+  delivered loudness against it, for example `Reached −12.2 LUFS of −9.0.`
+  A song whose settings never carried the switch shows no line.
+
 ## Project, Settings, And Help
 
 - Save Project and Open Project use `.ams.json` project files.

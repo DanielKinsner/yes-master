@@ -62,8 +62,11 @@ describe("every wait in the hook is followed by a guarded write (repair R9 sweep
 
   // Project basics (2026-12-01): App 13 is the unsaved-changes prompt's Save,
   // guarded by the project captured at the click (sweep table, row App 13).
-  it("the number of waits matches the sweep table (55 in the hook, 13 in App)", () => {
-    expect(countWaits(HOOK)).toBe(55);
+  // Feature stack merge (2026-12-08): hook rows 56 and 57 are the Smart Match
+  // reference pick's file dialog and measurement, guarded by the project
+  // captured when the pick starts.
+  it("the number of waits matches the sweep table (57 in the hook, 13 in App)", () => {
+    expect(countWaits(HOOK)).toBe(57);
     expect(countWaits(APP)).toBe(13);
   });
 });

@@ -109,6 +109,30 @@ describe("hasNonManagedEdits", () => {
   });
 });
 
+describe("auto gain staging (Beta) is an Advanced value until the default flips", () => {
+  const withSwitch = (enabled: boolean, priority: "clean" | "reach_target" = "clean") =>
+    base({ advanced: { ...base().advanced, auto_gain_staging: { enabled, priority } } });
+
+  it("switched on counts as an Advanced edit; off or absent does not", () => {
+    expect(hasNonManagedEdits(base())).toBe(false);
+    expect(hasNonManagedEdits(withSwitch(false))).toBe(false);
+    expect(hasNonManagedEdits(withSwitch(false, "reach_target"))).toBe(false);
+    expect(hasNonManagedEdits(withSwitch(true))).toBe(true);
+    expect(forceAdvancedOnStandardEntry({
+      isAlbum: false,
+      hasTrack: true,
+      hasNonManagedEdits: hasNonManagedEdits(withSwitch(true)),
+    })).toBe(true);
+  });
+
+  it("the Advanced->Standard reset turns it off", () => {
+    const reset = resetToStandardManaged(withSwitch(true, "reach_target"));
+    expect(reset.advanced.auto_gain_staging).toBeNull();
+    expect(hasNonManagedEdits(reset)).toBe(false);
+    expect(needsStandardReturnReset(withSwitch(true))).toBe(true);
+  });
+});
+
 describe("resetToStandardManaged", () => {
   it("clears all non-managed fields but preserves preset/intensity/loudness/format", () => {
     const dirty = base({
@@ -276,5 +300,41 @@ describe("non-Standard preset on the Advanced→Standard return", () => {
     const out = resetForStandardReturn(base({ preset: { kind: "oomph" }, eq_low_db: 2 }));
     expect(out.preset).toEqual({ kind: "oomph" });
     expect(out.eq_low_db).toBe(0);
+  });
+});
+
+describe("Smart Match under Standard (plan M13)", () => {
+  const reference = {
+    name: "Reference",
+    spectral_6: { sub: 0.2, low: 0.28, low_mid: 0.2, mid: 0.16, presence: 0.1, air: 0.06 },
+  };
+  const withMatch = (enabled: boolean, amount: number): MasteringSettings => {
+    const s = base();
+    return { ...s, advanced: { ...s.advanced, smart_match: { reference, enabled, amount } } };
+  };
+
+  it("treats the reference and its switch as managed", () => {
+    expect(hasNonManagedEdits(withMatch(true, 0.5))).toBe(false);
+    expect(hasNonManagedEdits(withMatch(false, 0.5))).toBe(false);
+  });
+
+  it("treats a non-default match amount as an Advanced edit", () => {
+    expect(hasNonManagedEdits(withMatch(true, 0.8))).toBe(true);
+    expect(hasNonManagedEdits(withMatch(true, 0))).toBe(true);
+  });
+
+  it("the Standard reset keeps the reference and switch and puts the amount back to 50%", () => {
+    const reset = resetToStandardManaged(withMatch(false, 0.8));
+    expect(reset.advanced.smart_match).toEqual({ reference, enabled: false, amount: 0.5 });
+    expect(hasNonManagedEdits(reset)).toBe(false);
+    expect(resetForStandardReturn(withMatch(true, 0.2)).advanced.smart_match).toEqual({
+      reference,
+      enabled: true,
+      amount: 0.5,
+    });
+  });
+
+  it("a song with no reference gets no Smart Match state from the reset", () => {
+    expect(resetToStandardManaged(base()).advanced).not.toHaveProperty("smart_match");
   });
 });

@@ -11,6 +11,9 @@ import {
 } from "vitest";
 
 import type {
+  AutoGainStagingGains,
+  AutoGainStagingReadout,
+  AutoGainStagingStatus,
   AnalysisResult,
   AlbumPlan,
   CompressionPlan,
@@ -19,6 +22,9 @@ import type {
   MasteringSettings,
   ProjectState,
   RenderJob,
+  SmartMatchReadout,
+  SmartMatchReference,
+  SmartMatchReferenceMeasurement,
   TrackId,
   WaveformPeaks,
 } from "../bindings";
@@ -60,6 +66,9 @@ const mocks = vi.hoisted(() => {
     prewarmDecode: vi.fn(),
     preparePreviewLevel: vi.fn(),
     cancelPreviewPreparation: vi.fn(),
+    autoGainStagingReadout: vi.fn(),
+    cancelAutoGainStagingReadout: vi.fn(),
+    onAutoGainStagingStatus: vi.fn(),
     onAnalysisReady: vi.fn(),
     pausePlayback: vi.fn(),
     resumePlayback: vi.fn(),
@@ -73,6 +82,7 @@ const mocks = vi.hoisted(() => {
     planAlbum: vi.fn(),
     renderAlbumPlan: vi.fn(),
     cancelRender: vi.fn(),
+    measureSmartMatchReference: vi.fn(),
   };
   return {
     api,
@@ -291,10 +301,12 @@ function makeGuardrailReadout(active: boolean): GuardrailReadout {
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((innerResolve) => {
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((innerResolve, innerReject) => {
     resolve = innerResolve;
+    reject = innerReject;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 function HookHarness({
@@ -375,6 +387,9 @@ function resetApiMocks() {
   mocks.api.prewarmDecode.mockResolvedValue(null);
   mocks.api.preparePreviewLevel.mockResolvedValue(null);
   mocks.api.cancelPreviewPreparation.mockResolvedValue(null);
+  mocks.api.autoGainStagingReadout.mockResolvedValue(null);
+  mocks.api.cancelAutoGainStagingReadout.mockResolvedValue(null);
+  mocks.api.onAutoGainStagingStatus.mockResolvedValue(() => {});
   mocks.api.onAnalysisReady.mockResolvedValue(() => {});
   mocks.api.setLoopRegion.mockResolvedValue(null);
   mocks.api.stopPlayback.mockResolvedValue(null);
@@ -5889,6 +5904,861 @@ describe("listening follow-through", () => {
     expect(mocks.api.playTrack).not.toHaveBeenCalled();
     await act(async()=>{pending.resolve();});
     await act(async()=>harness.root.unmount());
+  });
+});
+
+describe("Auto gain staging (plan Slices 5 and 6)", () => {
+  const settled = (
+    overrides: Partial<Extract<AutoGainStagingReadout, { state: "settled" }>> = {},
+  ): AutoGainStagingReadout => ({
+    state: "settled",
+    level_in_db: 2.1,
+    limiter_drive_db: 4.5,
+    limiter_load_db: 3.1,
+    stopped_at_clean_limit: false,
+    stopped_by_peak_check: false,
+    delivered_lufs: -9,
+    target_lufs: -9,
+    ...overrides,
+  });
+
+  it("reads Measuring from the switch until the backend answers, and never shows a superseded answer", async () => {
+    const tracks = [makeTrack("ags-a", "/in/ags-a.wav")];
+    mocks.api.importTracks.mockResolvedValue(tracks);
+    const first = deferred<AutoGainStagingReadout | null>();
+    const second = deferred<AutoGainStagingReadout | null>();
+    mocks.api.autoGainStagingReadout
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const harness = await renderHookHarness();
+    await act(async () => { await harness.current().importFiles(tracks.map((t) => t.path)); });
+    expect(harness.current().autoGainStaging.state).toBe("off");
+    expect(mocks.api.autoGainStagingReadout).not.toHaveBeenCalled();
+
+    await act(async () => harness.current().toggleAutoGainStaging());
+    expect(harness.current().selectedSettings.advanced.auto_gain_staging).toEqual({
+      enabled: true,
+      priority: "clean",
+    });
+    expect(harness.current().autoGainStaging.state).toBe("measuring");
+    expect(harness.current().autoGainStaging.line).toBe("Measuring this song…");
+    await waitFor(() => expect(mocks.api.autoGainStagingReadout).toHaveBeenCalledTimes(1));
+    const [firstRequest, trackId, trackPath, sent, album] =
+      mocks.api.autoGainStagingReadout.mock.calls[0];
+    expect([trackId, trackPath, album]).toEqual([tracks[0].id, tracks[0].path, false]);
+    expect(sent.advanced.auto_gain_staging).toEqual({ enabled: true, priority: "clean" });
+
+    // A new edit supersedes the request in flight.
+    await act(async () => harness.current().setLoudnessPriority("reach_target"));
+    expect(mocks.api.cancelAutoGainStagingReadout).toHaveBeenCalledWith(firstRequest);
+    await waitFor(() => expect(mocks.api.autoGainStagingReadout).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      second.resolve(settled({ stopped_by_peak_check: true, delivered_lufs: -11.3 }));
+    });
+    await waitFor(() => expect(harness.current().autoGainStaging.state).toBe("stopped_by_peak_check"));
+    // The superseded answer arrives last and is discarded.
+    await act(async () => { first.resolve(settled({ limiter_drive_db: 1.0 })); });
+    expect(harness.current().autoGainStaging.state).toBe("stopped_by_peak_check");
+    expect(harness.current().autoGainStaging.line).toBe(
+      "Reached −11.3 LUFS of −9.0. This song's peaks stop it going louder under your ceiling.",
+    );
+    expect(harness.current().autoGainStaging.priority).toBe("reach_target");
+
+    // Off: the readout is not asked for, and the line describes the switch.
+    await act(async () => harness.current().toggleAutoGainStaging());
+    expect(harness.current().autoGainStaging.state).toBe("off");
+    await act(async () => harness.root.unmount());
+  });
+
+  // V10 (since-beta verification): a failed readout for the current settings
+  // never leaves the previous settings' numbers labelled settled.
+  it("shows the no-usable-measurement line after a failed readout, and tries again on the next change (V10)", async () => {
+    const track = makeTrack("ags-fail", "/in/ags-fail.wav");
+    mocks.api.importTracks.mockResolvedValue([track]);
+    mocks.api.autoGainStagingReadout.mockResolvedValue(settled());
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const harness = await renderHookHarness();
+      await act(async () => { await harness.current().importFiles([track.path]); });
+      await act(async () => harness.current().toggleAutoGainStaging());
+      await waitFor(() => expect(harness.current().autoGainStaging.state).toBe("limiting"));
+      expect(harness.current().autoGainStaging.line).toBe(
+        "Level in +2.1 dB · limiter drive +4.5 dB · limiting up to 3.1 dB.",
+      );
+
+      // The next settings' readout fails (the file moved, or would not decode).
+      const failed = deferred<AutoGainStagingReadout | null>();
+      mocks.api.autoGainStagingReadout.mockReturnValueOnce(failed.promise);
+      await act(async () => harness.current().setLoudnessPriority("reach_target"));
+      await waitFor(() => expect(mocks.api.autoGainStagingReadout).toHaveBeenCalledTimes(2));
+      expect(harness.current().autoGainStaging.state).toBe("measuring");
+      await act(async () => {
+        failed.reject(new Error("source file missing"));
+      });
+      await waitFor(() => expect(harness.current().autoGainStaging.state).toBe("unusable"));
+      expect(harness.current().autoGainStaging.line).toBe("Not enough audio to measure this track.");
+      expect(harness.current().autoGainStaging.pending).toBe(false);
+      expect(harness.current().autoGainStaging.line).not.toContain("+2.1");
+
+      // The next settings change tries again.
+      mocks.api.autoGainStagingReadout.mockResolvedValue(settled({ level_in_db: 1.4 }));
+      await act(async () => harness.current().setLoudnessPriority("clean"));
+      await waitFor(() => expect(harness.current().autoGainStaging.state).toBe("limiting"));
+      expect(harness.current().autoGainStaging.line).toBe(
+        "Level in +1.4 dB · limiter drive +4.5 dB · limiting up to 3.1 dB.",
+      );
+      await act(async () => harness.root.unmount());
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("prefers the loaded Mastered song's live line, which reads Measuring while the chain is pending", async () => {
+    let playbackHandler: ((tick: unknown) => void) | undefined;
+    mocks.onPlaybackTick.mockImplementation((handler: (tick: unknown) => void) => {
+      playbackHandler = handler;
+      return Promise.resolve(() => {});
+    });
+    let statusHandler: ((status: AutoGainStagingStatus) => void) | undefined;
+    mocks.api.onAutoGainStagingStatus.mockImplementation(
+      (handler: (status: AutoGainStagingStatus) => void) => {
+        statusHandler = handler;
+        return Promise.resolve(() => {});
+      },
+    );
+    const track = makeTrack("ags-live", "/in/ags-live.wav");
+    mocks.api.importTracks.mockResolvedValueOnce([track]);
+    mocks.api.autoGainStagingReadout.mockResolvedValue(settled({ limiter_drive_db: 4.5 }));
+    const harness = await renderHookHarness();
+    await act(async () => { await harness.current().importFiles([track.path]); });
+    await waitFor(() => expect(playbackHandler).toBeDefined());
+    await waitFor(() => expect(statusHandler).toBeDefined());
+    await act(async () => harness.current().toggleAutoGainStaging());
+    await waitFor(() => expect(harness.current().autoGainStaging.state).toBe("limiting"));
+
+    // The song is loaded and Mastered plays it.
+    await act(async () => {
+      playbackHandler?.({
+        track_id: track.id, position_sec: 3, is_playing: true, is_loaded: true,
+        peak_dbfs: -6, peak_left_dbfs: -6, peak_right_dbfs: -6,
+        gr_low_db: -120, gr_mid_db: -120, gr_high_db: -120,
+        lufs_momentary: -10, lufs_integrated: -10, spectrum_db: [-120],
+      });
+    });
+    await act(async () => { statusHandler?.({ track_id: track.id, readout: { state: "measuring" } }); });
+    expect(harness.current().autoGainStaging.state).toBe("measuring");
+    expect(harness.current().autoGainStaging.pending).toBe(true);
+
+    // Slice 8: the estimate plays first, with its numbers and refining…,
+    // even while the readout command is still in flight.
+    const slow = deferred<AutoGainStagingReadout | null>();
+    mocks.api.autoGainStagingReadout.mockReturnValueOnce(slow.promise);
+    const callsBefore = mocks.api.autoGainStagingReadout.mock.calls.length;
+    await act(async () => harness.current().setLoudnessPriority("reach_target"));
+    await waitFor(() =>
+      expect(mocks.api.autoGainStagingReadout.mock.calls.length).toBe(callsBefore + 1),
+    );
+    await act(async () => {
+      statusHandler?.({
+        track_id: track.id,
+        readout: ({ ...(settled({ level_in_db: -3.3, limiter_drive_db: 1.4, limiter_load_db: 2.0 }) as AutoGainStagingGains), state: "estimated" } as AutoGainStagingReadout),
+      });
+    });
+    expect(harness.current().autoGainStaging.state).toBe("refining");
+    expect(harness.current().autoGainStaging.line).toBe(
+      "Level in −3.3 dB · limiter drive +1.4 dB · limiting up to 2.0 dB · refining…",
+    );
+    await act(async () => { slow.resolve(settled()); });
+
+    await act(async () => {
+      statusHandler?.({ track_id: track.id, readout: settled({ limiter_drive_db: 0, limiter_load_db: 0, level_in_db: -3.3 }) });
+    });
+    expect(harness.current().autoGainStaging.line).toBe(
+      "Level in −3.3 dB · limiter drive 0.0 dB · no limiting needed.",
+    );
+    // Another song's line never paints this one.
+    await act(async () => {
+      statusHandler?.({ track_id: "other" as TrackId, readout: { state: "measuring" } });
+    });
+    expect(harness.current().autoGainStaging.state).toBe("limiting");
+    await act(async () => harness.root.unmount());
+  });
+
+  it("is disabled in Album mode and the switch does nothing there", async () => {
+    const tracks = [makeTrack("ags-album", "/in/ags-album.wav")];
+    mocks.api.importTracks.mockResolvedValue(tracks);
+    const harness = await renderHookHarness();
+    await act(async () => { await harness.current().importFiles(tracks.map((t) => t.path)); });
+    await act(async () => harness.current().setMode("album"));
+    expect(harness.current().autoGainStaging.state).toBe("album_disabled");
+    expect(harness.current().autoGainStaging.disabled).toBe(true);
+    await act(async () => harness.current().toggleAutoGainStaging());
+    expect(harness.current().selectedSettings.advanced.auto_gain_staging ?? null).toBeNull();
+    await act(async () => harness.root.unmount());
+  });
+});
+
+describe("Smart Match (plan Slice 7)", () => {
+  const SHARES = { sub: 0.2, low: 0.28, low_mid: 0.2, mid: 0.16, presence: 0.1, air: 0.06 };
+  const REF_A: SmartMatchReference = { name: "Reference A", spectral_6: SHARES };
+  const REF_B: SmartMatchReference = { name: "Reference B", spectral_6: { ...SHARES, air: 0.08 } };
+
+  function smartMatchReadout(
+    state: SmartMatchReadout["state"],
+    corrections: number[] = [0, 0, 0, 0, 0, 0],
+    partial = false,
+  ): SmartMatchReadout {
+    return {
+      state,
+      amount: 0.5,
+      partial,
+      bands: corrections.map((correction_db) => ({
+        gap_db: correction_db * 2,
+        correction_db,
+        capped: false,
+      })),
+    };
+  }
+
+  // The real readout answers for the settings it is given; this stand-in
+  // does the same for the Smart Match section, so every test sees the
+  // backend state that matches its edits.
+  function answerReadouts(
+    applied: SmartMatchReadout = smartMatchReadout("applied", [0, 0, -1.2, 0, 0, 0.8]),
+  ) {
+    mocks.api.guardrailReadout.mockImplementation(
+      (settings: MasteringSettings, _id: TrackId, album: boolean) => {
+        const sm = settings.advanced.smart_match;
+        const base = makeGuardrailReadout(false);
+        if (album) return Promise.resolve({ ...base, smart_match: smartMatchReadout("album_disabled") });
+        if (!sm?.reference) return Promise.resolve({ ...base, smart_match: smartMatchReadout("no_reference") });
+        if (!sm.enabled) return Promise.resolve({ ...base, smart_match: smartMatchReadout("switched_off") });
+        if (sm.amount <= 0) return Promise.resolve({ ...base, smart_match: smartMatchReadout("zero_amount") });
+        return Promise.resolve({ ...base, smart_match: applied });
+      },
+    );
+  }
+
+  function measured(reference: SmartMatchReference): SmartMatchReferenceMeasurement {
+    return { status: "measured", reference };
+  }
+
+  async function importWithProfile(id: string) {
+    const track = makeTrack(id, `C:/audio/${id}.wav`);
+    mocks.api.importTracks.mockResolvedValue([track]);
+    mocks.api.analyzeTracks.mockImplementation((tracks: Array<{ id: TrackId }>) =>
+      Promise.resolve(
+        (tracks ?? []).map((t) => ({ ...makeAnalysis(t.id), spectral_balance_6band: SHARES })),
+      ),
+    );
+    const harness = await renderHookHarness();
+    await act(async () => {
+      await harness.current().importFiles([track.path]);
+    });
+    await waitFor(() => {
+      expect(harness.current().selectedTrackId).toBe(track.id);
+      expect(harness.current().selectedAnalysis).not.toBeNull();
+    });
+    return harness;
+  }
+
+  // Edits closer together than the undo coalescing window become one step;
+  // a person's clicks are further apart than that.
+  async function pastCoalesceWindow() {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 320));
+    });
+  }
+
+  async function pickReference(
+    harness: Awaited<ReturnType<typeof importWithProfile>>,
+    reference: SmartMatchReference,
+  ) {
+    mocks.open.mockResolvedValue(`C:/refs/${reference.name}.wav`);
+    mocks.api.measureSmartMatchReference.mockResolvedValueOnce(measured(reference));
+    await act(async () => {
+      await harness.current().chooseSmartMatchReference();
+    });
+    await waitFor(() => expect(harness.current().smartMatch.state).toBe("applied"));
+  }
+
+  it("prompts for a reference, measures the pick and applies it switched on", async () => {
+    answerReadouts();
+    const harness = await importWithProfile("sm-pick");
+    expect(harness.current().smartMatch.state).toBe("no_reference");
+    expect(harness.current().smartMatch.line).toBe(
+      "Pick a song you want this track to sit next to.",
+    );
+
+    const measurement = deferred<SmartMatchReferenceMeasurement>();
+    mocks.open.mockResolvedValue("C:/refs/Reference A.wav");
+    mocks.api.measureSmartMatchReference.mockReturnValue(measurement.promise);
+    let pick: Promise<void> | undefined;
+    await act(async () => {
+      pick = harness.current().chooseSmartMatchReference();
+    });
+    await waitFor(() => {
+      expect(harness.current().smartMatch.state).toBe("measuring");
+    });
+    expect(harness.current().smartMatch.measuring).toBe(true);
+    expect(harness.current().smartMatch.line).toBe("Listening to your reference…");
+    expect(mocks.open).toHaveBeenCalledWith(
+      expect.objectContaining({ multiple: false, title: "Choose a reference song" }),
+    );
+    expect(mocks.api.measureSmartMatchReference).toHaveBeenCalledWith("C:/refs/Reference A.wav");
+
+    await act(async () => {
+      measurement.resolve(measured(REF_A));
+      await pick;
+    });
+    await waitFor(() => {
+      expect(harness.current().selectedSettings.advanced.smart_match).toEqual({
+        reference: REF_A,
+        enabled: true,
+        amount: 0.5,
+      });
+      expect(harness.current().smartMatch.state).toBe("applied");
+    });
+    expect(harness.current().smartMatch.line).toBe(
+      'Matching "Reference A": cleared 1.2 dB of mud, added 0.8 dB of air.',
+    );
+    await act(async () => harness.root.unmount());
+  });
+
+  it("does nothing when the file dialog is cancelled", async () => {
+    answerReadouts();
+    const harness = await importWithProfile("sm-cancel");
+    mocks.open.mockResolvedValue(null);
+    await act(async () => {
+      await harness.current().chooseSmartMatchReference();
+    });
+    expect(mocks.api.measureSmartMatchReference).not.toHaveBeenCalled();
+    expect(harness.current().selectedSettings.advanced.smart_match).toBeUndefined();
+    expect(harness.current().smartMatch.state).toBe("no_reference");
+    await act(async () => harness.root.unmount());
+  });
+
+  it("lets a newer pick supersede an older one still being measured", async () => {
+    answerReadouts();
+    const harness = await importWithProfile("sm-supersede");
+    const first = deferred<SmartMatchReferenceMeasurement>();
+    const second = deferred<SmartMatchReferenceMeasurement>();
+    mocks.open.mockResolvedValueOnce("C:/refs/a.wav").mockResolvedValueOnce("C:/refs/b.wav");
+    mocks.api.measureSmartMatchReference
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    let pickA: Promise<void> | undefined;
+    let pickB: Promise<void> | undefined;
+    await act(async () => {
+      pickA = harness.current().chooseSmartMatchReference();
+    });
+    await waitFor(() => expect(mocks.api.measureSmartMatchReference).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      pickB = harness.current().chooseSmartMatchReference();
+    });
+    await waitFor(() => expect(mocks.api.measureSmartMatchReference).toHaveBeenCalledTimes(2));
+
+    // The newer pick lands first; the older one's late answer is ignored.
+    await act(async () => {
+      second.resolve(measured(REF_B));
+      await pickB;
+    });
+    await act(async () => {
+      first.resolve(measured(REF_A));
+      await pickA;
+    });
+    await waitFor(() => {
+      expect(harness.current().selectedSettings.advanced.smart_match?.reference).toEqual(REF_B);
+      expect(harness.current().smartMatch.measuring).toBe(false);
+    });
+    await act(async () => harness.root.unmount());
+  });
+
+  // V8 (since-beta verification): a pick belongs to the song it was started
+  // for, in that song's own Track settings, whatever mode shows when it lands.
+  describe("a pick lands on its own song (V8)", () => {
+    async function importTwoWithProfile() {
+      const a = makeTrack("sm-own-a", "C:/audio/sm-own-a.wav");
+      const b = makeTrack("sm-own-b", "C:/audio/sm-own-b.wav");
+      mocks.api.importTracks.mockResolvedValue([a, b]);
+      mocks.api.analyzeTracks.mockImplementation((tracks: Array<{ id: TrackId }>) =>
+        Promise.resolve(
+          (tracks ?? []).map((t) => ({ ...makeAnalysis(t.id), spectral_balance_6band: SHARES })),
+        ),
+      );
+      const harness = await renderHookHarness();
+      await act(async () => {
+        await harness.current().importFiles([a.path, b.path]);
+      });
+      await act(async () => harness.current().selectTrack(a.id));
+      await waitFor(() => {
+        expect(harness.current().selectedTrackId).toBe(a.id);
+        expect(harness.current().selectedAnalysis).not.toBeNull();
+      });
+      return { harness, a, b };
+    }
+
+    async function savedTrackSettings(harness: Awaited<ReturnType<typeof importWithProfile>>) {
+      mocks.save.mockResolvedValue("C:/projects/v8.ams.json");
+      await act(async () => {
+        await harness.current().saveProjectAs();
+      });
+      return (mocks.api.saveProject.mock.calls.at(-1)?.[1] as ProjectState).track_settings;
+    }
+
+    it("goes into the song's Track settings, never the Album settings, after a switch to Album", async () => {
+      answerReadouts();
+      const harness = await importWithProfile("sm-album-landing");
+      const trackId = harness.current().selectedTrackId!;
+      const measurement = deferred<SmartMatchReferenceMeasurement>();
+      mocks.open.mockResolvedValue("C:/refs/Reference A.wav");
+      mocks.api.measureSmartMatchReference.mockReturnValue(measurement.promise);
+      let pick: Promise<void> | undefined;
+      await act(async () => {
+        pick = harness.current().chooseSmartMatchReference();
+      });
+      await waitFor(() => expect(mocks.api.measureSmartMatchReference).toHaveBeenCalledTimes(1));
+      await act(async () => harness.current().setMode("album"));
+      await act(async () => {
+        measurement.resolve(measured(REF_A));
+        await pick;
+      });
+      // In Album the shown settings are the Album settings: untouched.
+      expect(harness.current().selectedSettings.advanced.smart_match).toBeUndefined();
+      expect((await savedTrackSettings(harness))[trackId]?.advanced.smart_match).toEqual({
+        reference: REF_A,
+        enabled: true,
+        amount: 0.5,
+      });
+      const saved = mocks.api.saveProject.mock.calls.at(-1)?.[1] as ProjectState;
+      expect(saved.album_intent).not.toBeNull();
+      expect(saved.album_intent?.advanced.smart_match).toBeUndefined();
+      await act(async () => harness.current().setMode("track"));
+      await waitFor(() => {
+        expect(harness.current().selectedSettings.advanced.smart_match?.reference).toEqual(REF_A);
+        expect(harness.current().smartMatch.state).toBe("applied");
+      });
+      await act(async () => harness.root.unmount());
+    });
+
+    it("is dropped when its song was removed before it landed", async () => {
+      answerReadouts();
+      const { harness, a, b } = await importTwoWithProfile();
+      const measurement = deferred<SmartMatchReferenceMeasurement>();
+      mocks.open.mockResolvedValue("C:/refs/Reference A.wav");
+      mocks.api.measureSmartMatchReference.mockReturnValue(measurement.promise);
+      let pick: Promise<void> | undefined;
+      await act(async () => {
+        pick = harness.current().chooseSmartMatchReference();
+      });
+      await waitFor(() => expect(mocks.api.measureSmartMatchReference).toHaveBeenCalledTimes(1));
+      await act(async () => harness.current().removeTrack(a.id));
+      await act(async () => {
+        measurement.resolve(measured(REF_A));
+        await pick;
+      });
+      const settings = await savedTrackSettings(harness);
+      expect(Object.keys(settings)).not.toContain(a.id);
+      expect(settings[b.id]?.advanced.smart_match ?? null).toBeNull();
+      await act(async () => harness.root.unmount());
+    });
+
+    it("does not cancel a pending pick on another song", async () => {
+      answerReadouts();
+      const { harness, a, b } = await importTwoWithProfile();
+      const pickOnA = deferred<SmartMatchReferenceMeasurement>();
+      const pickOnB = deferred<SmartMatchReferenceMeasurement>();
+      mocks.open.mockResolvedValueOnce("C:/refs/a.wav").mockResolvedValueOnce("C:/refs/b.wav");
+      mocks.api.measureSmartMatchReference
+        .mockReturnValueOnce(pickOnA.promise)
+        .mockReturnValueOnce(pickOnB.promise);
+      let landA: Promise<void> | undefined;
+      let landB: Promise<void> | undefined;
+      await act(async () => {
+        landA = harness.current().chooseSmartMatchReference();
+      });
+      await waitFor(() => expect(harness.current().smartMatch.measuring).toBe(true));
+      await act(async () => harness.current().selectTrack(b.id));
+      // Song B is not the one being measured.
+      await waitFor(() => expect(harness.current().selectedTrackId).toBe(b.id));
+      expect(harness.current().smartMatch.measuring).toBe(false);
+      await act(async () => {
+        landB = harness.current().chooseSmartMatchReference();
+      });
+      await waitFor(() => expect(harness.current().smartMatch.measuring).toBe(true));
+      // B lands first; A is still measuring and still its own.
+      await act(async () => {
+        pickOnB.resolve(measured(REF_B));
+        await landB;
+      });
+      await waitFor(() => expect(harness.current().smartMatch.measuring).toBe(false));
+      await act(async () => harness.current().selectTrack(a.id));
+      await waitFor(() => expect(harness.current().selectedTrackId).toBe(a.id));
+      expect(harness.current().smartMatch.measuring).toBe(true);
+      await act(async () => {
+        pickOnA.resolve(measured(REF_A));
+        await landA;
+      });
+      await waitFor(() => {
+        expect(harness.current().selectedSettings.advanced.smart_match?.reference).toEqual(REF_A);
+        expect(harness.current().smartMatch.measuring).toBe(false);
+      });
+      const settings = await savedTrackSettings(harness);
+      expect(settings[a.id]?.advanced.smart_match?.reference).toEqual(REF_A);
+      expect(settings[b.id]?.advanced.smart_match?.reference).toEqual(REF_B);
+      await act(async () => harness.root.unmount());
+    });
+  });
+
+  // Merge of the release line (2026-12-08): a pick also belongs to the project
+  // it started in (repair R3's project identity). Two saved copies of one
+  // project share their song IDs, so the per-song request number and "the ID
+  // exists" are not enough to keep an old project's pick out of the new one.
+  describe("a pick stays in the project it started in", () => {
+    async function openCopy(
+      harness: Awaited<ReturnType<typeof importWithProfile>>,
+      track: ImportedTrack,
+    ) {
+      mocks.open.mockResolvedValueOnce("C:/projects/copy.ams.json");
+      mocks.api.loadProject.mockResolvedValueOnce(makeProjectState(track));
+      await act(async () => {
+        await harness.current().openProjectFromDisk();
+      });
+      await waitFor(() => {
+        expect(harness.current().projectFile).toBe("C:/projects/copy.ams.json");
+        expect(harness.current().selectedTrackId).toBe(track.id);
+        expect(harness.current().selectedAnalysis).not.toBeNull();
+      });
+    }
+
+    it("drops a measured pick when another project with the same song ID was opened meanwhile", async () => {
+      answerReadouts();
+      const harness = await importWithProfile("sm-shared");
+      const track = harness.current().tracks[0];
+      const measurement = deferred<SmartMatchReferenceMeasurement>();
+      mocks.open.mockResolvedValueOnce("C:/refs/Reference A.wav");
+      mocks.api.measureSmartMatchReference.mockReturnValueOnce(measurement.promise);
+      let pick: Promise<void> | undefined;
+      await act(async () => {
+        pick = harness.current().chooseSmartMatchReference();
+      });
+      await waitFor(() => expect(harness.current().smartMatch.measuring).toBe(true));
+
+      await openCopy(harness, track);
+      // The new project is not measuring anything, though its song has the ID
+      // of the one the old pick was started on.
+      expect(harness.current().smartMatch.measuring).toBe(false);
+      expect(harness.current().smartMatch.state).toBe("no_reference");
+
+      await act(async () => {
+        measurement.resolve(measured(REF_A));
+        await pick;
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(harness.current().selectedSettings.advanced.smart_match).toBeUndefined();
+      expect(harness.current().smartMatch.state).toBe("no_reference");
+      expect(harness.current().smartMatch.measuring).toBe(false);
+      // Nothing was written into the opened project: it still reads as saved,
+      // and there is no edit to undo.
+      expect(harness.current().isUnsaved).toBe(false);
+      expect(harness.current().canUndo).toBe(false);
+      await act(async () => harness.root.unmount());
+    });
+
+    it("shows no refusal from the old project's pick in the new project", async () => {
+      answerReadouts();
+      const harness = await importWithProfile("sm-shared-refused");
+      const track = harness.current().tracks[0];
+      const measurement = deferred<SmartMatchReferenceMeasurement>();
+      mocks.open.mockResolvedValueOnce("C:/refs/short.wav");
+      mocks.api.measureSmartMatchReference.mockReturnValueOnce(measurement.promise);
+      let pick: Promise<void> | undefined;
+      await act(async () => {
+        pick = harness.current().chooseSmartMatchReference();
+      });
+      await waitFor(() => expect(harness.current().smartMatch.measuring).toBe(true));
+
+      await openCopy(harness, track);
+      await act(async () => {
+        measurement.resolve({ status: "refused", reason: "too_short" });
+        await pick;
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(harness.current().smartMatch.state).toBe("no_reference");
+      expect(harness.current().smartMatch.line).toBe(
+        "Pick a song you want this track to sit next to.",
+      );
+      expect(harness.current().selectedSettings.advanced.smart_match).toBeUndefined();
+      await act(async () => harness.root.unmount());
+    });
+
+    it("measures nothing when the project was replaced while the file dialog was open", async () => {
+      answerReadouts();
+      const harness = await importWithProfile("sm-shared-dialog");
+      const track = harness.current().tracks[0];
+      const dialog = deferred<string | null>();
+      mocks.open.mockReturnValueOnce(dialog.promise);
+      let pick: Promise<void> | undefined;
+      await act(async () => {
+        pick = harness.current().chooseSmartMatchReference();
+      });
+
+      await openCopy(harness, track);
+      await act(async () => {
+        dialog.resolve("C:/refs/Reference A.wav");
+        await pick;
+      });
+      expect(mocks.api.measureSmartMatchReference).not.toHaveBeenCalled();
+      expect(harness.current().smartMatch.measuring).toBe(false);
+      expect(harness.current().selectedSettings.advanced.smart_match).toBeUndefined();
+      await act(async () => harness.root.unmount());
+    });
+
+    it("still lands a pick made in the project that is open", async () => {
+      answerReadouts();
+      const harness = await importWithProfile("sm-shared-after");
+      const track = harness.current().tracks[0];
+      await openCopy(harness, track);
+      await pickReference(harness, REF_B);
+      expect(harness.current().selectedSettings.advanced.smart_match?.reference).toEqual(REF_B);
+      await act(async () => harness.root.unmount());
+    });
+  });
+
+  it("keeps the previous reference when a pick is refused, and says why", async () => {
+    answerReadouts();
+    const harness = await importWithProfile("sm-refuse");
+    await pickReference(harness, REF_A);
+
+    mocks.open.mockResolvedValue("C:/refs/short.wav");
+    mocks.api.measureSmartMatchReference.mockResolvedValueOnce({
+      status: "refused",
+      reason: "too_short",
+    });
+    await act(async () => {
+      await harness.current().chooseSmartMatchReference();
+    });
+    await waitFor(() => {
+      expect(harness.current().smartMatch.line).toBe(
+        "That file can't be used as a reference: it is shorter than 30 seconds.",
+      );
+    });
+    expect(harness.current().selectedSettings.advanced.smart_match?.reference).toEqual(REF_A);
+    expect(harness.current().smartMatch.name).toBe("Reference A");
+
+    // A measurement that fails outright reads as unreadable.
+    mocks.api.measureSmartMatchReference.mockRejectedValueOnce(new Error("decode failed"));
+    await act(async () => {
+      await harness.current().chooseSmartMatchReference();
+    });
+    await waitFor(() => {
+      expect(harness.current().smartMatch.line).toBe(
+        "That file can't be used as a reference: it could not be read.",
+      );
+    });
+
+    // The next action clears the refusal line.
+    await pastCoalesceWindow();
+    await act(async () => harness.current().toggleSmartMatch());
+    await waitFor(() => {
+      expect(harness.current().smartMatch.line).toBe('Match to "Reference A" is off.');
+    });
+    await act(async () => harness.root.unmount());
+  });
+
+  it("switches off and on, and removes the reference, one undo step each", async () => {
+    answerReadouts();
+    const harness = await importWithProfile("sm-toggle");
+    await pickReference(harness, REF_A);
+
+    await pastCoalesceWindow();
+    await act(async () => harness.current().toggleSmartMatch());
+    await waitFor(() => {
+      expect(harness.current().selectedSettings.advanced.smart_match?.enabled).toBe(false);
+      expect(harness.current().smartMatch.state).toBe("switched_off");
+    });
+    expect(harness.current().smartMatch.line).toBe('Match to "Reference A" is off.');
+
+    await pastCoalesceWindow();
+    await act(async () => harness.current().toggleSmartMatch());
+    await waitFor(() => expect(harness.current().smartMatch.state).toBe("applied"));
+
+    await pastCoalesceWindow();
+    await act(async () => harness.current().removeSmartMatchReference());
+    await waitFor(() => {
+      expect(harness.current().selectedSettings.advanced.smart_match).toBeUndefined();
+      expect(harness.current().smartMatch.state).toBe("no_reference");
+    });
+
+    // Undo walks back one action at a time: remove, switch on, switch off, pick.
+    await act(async () => harness.current().undo());
+    await waitFor(() => expect(harness.current().smartMatch.state).toBe("applied"));
+    await act(async () => harness.current().undo());
+    await waitFor(() => expect(harness.current().smartMatch.state).toBe("switched_off"));
+    await act(async () => harness.current().undo());
+    await waitFor(() => expect(harness.current().smartMatch.state).toBe("applied"));
+    await act(async () => harness.current().undo());
+    await waitFor(() => {
+      expect(harness.current().selectedSettings.advanced.smart_match).toBeUndefined();
+      expect(harness.current().smartMatch.state).toBe("no_reference");
+    });
+    await act(async () => harness.root.unmount());
+  });
+
+  it("sets the match amount, and says so when it is at 0", async () => {
+    answerReadouts();
+    const harness = await importWithProfile("sm-amount");
+    await pickReference(harness, REF_A);
+
+    await act(async () => harness.current().setSmartMatchAmount(0));
+    await waitFor(() => {
+      expect(harness.current().selectedSettings.advanced.smart_match?.amount).toBe(0);
+      expect(harness.current().smartMatch.state).toBe("zero_amount");
+    });
+    expect(harness.current().smartMatch.line).toBe(
+      "Match amount is at 0, so Smart Match is idle.",
+    );
+    await act(async () => harness.root.unmount());
+  });
+
+  // V9 (since-beta verification): coming back from an idle state, the held
+  // readout is the idle one; the row waits for the fresh readout instead of
+  // flashing "Already close… Nothing to change."
+  it("waits for the fresh readout when Smart Match comes back from idle (V9)", async () => {
+    answerReadouts();
+    const harness = await importWithProfile("sm-from-idle");
+    await pickReference(harness, REF_A);
+    const answer = mocks.api.guardrailReadout.getMockImplementation()!;
+
+    const comeBack = async (
+      what: string,
+      goIdle: () => void,
+      idleState: string,
+      goOn: () => void,
+    ) => {
+      mocks.api.guardrailReadout.mockImplementation(answer);
+      await pastCoalesceWindow();
+      await act(async () => goIdle());
+      await waitFor(() => expect(harness.current().smartMatch.state, what).toBe(idleState));
+      // Let the idle readout land, so it is the one held.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      const fresh = deferred<GuardrailReadout>();
+      const pendingArgs: Parameters<typeof answer>[] = [];
+      mocks.api.guardrailReadout.mockImplementation((...args: Parameters<typeof answer>) => {
+        pendingArgs.push(args);
+        return fresh.promise;
+      });
+      await pastCoalesceWindow();
+      await act(async () => goOn());
+      await waitFor(() => expect(pendingArgs.length, what).toBeGreaterThan(0));
+      expect(harness.current().smartMatch.state, what).toBe("track_not_ready");
+      expect(harness.current().smartMatch.line, what).toBe("Listening to your track…");
+      await act(async () => {
+        fresh.resolve(await answer(...pendingArgs.at(-1)!));
+      });
+      await waitFor(() => expect(harness.current().smartMatch.state, what).toBe("applied"));
+    };
+
+    await comeBack(
+      "switched back on",
+      () => harness.current().toggleSmartMatch(),
+      "switched_off",
+      () => harness.current().toggleSmartMatch(),
+    );
+    await comeBack(
+      "amount raised from 0",
+      () => harness.current().setSmartMatchAmount(0),
+      "zero_amount",
+      () => harness.current().setSmartMatchAmount(0.5),
+    );
+    await comeBack(
+      "back from Album",
+      () => harness.current().setMode("album"),
+      "album_disabled",
+      () => harness.current().setMode("track"),
+    );
+    await act(async () => harness.root.unmount());
+  });
+
+  it("keeps the last numbers on screen, marked pending, while a fresh readout is on its way", async () => {
+    answerReadouts();
+    const harness = await importWithProfile("sm-stale");
+    await pickReference(harness, REF_A);
+    const appliedLine = harness.current().smartMatch.line;
+    expect(harness.current().smartMatch.pending).toBe(false);
+
+    const fresh = deferred<GuardrailReadout>();
+    mocks.api.guardrailReadout.mockReturnValue(fresh.promise);
+    await act(async () => harness.current().setIntensity(0.7));
+    await waitFor(() => expect(harness.current().smartMatch.pending).toBe(true));
+    expect(harness.current().smartMatch.line).toBe(appliedLine);
+    expect(harness.current().smartMatch.bands?.[2].correction_db).toBe(-1.2);
+
+    await act(async () => {
+      fresh.resolve({
+        ...makeGuardrailReadout(false),
+        smart_match: smartMatchReadout("applied", [0, 0, -1.4, 0, 0, 0.8]),
+      });
+    });
+    await waitFor(() => {
+      expect(harness.current().smartMatch.pending).toBe(false);
+      expect(harness.current().smartMatch.line).toBe(
+        'Matching "Reference A": cleared 1.4 dB of mud, added 0.8 dB of air.',
+      );
+    });
+    await act(async () => harness.root.unmount());
+  });
+
+  it("says the track has too little audio when its analysis has no six-band profile", async () => {
+    // Without a six-band profile the backend cannot decide: track_not_ready.
+    mocks.api.guardrailReadout.mockResolvedValue({
+      ...makeGuardrailReadout(false),
+      smart_match: smartMatchReadout("track_not_ready"),
+    });
+    const track = makeTrack("sm-no-profile", "C:/audio/sm-no-profile.wav");
+    mocks.api.importTracks.mockResolvedValue([track]);
+    const harness = await renderHookHarness();
+    await act(async () => {
+      await harness.current().importFiles([track.path]);
+    });
+    await waitFor(() => expect(harness.current().selectedAnalysis).not.toBeNull());
+    mocks.open.mockResolvedValue("C:/refs/a.wav");
+    mocks.api.measureSmartMatchReference.mockResolvedValue(measured(REF_A));
+    await act(async () => {
+      await harness.current().chooseSmartMatchReference();
+    });
+    await waitFor(() => {
+      expect(harness.current().smartMatch.state).toBe("no_profile");
+    });
+    expect(harness.current().smartMatch.line).toBe("Not enough audio to analyze this track.");
+    await act(async () => harness.root.unmount());
+  });
+
+  it("is disabled in Album mode and ignores its actions there", async () => {
+    answerReadouts();
+    const harness = await importWithProfile("sm-album");
+    await act(async () => harness.current().setMode("album"));
+    await waitFor(() => expect(harness.current().smartMatch.state).toBe("album_disabled"));
+    expect(harness.current().smartMatch.line).toBe(
+      "Smart Match applies to Track Master, not Album renders.",
+    );
+
+    const before = harness.current().selectedSettings;
+    await act(async () => {
+      await harness.current().chooseSmartMatchReference();
+    });
+    await act(async () => harness.current().toggleSmartMatch());
+    await act(async () => harness.current().setSmartMatchAmount(0.9));
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.api.measureSmartMatchReference).not.toHaveBeenCalled();
+    expect(harness.current().selectedSettings).toEqual(before);
+    await act(async () => harness.root.unmount());
   });
 });
 

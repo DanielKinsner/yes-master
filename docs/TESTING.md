@@ -488,9 +488,71 @@ mistaken for coverage it does not have.
 **`/app` preview scenarios.** Deterministic states selected with
 `?scenario=<name>` (see `PREVIEW_SCENARIOS` in `src/lib/preview-mock.ts`):
 `clean`, `empty`, `warning`, `long-copy`, `export-success`, `export-cancel`,
-`album-1`, `album-4`, `album-12`, `album-long`, `album-warning`. `?empty=1`
-still works as an alias for `empty`. Every scenario is checked at 1440×900 and,
-where layout matters, at the supported minimum 1360×740.
+`album-1`, `album-4`, `album-12`, `album-long`, `album-warning`,
+`smart-match-none`, `smart-match-active`, `smart-match-partial`,
+`smart-match-off`, `auto-gain-staging-on`, `auto-gain-staging-stopped`.
+`?empty=1` still works as an alias for `empty`. Every
+scenario is checked at 1440×900 and, where layout matters, at the supported
+minimum 1360×740.
+
+**Smart Match scenarios (plan Slice 7).** The preview mock answers Smart Match
+with fixed gaps and the backend's visible rules, so the sentences are known in
+advance. Each runs at both sizes:
+
+- `smart-match-standard-pick` drives Standard, picks a reference, then switches
+  it off and on and removes it.
+- `smart-match-standard-active` and `smart-match-standard-off` check the
+  Standard row's line and switch (axe-gated when active).
+- `smart-match-advanced` and `smart-match-advanced-partial` open the
+  Advanced header control's popover in the Equalizer header (advanced layout plan,
+  2026-11-30) and check the strip (six bands, capped bands marked), the
+  Match amount slider, the three captions and the partial notice, that the
+  graph's bars carry the strip's numbers (R5), and that Delivery Format and
+  Export stay reachable. They run at 1440×900, 1360×740 and 1760×1125.
+
+**Advanced layout gates (plan 2026-11-30).** The `advanced-layout-*`
+scenarios walk every state the plan names (idle; Smart Match measuring, on,
+switched off, partial and at amount 0; gain staging measuring, on and
+settled, stopped at the clean limit and on Reach target; both in use; the
+popover open and closed; Album) at `MIN_DESKTOP` 1360×740, `LAPTOP`
+1440×900, `OWNER_DESK` 1760×1125, `OWNER_SCREENSHOT` 1760×990, and
+`CONSOLE_SHORT` 1760×820 and `CONSOLE_SHORT_WIDE` 1920×820 (the shortest
+console height at 1700 px wide and up, added for since-beta V11, where the
+gain staging line must still show one whole line while on). Each state
+is measured with `scripts/measure-advanced-layout.mjs`'s reader against
+main's numbers in
+`docs/reviews/evidence/2026-11-30-advanced-layout/main-5a18eaf.json`: R1 the
+rail holds no Smart Match or gain staging element and its scroll height is
+main's; R2 neither the rail nor the workspace scrolls further than main's;
+R3 the deck's height is main's (at 1360×740 up to 24 px more is allowed),
+nothing new is cut off inside it, and after the run one deck height holds
+across every state at each size. The probe also checks the Equalizer plot
+keeps its height and 280 px of width (L6), the popover (R6: click and Enter
+open it; Escape, an outside click and focus leaving close it; Escape
+returns focus to the header control; Tab enters, Shift+Tab returns, tabbing out
+closes; inside the window, uncovered, not scrolling), the tooltips, the live
+statuses (R7) and an axe scan of the key states. The Smart Match header
+control's check (after the owner's look) pins its label and Beta tag to the
+gain staging row's computed type, no border at rest and the deck's radius,
+the narrow-header drop order with the amount always kept, no overflow, the
+fixed accessible names, and its tooltip above the header, off the plot. Each state is saved as
+`advanced-layout-<state>-<size>.png`.
+
+`OWNER_DESK` is 1760×1125 rather than the owner's literal 1760×990 because
+main's own rail already scrolls 135 px at 1760×990 in the preview; 1760×990
+is still measured, against main's numbers there.
+
+**A test-only hold for "measuring" states.** The preview mock answers
+instantly, so the measuring states would flash past. For scenarios with
+`previewHold`, the harness rewrites the browser-only preview-mock chunk as
+it loads (Playwright `page.route`) so `mockInvoke` waits while
+`globalThis.__previewHold` names the command, and releases it on cue.
+Nothing in the app, the mock's source or any build changes; if the chunk
+stops exporting `<name> as mockInvoke`, the hold fails loudly.
+
+The Standard geometry probe also covers the Smart Match row: its buttons and
+name chip must be visible and topmost, its card must sit below Loudness, and
+its line must not be cut by the card or the window.
 
 **Export-receipt shell geometry (audit U-02).** The `warning` scenario's
 reduced-motion pass measures the OPEN receipt after two settled animation
@@ -623,6 +685,12 @@ finally { Remove-Item Env:\AMS_RUN_REAL_FIXTURE }
 
 `AMS_REAL_FIXTURE_PATH` selects the existing source for the four real-fixture
 contract tests. An explicitly missing file fails; it cannot silently skip.
+`AMS_BRIGHT_FIXTURE_PATH` names the bright song for auto gain staging's
+Reach target pin (`reach_target_delivers_its_best_pass_on_the_bright_song`):
+the 2026-11-30 verification's Funkorama source,
+`test-output/mastering-quality-20260915/sources/funk.wav` in the main
+checkout. Unset, that test skips; set to a missing file, it fails. It takes
+about two minutes.
 Without this override, the directory lookup remains compatible with prior runs.
 Record the selected file and actual test output; the environment flag alone does
 not prove private audio was found. Remove the path environment variable after use.
@@ -661,9 +729,10 @@ fresh full-session requirement at every checkpoint:
 - Volume Match off and on.
 - Export and open output.
 
-## Evidence-runner output paths (both private runners)
+## Evidence-runner output paths (private runners)
 
-The two private runners below take `--output`. A few rules, pinned by
+The private runners below (fixture matrix, reference tuning, Smart Balance
+reference measurement) take `--output`. A few rules, pinned by
 `src-tauri/tests/evidence_runner_paths.rs`:
 
 - **Relative output is expected and supported.** `--output ../test-output/...`
@@ -739,6 +808,282 @@ Remove-Item Env:\YES_MASTER_CONFIDENCE_GATING
 
 Use the ledger as evidence, but do not treat it as a listening substitute. The
 runner output and rendered WAVs are private/ignored and must not be committed.
+
+## Smart Balance Reference Measurement
+
+**Smart Balance was dropped at Checkpoint A (2026-11-24); Smart Match replaced
+it.** Smart Balance (automatic tone fixing) was dropped, and Smart Match (the
+user picks a reference song) replaces it. The measurement below showed why one
+"healthy range" for all music is too blunt. A finished master's bands sit 5 to
+10 dB either side of typical, so the range would leave almost everything
+alone. Where it did act, it would act on style (solo piano, scooped metal mids,
+a dark film score). Its edges also moved 4 to 9 dB under resampling. Tone needs
+a target someone chooses. The record is
+`docs/reviews/2026-11-24-smart-balance-reference-range.md` and the plan's "Why
+the plan changed" section
+(`docs/plans/2026-11-24-smart-match-execution-plan.md`).
+
+The tool keeps its old name, because renaming it would be churn. It still
+serves Smart Match: its statistics generate
+`src-tauri/src/smart_match_typical_shape.rs`, the library's typical shape that
+Smart Match uses only for its missing-band rule. Re-run it with
+`--emit-typical-shape <stats.json>`; the test
+`smart_match_typical_shape_matches_the_committed_statistics` fails if the
+generated file and the committed statistics disagree.
+
+Local-only runner (`docs/plans/2026-11-24-smart-balance-execution-plan.md`,
+Slices 1–2). It measures a folder of released songs, searched recursively,
+through the app's own six-band meter
+(`analysis::compute_spectral_balance_6band`; a unit test pins bit-identity with
+`analyze_one`). It renders nothing and changes no product behavior.
+
+```powershell
+cd src-tauri
+cargo run --release --example smart_balance_reference -- --references "../private-audio-fixtures/reference-masters" --output ../test-output/smart-balance/reference
+```
+
+From a git worktree, pass the main checkout's folder by absolute path instead;
+private audio exists only there.
+
+- Skipped with a logged reason, never failing the run: non-audio extensions,
+  unreadable or undecodable files, songs under 30 s, sample rates under 32 kHz
+  (the air band would be incomplete), silent files (peak under −60 dBFS), and
+  byte-identical duplicates.
+- `smart-balance-reference-ledger.{json,csv}` is private: it names files. It
+  stays under the ignored `test-output/`.
+- `smart-balance-reference-stats.json` holds only numbers and anonymous
+  10-hex-digit content-hash prefixes. It is the file that may be committed. The
+  same folder and seed give byte-identical statistics.
+- The split is 75/25 by seeded hash rank (`--seed`, default `20261124`). The
+  range comes from the build split only. Fewer than 40 accepted songs prints a
+  warning and sets `meets_minimum_library_size: false`. Do not use it as the
+  healthy range.
+- `--exclude-matching <dir>` (repeatable) keeps held-out material out of the
+  range. A library file with the same bytes as any file in that folder is
+  skipped as `matches_excluded`. The Slice 2 run excludes the September test
+  corpus's originals (`test-output/mastering-quality-20260915/originals`),
+  because two corpus pieces are also in the free library.
+- `--provisional` records `"provisional": true` in the statistics. Use it while
+  the range comes from a stand-in library (plan decision D8 as changed on
+  2026-11-24).
+
+To place other songs against an existing range, measured through the same
+meter, pass the statistics and one or more folders:
+
+```powershell
+cargo run --release --example smart_balance_reference -- --stats ../docs/reviews/evidence/2026-11-24-smart-balance-reference-range/smart-balance-reference-stats.json --place "<folder>" --output ../test-output/smart-balance/placement
+```
+
+It writes `smart-balance-placement.{json,csv}`: each song's position, which
+bands are inside, and the signed distance beyond the nearest edge. It names
+files, so it stays private. Placement never changes the range.
+
+The output rules in "Evidence-runner output paths" apply. The output may not be
+inside the reference folder, an excluded folder, or a placed folder.
+
+## Smart Match Evaluation
+
+Local-only evidence runner for the Smart Match gates G1–G10 (plan Slice 6):
+`src-tauri/src/smart_match_evaluation.rs`, run by
+`examples/smart_match_evaluation.rs`, and tested in
+`tests/smart_match_evaluation.rs`. It changes no product behavior. Known-answer
+copies are made with an independent FFT equalizer, never the chain's own
+filters.
+
+```powershell
+cd src-tauri
+cargo run --release --example smart_match_evaluation -- --phase development --library "<free-cc folder>" --library-sources ../docs/reviews/evidence/2026-11-24-smart-balance-reference-range/library-sources.json --corpus-json ../docs/reviews/evidence/2026-09-15-mastering-quality/corpus.json --corpus-root "<mastering-quality-20260915 folder>" --owner-dir "<tests for presets folder>" --output "<private dir>" --evidence "<committable dir>"
+```
+
+- Every path is required. From a worktree, pass the main checkout's private
+  folders by absolute path; private audio exists only there. The exact command
+  used is in `docs/reviews/2026-11-24-smart-match-evaluation.md`.
+- `--phase development` runs every gate on development material; use it for
+  any tuning. `--phase holdout --frozen-commit <sha>` runs G3 and G6 once on
+  held-out material with frozen parameters. Do not re-run the holdout to
+  chase a result.
+- The ledger names files and stays under `test-output/`. The summary written
+  to `--evidence` is committable: free-library and corpus names, with the
+  owner's files as anonymous IDs.
+- G6 (gap closed end to end) failed as written at Checkpoint B and was
+  accepted with a documented limitation. The EQ ahead of the compressor and
+  limiter is partly given back on heavily limited material. The runner reports
+  the EQ stage alone beside the end-to-end figure, so the two can be told
+  apart.
+
+### Lanes a Smart Match change requires
+
+| Change | Lanes |
+| --- | --- |
+| `smart_match.rs`, `smart_match_reference.rs`, or the Smart Match parts of `dsp.rs`, `guardrails.rs` or `types.rs` | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --target-dir target\codex-rc` (includes `smart_match_readout`, the evaluation runner's tests, the identity and fingerprint suites), the slow fixture lane, both mobile bridge lanes, `npm run build:tryit-wasm` and its tests (the try-it compiles `smart_match.rs`) |
+| A wire type (`types.rs`, `bindings.ts`) | The above, plus `npm test` (`bindings-drift`, `wire-samples`) and `npm run build` |
+| The row, the Advanced header control, popover or graph bars, the copy or the hook | `npm test`, `npm run build`, `npm run verify:headless` (the Smart Match scenarios and the advanced layout gates above), and `npm run verify:landing-assets` (Standard and Advanced are captured surfaces) |
+| The reference pick (`chooseSmartMatchReference`) or anything else in the hook that waits | `npm test`: the hook's "a pick stays in the project it started in" tests (a pick never lands in another project that shares the song ID) and the wait-guard pin `useTrackMaster.wait-guards.test.ts`. A new wait fails the pin until it is added, with its guard, to the sweep table in `docs/reviews/2026-12-01-beta-fixes.md` |
+| Caps, default amount, dead zone or fade | An owner decision first. Then the development phase of the evaluation runner, and a new holdout only with the planning session's agreement |
+
+## Auto Gain Staging Research
+
+Local-only evidence runner for Phase A of
+`docs/plans/2026-11-24-auto-gain-staging-execution-plan.md`. It changes no
+product behavior: it lives entirely in
+`src-tauri/examples/auto_gain_staging_research/`, and
+`tests/auto_gain_staging_research.rs` compiles its core module into the normal
+suite. For every development song, each Standard Style at default Intensity and
+each Standard loudness, it renders T (today), S (turn-down first) and G (level
+in plus limiter drive, priority Clean) through Standard's export recipe, then
+applies the plan's decision rule R1–R7.
+
+```powershell
+cd src-tauri
+cargo run --release --example auto_gain_staging_research -- --library "<free-cc folder>" --library-sources ../docs/reviews/evidence/2026-11-24-smart-balance-reference-range/library-sources.json --corpus-json ../docs/reviews/evidence/2026-09-15-mastering-quality/corpus.json --corpus-root "<mastering-quality-20260915 folder>" --owner-dir "<tests for presets folder>" --owner-extra "<private-audio-fixtures folder>" --suno "<suno-set folder>" --unmastered "<unmastered-mixes folder>" --output "<private dir>" --evidence "<private dir>/evidence"
+```
+
+- Every path is required. From a worktree, pass the main checkout's private
+  folders by absolute path.
+- **How the limiter drive is rendered without product changes.** The chain's
+  stages run once with a pass-through limiter, which captures the exact signal
+  that reaches the limiter. A real limiter then takes that signal times the
+  drive. With no drive the split is bit-identical to the production chain; the
+  runner checks that on every song and Style before any number counts, and
+  `--timing 1` checks it again at full length.
+- The free library's held-out songs are identified by content hash and never
+  decoded. All eight September corpus pieces are development material.
+- `ledger.{json,csv}` names files and stays under `test-output/`.
+  `evidence/phase-a-summary.json` holds numbers, library and corpus titles, and
+  the owner's files as anonymous IDs; it is the file that may be committed.
+- `--only "<a>|<b>"` and `--excerpt-seconds <s>` are for smoke runs only; the
+  decision needs the full set. `--timing 1 --only "<a>|<b>|<c>"` times the
+  production render, T and G single-threaded, three runs each.
+- **Slice 4, the production path:** `--path production`.
+  - T and G are rendered by the real export
+    (`engine::mastering_render_to_path`) to a scratch WAV, read back and
+    deleted.
+  - T must equal the research render at the 24-bit PCM level; the WAV
+    writer's dither is replayed by `wav_writer::DeliveryPcm`.
+  - G's gains come from the export receipt's own line, and Reach target runs
+    wherever Clean stopped at the clean limit.
+  - The rule applied is the one frozen at Checkpoint A: R1b, R1c and R2–R7.
+- **Other options:**
+  - `--quiet <folder>` adds the open-licensed quiet, dynamic pieces, split
+    75/25 by content hash.
+  - `--phase holdout --frozen-commit <sha>` runs the held-out songs: the
+    library's 14 and the quiet folder's 25%. Run it once.
+  - `--path production --timing 1 --only "…"` times real exports with the
+    switch off and on.
+  - `--max-passes 4` reproduces the Phase A runs, which predate the frozen
+    limit of 6.
+  - `--path production --reach-check <ledger.json>` re-runs Reach target,
+    through the export's own resolver, on every case a prior production
+    ledger shows stopped at the clean limit (Checkpoint B, E4).
+  - `--path production --estimate-check shipped` (Slice 8, F1) compares the
+    estimate audition plays (Clean only) with the exact resolution on every
+    Clean case; `--exact-from <estimate-check.json>` reuses a prior run's
+    exact results instead of resolving them again. Research readings
+    (`4x:0`, `lp:0`, `q:0`, `verified:0`, with true-peak margins in dB) need
+    the build flag `--features gain-staging-research` and also run Reach
+    target. The feature exists only for this runner; release builds never
+    contain the research readings.
+  - `--export-hashes <json> --pack "1 Name=<path>|…"` (Slice 8, F4) writes
+    the SHA-256 of every switch-off, Clean and Reach target export of each
+    song, for comparing two commits byte for byte.
+  - `--path production --pass-history 1` (2026-11-30, V1) records every pass
+    of the export's search and the pass delivered, Clean and Reach target,
+    on F1's case set.
+  - `--path production --landing-check 1 --exact-from <estimate-check.json>`
+    (2026-11-30, V2) compares the estimate's predicted landing with its
+    chain's real preview landing on every Clean case, and the level audition
+    then plays with the settled level.
+  - `--path production --timing-reach 1 --only "…"` times real exports with
+    Reach target against the switch off, three runs each, and records the
+    export's progress trace (updates, monotonic, longest gap).
+- **Product tests:** the setting, the chain stages and export resolution are
+  pinned by `src-tauri/tests/auto_gain_staging.rs`. Its reference-song test
+  needs the slow fixture lane with `AMS_REAL_FIXTURE_PATH` set to
+  `It’s a coat-original-test.wav`.
+- **Cancel:** an export with the switch on takes the gain staging render in
+  place of the three-lane chain render.
+  `tests/export_cancellation.rs::cancel_with_auto_gain_staging_on_leaves_the_folder_untouched`
+  cancels one before the decode, before the render, in the middle of the
+  render and before the write: the status is cancelled, the folder and the
+  source are exactly as before, and a mid-render cancel stops the render by
+  its own checks.
+- **Audition (Slice 5), in the normal suite:**
+  - `audio::gain_staging_live::tests` cover the inert states, rule 8 (level
+    in at once, the drive held, never settled while pending), audition
+    resolving bit-identically to the export, the worker resolving before
+    Volume Match and landing (Volume Match within 1 LU of the source), and a
+    superseded resolution being cancelled, never stored and never shown;
+  - Slice 8's fast estimate, in the same module: the Clean estimate lands
+    within 0.5 dB of the exact drive and stops at the clean limit where the
+    export does; Reach target never produces an estimate (wrapper and
+    worker); refining changes nothing below 0.3 dB; and why Reach target has
+    none (`reach_target_on_bright_material_has_no_estimate`, a bright signal
+    where the cheap research readings miss the exact drive by more than
+    1.5 dB, restated after V1).
+  - The 2026-11-30 verification fixes: `gain_staging::tests` pin a clean cap
+    below −24 dB (V6), the pass delivered on a peak-check stop, the peak
+    check waiting for the clean cap, and Reach target never ending below
+    Clean on curves with dips (V1);
+    `a_peak_check_stop_delivers_its_best_pass` pins V1 end to end (rule 9
+    and audition); the worker test pins V2's messages (the estimate with
+    its own Volume Match and predicted landing, then its chain's real
+    landing, then the exact result, with no step at settle);
+    `audio::tests::a_predicted_landing_applies_only_to_its_own_settings`
+    pins the prediction's scope. `tests/auto_gain_staging.rs` pins V6
+    through the export and the estimate, and V7 against the export's own
+    `target_not_reached` check and on a real export.
+  - Slow lane: `reach_target_delivers_its_best_pass_on_the_bright_song`
+    (`AMS_BRIGHT_FIXTURE_PATH`) and
+    `the_reference_song_switches_on_without_a_level_step`
+    (`AMS_REAL_FIXTURE_PATH` set to the reference song).
+  - Timing probes, opt-in with `YES_MASTER_BENCH_FILE`:
+    `v2_real_landing_alongside_the_exact_search` and `v2_worker_timeline`
+    (written to run on the code before V2 as well).
+    `gain_staging::tests::a_clean_search_never_drives_past_its_cap` pins
+    the search's cap by construction;
+  - `sources::render_alignment_tests::auto_gain_staging_drive_updates_crossfade_without_allocating`
+    sends the switch and four drives through the coefficient crossfade with
+    zero callback allocations.
+- **Audition, native and opt-in (muted):**
+  - `audio::native_callback_bench::mastering_quality_auto_gain_staging_live`
+    times a settings change to the estimate playing (Clean) and to a
+    settled sound, against today's settled loudness, on the production
+    `AudioPlayer`, and checks the line, the cached revisit,
+    Original/Mastered playhead and Volume Match. With Reach target there is
+    no estimate, so its two times are the same wait. It needs
+    `YES_MASTER_BENCH_MUTE=1`, `YES_MASTER_BENCH_FILE` and a fresh
+    `YES_MASTER_GAIN_STAGING_REPORT` path.
+  - `mastering_quality_streaming_callback_bench` with
+    `YES_MASTER_CALLBACK_AUTO_GAIN_STAGING=1` puts resolved gains in the
+    chain, moves the drive on every coefficient edit and runs the estimate
+    and then the exact resolution as the concurrent worker; compare its
+    deadline misses with the same run without the variable.
+- **Interface (Slice 6):** `src/lib/auto-gain-staging.test.ts` (every copy-table
+  state), `src/components/AutoGainStagingRow.test.tsx`,
+  `src/lib/standard-managed.test.ts`, and the hook's pending, superseded,
+  live-line and Album paths in `useTrackMaster.integration.test.tsx`. The
+  headless lane's `auto-gain-staging-advanced` and
+  `auto-gain-staging-advanced-stopped` scenarios check the row in the
+  Loudness Target block (advanced layout plan, 2026-11-30) at 1440×900,
+  1360×740 and 1760×1125: reachability, the line and tabs, Loudness priority
+  as the tabs' name and not visible text, the one-row off state, an axe
+  scan, Reach target and the switch. The on scenario also drives the
+  Loudness priority radios from the keyboard against the real transport
+  (since-beta V5): one Tab stop, the arrows choosing and moving focus with
+  wrapping, Space and Enter choosing, and neither Space nor an arrow playing
+  the song or moving the playhead. The advanced layout gates above cover
+  its measuring, Album and size behaviour.
+
+### Lanes an auto gain staging change requires
+
+| Change | Lanes |
+| --- | --- |
+| `gain_staging.rs`, or the gain-staging parts of `dsp.rs`, `types.rs`, `analysis.rs` or `engine.rs` | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` (and again with `--features gain-staging-research` when the research readings or the runner change), `cargo test --target-dir target\codex-rc` with the slow fixture lane on the reference song (identity, fingerprint and `auto_gain_staging` suites), both mobile bridge lanes, `npm run build:tryit-wasm` and its tests (the try-it compiles `dsp.rs`, `types.rs` and `analysis.rs`) |
+| A wire type (the setting or the receipt fields) | The above, plus `npm test` (`bindings-drift`, `export-receipt`) and `npm run build` |
+| The clean limit, the reference level or the pass limit | A planning-session or owner decision first (see the plan), then the development run through `--path production`; a new holdout only with the planning session's agreement |
+| Chain speed | `chain_bench` with and without `--auto-gain-staging` against the saved baseline binary |
+| Audition (`audio/gain_staging_live.rs`, the preview worker, `sources.rs`) | The Rust lanes above, then the native probes above on a short, a medium and a long song, and the callback bench with and without the variable |
+| The Loudness Target row, its copy or the hook | `npm test`, `npm run build`, `npm run verify:headless`, and `npm run verify:landing-assets` (recapture the scripted captures with `npm run capture:landing` if it asks; never the owner's plates) |
 
 ## Preset Fingerprint Harness
 

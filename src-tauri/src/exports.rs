@@ -1,5 +1,11 @@
 use crate::types::*;
 
+/// How far below the delivery target, in LU, an export's delivered loudness
+/// must fall before the export says the target was not reached
+/// (`target_not_reached`). Auto gain staging's receipt carries its target
+/// past the same shortfall (`gain_staging::receipt_target_lufs`).
+pub const TARGET_NOT_REACHED_LU: f32 = 0.25;
+
 #[tauri::command]
 pub async fn run_export_checks(
     report: ExportReport,
@@ -83,7 +89,7 @@ pub fn export_checks_for_report(
         if let Some(s) = settings {
             if let Some(target) = s.effective_target_lufs() {
                 let shortfall = target - report.measured_lufs;
-                if shortfall > 0.25 {
+                if shortfall > TARGET_NOT_REACHED_LU {
                     let ceiling = s.effective_ceiling_dbtp();
                     let exceeded = report.measured_true_peak_dbtp > ceiling + 1e-5;
                     let reason = if exceeded {
@@ -365,6 +371,9 @@ mod tests {
             bit_depth: 32,
             effective_adaptive_strength: 0.5,
             source_profile_digest: None,
+            smart_match_digest: None,
+            auto_gain_staging_digest: None,
+            auto_gain_staging_target_lufs: None,
             confidence_digest: None,
             compression_digest: None,
             measurements_are_rendered: rendered,

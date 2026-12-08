@@ -91,6 +91,27 @@ describe("resetToneSettings", () => {
     expect(out.advanced).toEqual(input.advanced);
   });
 
+  it("leaves Smart Match and auto gain staging alone (advanced layout plan L7)", () => {
+    // Both now sit in the deck beside this reset (Smart Match in the
+    // Equalizer header, gain staging in Loudness Target); it touches neither.
+    const smart_match = {
+      reference: {
+        name: "Reference",
+        spectral_6: { sub: 0.2, low: 0.28, low_mid: 0.2, mid: 0.16, presence: 0.1, air: 0.06 },
+      },
+      enabled: true,
+      amount: 0.7,
+    };
+    const auto_gain_staging = { enabled: true, priority: "reach_target" as const };
+    const input = settings();
+    const out = resetToneSettings({
+      ...input,
+      advanced: { ...input.advanced, smart_match, auto_gain_staging },
+    });
+    expect(out.advanced.smart_match).toEqual(smart_match);
+    expect(out.advanced.auto_gain_staging).toEqual(auto_gain_staging);
+  });
+
   it("does not mutate the input settings object", () => {
     const input = settings();
     const snapshot = JSON.parse(JSON.stringify(input));

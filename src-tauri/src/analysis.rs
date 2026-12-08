@@ -29,6 +29,61 @@ pub fn nudge_role_by_position(result: &mut AnalysisResult, index: usize, total: 
     }
 }
 
+/// A source's integrated loudness, loudness range and true peak, exactly as
+/// the track analysis reports them. Auto gain staging's level in reads the
+/// same numbers from the same function, so the reference song's level in is
+/// exactly 0.0 dB.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SourceLevel {
+    pub lufs_integrated: f32,
+    pub lra: f32,
+    pub true_peak_dbtp: f32,
+}
+
+pub fn measure_source_level(
+    samples: &[f32],
+    sample_rate: u32,
+    channels: u16,
+) -> CommandResult<SourceLevel> {
+    let channels_u32 = u32::from(channels.max(1));
+    let mut ebu = EbuR128::new(
+        channels_u32,
+        sample_rate,
+        Mode::I | Mode::LRA | Mode::TRUE_PEAK,
+    )
+    .map_err(|e| CommandError::Other(format!("ebur128 init: {e}")))?;
+    ebu.add_frames_f32(samples)
+        .map_err(|e| CommandError::Other(format!("ebur128 feed: {e}")))?;
+
+    let lufs_integrated = sanitize_lufs(
+        ebu.loudness_global()
+            .map_err(|e| CommandError::Other(format!("ebur128 global: {e}")))? as f32,
+    );
+    let lra = ebu
+        .loudness_range()
+        .map_err(|e| CommandError::Other(format!("ebur128 lra: {e}")))? as f32;
+
+    let mut peak_lin: f64 = 0.0;
+    for ch in 0..channels_u32 {
+        let tp = ebu
+            .true_peak(ch)
+            .map_err(|e| CommandError::Other(format!("ebur128 tp: {e}")))?;
+        if tp > peak_lin {
+            peak_lin = tp;
+        }
+    }
+    let true_peak_dbtp = if peak_lin > 0.0 {
+        (20.0 * peak_lin.log10()) as f32
+    } else {
+        -60.0
+    };
+    Ok(SourceLevel {
+        lufs_integrated,
+        lra,
+        true_peak_dbtp,
+    })
+}
+
 pub(crate) fn analyze_one(
     track_id: TrackId,
     path: &Path,
@@ -88,7 +143,11 @@ pub(crate) fn analyze_decoded(
     let samples = &pcm.samples[..];
     let (rate, channels) = (pcm.sample_rate, pcm.channels as usize);
     let (
-        (lufs_integrated, lra, true_peak_dbtp),
+        SourceLevel {
+            lufs_integrated,
+            lra,
+            true_peak_dbtp,
+        },
         lufs_short_term_max_3s,
         (spectral_balance_6band, bands31),
         stereo_width,
@@ -101,7 +160,7 @@ pub(crate) fn analyze_decoded(
     ) = std::thread::scope(|scope| {
         progress(0.35, "Checking dynamics");
         let loudness = Stage::start(scope, spare_threads >= 1, || {
-            measure_loudness_and_true_peak(samples, rate, pcm.channels)
+            measure_source_level(samples, rate, pcm.channels)
         });
         progress(0.55, "Evaluating stereo field");
         let stereo_width = compute_stereo_width(samples, channels);
@@ -237,48 +296,6 @@ pub(crate) fn analyze_decoded(
         energy_density_score,
         deep_analysis,
     })
-}
-
-/// Integrated loudness, loudness range and the ebur128 true peak (dBTP) of
-/// the source, exactly as analysis has always measured them.
-fn measure_loudness_and_true_peak(
-    samples: &[f32],
-    sample_rate: u32,
-    channels: u16,
-) -> CommandResult<(f32, f32, f32)> {
-    let channels_u32 = u32::from(channels.max(1));
-    let mut ebu = EbuR128::new(
-        channels_u32,
-        sample_rate,
-        Mode::I | Mode::LRA | Mode::TRUE_PEAK,
-    )
-    .map_err(|e| CommandError::Other(format!("ebur128 init: {e}")))?;
-    ebu.add_frames_f32(samples)
-        .map_err(|e| CommandError::Other(format!("ebur128 feed: {e}")))?;
-
-    let lufs_integrated = sanitize_lufs(
-        ebu.loudness_global()
-            .map_err(|e| CommandError::Other(format!("ebur128 global: {e}")))? as f32,
-    );
-    let lra = ebu
-        .loudness_range()
-        .map_err(|e| CommandError::Other(format!("ebur128 lra: {e}")))? as f32;
-
-    let mut peak_lin: f64 = 0.0;
-    for ch in 0..channels_u32 {
-        let tp = ebu
-            .true_peak(ch)
-            .map_err(|e| CommandError::Other(format!("ebur128 tp: {e}")))?;
-        if tp > peak_lin {
-            peak_lin = tp;
-        }
-    }
-    let true_peak_dbtp = if peak_lin > 0.0 {
-        (20.0 * peak_lin.log10()) as f32
-    } else {
-        -60.0
-    };
-    Ok((lufs_integrated, lra, true_peak_dbtp))
 }
 
 /// One analysis measurement: running on a scoped helper thread, or already

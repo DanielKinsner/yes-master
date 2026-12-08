@@ -19,7 +19,12 @@ import { SHORTCUTS, isModalDialogOpen, isTextEntryTarget, leaveEntryField } from
 import { applyWindowTitle, projectName, windowTitle } from "./lib/project-title";
 import { PresetIcon, PRESET_ACCENT, PRESET_TONE } from "./components/PresetIcon";
 import { RightRail, MasterOutPanel } from "./components/RightRail";
-import { VisualEqPanel } from "./components/VisualEqPanel";
+import { VisualEqPanel, type SmartMatchBarsInput } from "./components/VisualEqPanel";
+import { AutoGainStagingRow, type AutoGainStagingActions } from "./components/AutoGainStagingRow";
+import type { AutoGainStagingView } from "./lib/auto-gain-staging";
+import { SmartMatchPill } from "./components/SmartMatchPill";
+import type { SmartMatchActions } from "./components/SmartMatchRow";
+import { smartMatchBandEdges, type SmartMatchView } from "./lib/smart-match";
 import { AlbumPanel } from "./components/AlbumPanel";
 import { AlbumExportCompletion } from "./components/AlbumExportCompletion";
 import { Knob, intensityLabel } from "./components/Knob";
@@ -1684,6 +1689,19 @@ function TrackMaster({ tm }: { tm: ReturnType<typeof useTrackMaster> }) {
           onResetTone={tm.resetToneControls}
           onLoudnessTargetProfile={tm.setLoudnessTargetProfile}
           spectrumDb={tm.transport.spectrumDb}
+          smartMatch={{
+            view: tm.smartMatch,
+            sampleRate: tm.selectedTrack?.sample_rate,
+            onChoose: () => void tm.chooseSmartMatchReference(),
+            onToggle: tm.toggleSmartMatch,
+            onRemove: tm.removeSmartMatchReference,
+            onAmount: tm.setSmartMatchAmount,
+          }}
+          autoGainStaging={{
+            view: tm.autoGainStaging,
+            onToggle: tm.toggleAutoGainStaging,
+            onPriority: tm.setLoudnessPriority,
+          }}
           sampleRate={tm.selectedTrack?.sample_rate ?? null}
         />
       </div>
@@ -2278,6 +2296,8 @@ export function Macros({
   onResetTone,
   onLoudnessTargetProfile,
   spectrumDb,
+  smartMatch,
+  autoGainStaging,
   sampleRate = null,
 }: {
   settings: MasteringSettings;
@@ -2301,6 +2321,17 @@ export function Macros({
   // means no spectrum yet (idle / Original playback); VisualEqPanel
   // simply omits the spectrum layer in that case.
   spectrumDb: number[];
+  /// Smart Match (Beta). Advanced layout plan L8: a pill in the Equalizer
+  /// header whose popover holds the card. Absent in isolated renders.
+  smartMatch?: SmartMatchActions & {
+    view: SmartMatchView;
+    onAmount: (amount: number) => void;
+    /// The source's rate: the meter's top band edge is min(Nyquist, 16 kHz).
+    sampleRate?: number | null;
+  };
+  /// Auto gain staging (Beta). Advanced layout plan L2: it sits in the
+  /// Loudness Target block. Absent in isolated renders.
+  autoGainStaging?: AutoGainStagingActions & { view: AutoGainStagingView };
   // Beta-fix S12: the selected track's rate; the EQ curve is drawn at it.
   sampleRate?: number | null;
 }) {
@@ -2381,30 +2412,59 @@ export function Macros({
           right. Compact mode stays on (no header, no node labels),
           but the panel itself now has the horizontal real estate to
           show the curve, nodes, and grid cleanly. */}
-      <div className="equalizer-block">
-        <div className="equalizer-block-head">
-          <span className="section-label">EQUALIZER</span>
-          <PanelResetButton
-            label="Reset intensity & EQ to flat"
-            onClick={onResetTone}
-            disabled={isToneFlat(settings)}
+      {/* Advanced layout plan L6: the Equalizer and Loudness Target share one
+          grid column, so Loudness Target can widen only from the width the
+          Equalizer has beyond its 280 px plot floor (see .deck-tone-target). */}
+      <div className="deck-tone-target">
+        <div className="equalizer-block">
+          <div className="equalizer-block-head">
+            <span className="section-label">EQUALIZER</span>
+            {smartMatch && (
+              <SmartMatchPill
+                view={smartMatch.view}
+                onChoose={smartMatch.onChoose}
+                onToggle={smartMatch.onToggle}
+                onRemove={smartMatch.onRemove}
+                onAmount={smartMatch.onAmount}
+              />
+            )}
+            <PanelResetButton
+              label="Reset intensity & EQ to flat"
+              onClick={onResetTone}
+              disabled={isToneFlat(settings)}
+            />
+          </div>
+          <VisualEqPanel
+            settings={settings}
+            onEq={onEq}
+            onEqPoint={onEqPoint}
+            compact
+            spectrumDb={spectrumDb}
+            sampleRate={sampleRate}
+            smartMatchBars={smartMatch ? smartMatchBarsFor(smartMatch.view, smartMatch.sampleRate) : undefined}
           />
         </div>
-        <VisualEqPanel
+        <LoudnessTarget
           settings={settings}
-          onEq={onEq}
-          onEqPoint={onEqPoint}
-          compact
-          spectrumDb={spectrumDb}
-          sampleRate={sampleRate}
+          onProfileSelect={onLoudnessTargetProfile}
+          autoGainStaging={autoGainStaging}
         />
       </div>
-      <LoudnessTarget
-        settings={settings}
-        onProfileSelect={onLoudnessTargetProfile}
-      />
     </section>
   );
+}
+
+/// Advanced layout plan L10: the Smart Match bars on the deck's EQ graph, from
+/// the same numbers as the popover's table. Outlines need a gap (the track and
+/// the reference both have a profile) and a surface that is not Album; the
+/// solid bars need Smart Match on.
+export function smartMatchBarsFor(
+  view: SmartMatchView,
+  sampleRate?: number | null,
+): SmartMatchBarsInput | undefined {
+  if (view.state === "album_disabled" || view.name === null || !view.bands) return undefined;
+  if (!view.bands.some((band) => band.gap_db !== null)) return undefined;
+  return { bands: view.bands, on: view.enabled, edgesHz: smartMatchBandEdges(sampleRate) };
 }
 
 // LOUDNESS_PROFILES + the effective-target / profileId / displayText
@@ -2415,9 +2475,11 @@ export function Macros({
 export function LoudnessTarget({
   settings,
   onProfileSelect,
+  autoGainStaging,
 }: {
   settings: MasteringSettings;
   onProfileSelect: (profileId: string) => void;
+  autoGainStaging?: AutoGainStagingActions & { view: AutoGainStagingView };
 }) {
   // Display state from the Vitest-tested pure helper — single
   // source of truth for the readout's effective target, dropdown
@@ -2429,7 +2491,7 @@ export function LoudnessTarget({
   };
 
   return (
-    <div className="loudness-target-block">
+    <div className={"loudness-target-block" + (autoGainStaging ? " has-ags" : "")}>
       <span className="section-label">LOUDNESS TARGET</span>
       <div className="loudness-readout">
         <span className="loudness-number">{displayText}</span>
@@ -2448,6 +2510,18 @@ export function LoudnessTarget({
           <option value="custom">Custom ({displayText} LUFS)</option>
         )}
       </select>
+      {autoGainStaging && (
+        // L2: below the profile select, after a hairline. The slot takes the
+        // block's remaining height and adds none of its own (`contain: size`),
+        // so nothing in it can make the deck taller (L5).
+        <div className="ags-slot">
+          <AutoGainStagingRow
+            view={autoGainStaging.view}
+            onToggle={autoGainStaging.onToggle}
+            onPriority={autoGainStaging.onPriority}
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -22,6 +22,14 @@ struct NativeRenderedMeasurements: Decodable, Equatable {
     let sourceProfileDigest: String?
     let confidenceDigest: String?
     let compressionDigest: String?
+    /// Smart Match receipt line. Phones never store a reference, so the Rust
+    /// side never writes it there; mirrored so the wire models stay complete.
+    let smartMatchDigest: String?
+    /// Auto gain staging receipt line and stopped-at target. Phones never turn
+    /// the feature on, so the Rust side never writes them there; mirrored so
+    /// the wire models stay complete.
+    let autoGainStagingDigest: String?
+    let autoGainStagingTargetLufs: Double?
 
     init(
         lufsIntegrated: Double,
@@ -32,7 +40,10 @@ struct NativeRenderedMeasurements: Decodable, Equatable {
         effectiveAdaptiveStrength: Double? = nil,
         sourceProfileDigest: String? = nil,
         confidenceDigest: String? = nil,
-        compressionDigest: String? = nil
+        compressionDigest: String? = nil,
+        smartMatchDigest: String? = nil,
+        autoGainStagingDigest: String? = nil,
+        autoGainStagingTargetLufs: Double? = nil
     ) {
         self.lufsIntegrated = lufsIntegrated
         self.truePeakDbtp = truePeakDbtp
@@ -43,6 +54,9 @@ struct NativeRenderedMeasurements: Decodable, Equatable {
         self.sourceProfileDigest = sourceProfileDigest
         self.confidenceDigest = confidenceDigest
         self.compressionDigest = compressionDigest
+        self.smartMatchDigest = smartMatchDigest
+        self.autoGainStagingDigest = autoGainStagingDigest
+        self.autoGainStagingTargetLufs = autoGainStagingTargetLufs
     }
 }
 

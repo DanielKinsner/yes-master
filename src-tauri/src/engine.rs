@@ -238,6 +238,14 @@ pub fn populate_profile_store(
             .deep_analysis
             .as_deref()
             .and_then(crate::deep_analysis::band_psr_p10_db);
+        profile_store.set_level(
+            result.track_id.clone(),
+            Some(crate::analysis::SourceLevel {
+                lufs_integrated: result.lufs_integrated,
+                lra: result.dynamic_range_lu,
+                true_peak_dbtp: result.true_peak_dbtp,
+            }),
+        );
         profile_store.set_stand_down(
             result.track_id.clone(),
             Some(crate::guardrails::classify_already_mastered_stand_down(
@@ -1353,8 +1361,12 @@ pub fn mastering_render_format_staged(
     let mut samples = pcm.samples;
     let mut render_settings = settings.clone();
     render_settings.volume_match = false;
-    let mut chain =
-        crate::dsp::MasteringChain::new(pcm.sample_rate, channels_max, &render_settings);
+    // Auto gain staging resolves from this render's own measurement. A value
+    // arriving with the settings is never used (it is not on the wire).
+    render_settings.advanced.gain_staging_resolved = None;
+    let requested_rate = render_settings.effective_sample_rate(pcm.sample_rate);
+    let rendered_sample_rate = encoding.delivery_rate(requested_rate);
+    let bit_depth = encoding.delivery_bits(render_settings.effective_bit_depth());
 
     on_stage(RenderStage::Dsp);
     if render_cancelled(options.cancel_flag) {
@@ -1366,95 +1378,86 @@ pub fn mastering_render_format_staged(
             started_at_iso,
         ));
     }
-    let t_stage = std::time::Instant::now();
-    // Speed hunt 2026-12-08: the chain renders like the Preview LUFS render,
-    // on up to two spare threads from the shared offline budget: the EQ here,
-    // the dynamics stages and the limiter one block behind on helpers. Each
-    // stage keeps its own state and sees the same frames in the same order,
-    // so every output sample is bit-identical to rendering on one thread
-    // (dsp.rs tests), which is what happens when no thread is spare. The
-    // chain's per-frame state flows through block boundaries, so the block
-    // size does not change the output either.
-    let rendered = render_chain_offline(
-        &mut chain,
-        &mut samples,
-        channels_max,
-        options.cancel_flag,
-        |fraction| {
-            if let Some(cb) = options.on_progress {
-                cb(fraction);
-            }
-        },
-    );
-    if let Err(fraction) = rendered {
-        return Ok(cancelled_render_job(
-            job_id,
-            kind,
-            vec![track_id],
-            fraction,
-            started_at_iso,
-        ));
-    }
-    let chain_ms = stage_ms(t_stage);
-    if render_cancelled(options.cancel_flag) {
-        return Ok(cancelled_render_job(
-            job_id,
-            kind,
-            vec![track_id],
-            1.0,
-            started_at_iso,
-        ));
-    }
-    // RS-09 fix (2026-07-03): drain the limiter's lookahead so the final
-    // ~3 ms of the master isn't dropped and the output stays sample-aligned
-    // with the source. Must run BEFORE sample-rate conversion/measurement.
-    let t_stage = std::time::Instant::now();
-    on_stage(RenderStage::Tail);
-    chain.flush_render_tail(&mut samples, channels_max);
-    // Beta-fix S7: the final DSP chunk reports 100%, but sample-rate
-    // conversion, verification and the write still follow. Each of them
-    // honours a cancel request now, not only the DSP loop.
-    if render_cancelled(options.cancel_flag) {
-        return Ok(cancelled_at(1.0));
-    }
 
-    let requested_rate = render_settings.effective_sample_rate(pcm.sample_rate);
-    let rendered_sample_rate = encoding.delivery_rate(requested_rate);
-    on_stage(RenderStage::SampleRate);
-    if rendered_sample_rate != pcm.sample_rate {
-        samples = match crate::sample_rate::convert_interleaved_cancellable(
+    // Auto gain staging (Beta): when active it resolves level in and the
+    // limiter drive on the delivered loudness and returns the delivered,
+    // protected PCM. Inert (switch off, no target, no usable measurement)
+    // falls through to the unchanged render below.
+    let staged = if render_settings.auto_gain_staging_enabled() {
+        let t_stage = std::time::Instant::now();
+        let last_emitted = std::cell::Cell::new(0.0_f32);
+        let progress = |fraction: f32| {
+            if let Some(cb) = options.on_progress {
+                let fraction = fraction.clamp(0.0, 1.0);
+                if fraction >= 1.0 || fraction - last_emitted.get() >= 0.01 {
+                    last_emitted.set(fraction);
+                    cb(fraction);
+                }
+            }
+        };
+        match crate::gain_staging::render_export(
             &samples,
             pcm.sample_rate,
-            rendered_sample_rate,
             pcm.channels,
-            || render_cancelled(options.cancel_flag),
+            &mut render_settings,
+            rendered_sample_rate,
+            bit_depth,
+            options.cancel_flag,
+            &progress,
         ) {
-            Ok(converted) => converted,
-            Err(_) if render_cancelled(options.cancel_flag) => return Ok(cancelled_at(1.0)),
+            Ok(Some(outcome)) => Some((outcome, stage_ms(t_stage))),
+            Ok(None) => None,
+            Err(_) if render_cancelled(options.cancel_flag) => {
+                return Ok(cancelled_render_job(
+                    job_id,
+                    kind,
+                    vec![track_id],
+                    last_emitted.get(),
+                    started_at_iso,
+                ));
+            }
             Err(error) => return Err(error),
-        };
-    }
-    if render_cancelled(options.cancel_flag) {
-        return Ok(cancelled_at(1.0));
-    }
-    let tail_and_src_ms = stage_ms(t_stage);
-    let t_stage = std::time::Instant::now();
-    on_stage(RenderStage::Verify);
-
-    // Final-rate qualified peak preparation, optional LUFS landing, then exact
-    // deterministic delivery verification. Every delivered sample is scanned;
-    // loudness absolute gating is remeasured rather than shifted arithmetically.
-    let bit_depth = encoding.delivery_bits(render_settings.effective_bit_depth());
-    let measured = match measure_and_apply_ceiling_bounded_landing(
-        &mut samples,
-        rendered_sample_rate,
-        pcm.channels,
-        &render_settings,
-        bit_depth,
-        options.cancel_flag,
-    ) {
-        Ok(measured) => measured,
-        Err(_) if render_cancelled(options.cancel_flag) => {
+        }
+    } else {
+        None
+    };
+    let (measured, chain_ms, tail_and_src_ms, measure_ms) = if let Some((outcome, ms)) = staged {
+        samples = outcome.samples;
+        (outcome.measured, ms, 0, 0)
+    } else {
+        let mut chain =
+            crate::dsp::MasteringChain::new(pcm.sample_rate, channels_max, &render_settings);
+        let t_stage = std::time::Instant::now();
+        // Speed hunt 2026-12-08: the chain renders like the Preview LUFS render,
+        // on up to two spare threads from the shared offline budget: the EQ here,
+        // the dynamics stages and the limiter one block behind on helpers. Each
+        // stage keeps its own state and sees the same frames in the same order,
+        // so every output sample is bit-identical to rendering on one thread
+        // (dsp.rs tests), which is what happens when no thread is spare. The
+        // chain's per-frame state flows through block boundaries, so the block
+        // size does not change the output either.
+        let rendered = render_chain_offline(
+            &mut chain,
+            &mut samples,
+            channels_max,
+            options.cancel_flag,
+            |fraction| {
+                if let Some(cb) = options.on_progress {
+                    cb(fraction);
+                }
+            },
+        );
+        if let Err(fraction) = rendered {
+            return Ok(cancelled_render_job(
+                job_id,
+                kind,
+                vec![track_id],
+                fraction,
+                started_at_iso,
+            ));
+        }
+        let chain_ms = stage_ms(t_stage);
+        if render_cancelled(options.cancel_flag) {
             return Ok(cancelled_render_job(
                 job_id,
                 kind,
@@ -1463,9 +1466,66 @@ pub fn mastering_render_format_staged(
                 started_at_iso,
             ));
         }
-        Err(error) => return Err(error),
+        // RS-09 fix (2026-07-03): drain the limiter's lookahead so the final
+        // ~3 ms of the master isn't dropped and the output stays sample-aligned
+        // with the source. Must run BEFORE sample-rate conversion/measurement.
+        let t_stage = std::time::Instant::now();
+        on_stage(RenderStage::Tail);
+        chain.flush_render_tail(&mut samples, channels_max);
+        // Beta-fix S7: the final DSP chunk reports 100%, but sample-rate
+        // conversion, verification and the write still follow. Each of them
+        // honours a cancel request now, not only the DSP loop.
+        if render_cancelled(options.cancel_flag) {
+            return Ok(cancelled_at(1.0));
+        }
+
+        on_stage(RenderStage::SampleRate);
+        if rendered_sample_rate != pcm.sample_rate {
+            samples = match crate::sample_rate::convert_interleaved_cancellable(
+                &samples,
+                pcm.sample_rate,
+                rendered_sample_rate,
+                pcm.channels,
+                || render_cancelled(options.cancel_flag),
+            ) {
+                Ok(converted) => converted,
+                Err(_) if render_cancelled(options.cancel_flag) => return Ok(cancelled_at(1.0)),
+                Err(error) => return Err(error),
+            };
+        }
+        if render_cancelled(options.cancel_flag) {
+            return Ok(cancelled_at(1.0));
+        }
+        let tail_and_src_ms = stage_ms(t_stage);
+        let t_stage = std::time::Instant::now();
+        on_stage(RenderStage::Verify);
+
+        // Final-rate qualified peak preparation, optional LUFS landing, then exact
+        // deterministic delivery verification. Every delivered sample is scanned;
+        // loudness absolute gating is remeasured rather than shifted arithmetically.
+        let measured = match measure_and_apply_ceiling_bounded_landing(
+            &mut samples,
+            rendered_sample_rate,
+            pcm.channels,
+            &render_settings,
+            bit_depth,
+            options.cancel_flag,
+        ) {
+            Ok(measured) => measured,
+            Err(_) if render_cancelled(options.cancel_flag) => {
+                return Ok(cancelled_render_job(
+                    job_id,
+                    kind,
+                    vec![track_id],
+                    1.0,
+                    started_at_iso,
+                ));
+            }
+            Err(error) => return Err(error),
+        };
+        let measure_ms = stage_ms(t_stage);
+        (measured, chain_ms, tail_and_src_ms, measure_ms)
     };
-    let measure_ms = stage_ms(t_stage);
 
     let (delivered_lufs, delivered_tp, lra) =
         (measured.lufs, measured.true_peak_dbtp, measured.lra);
@@ -1495,9 +1555,12 @@ pub fn mastering_render_format_staged(
         .map(|c| c.digest());
     let compression_digest =
         crate::guardrails::compression_plan_for_resolved_settings(&render_settings).digest;
+    // Smart Match: the receipt line, from the same decision the chain used.
+    let smart_match_digest = crate::smart_match::receipt_digest(&render_settings);
+    let lufs_integrated = sanitize_lufs(delivered_lufs);
     let mut measurements = RenderedMeasurements {
         mp3_bitrate_kbps: mp3_bitrate,
-        lufs_integrated: sanitize_lufs(delivered_lufs),
+        lufs_integrated,
         true_peak_dbtp: delivered_tp,
         dynamic_range_lu: if lra.is_finite() { lra } else { 0.0 },
         sample_rate: rendered_sample_rate,
@@ -1506,6 +1569,15 @@ pub fn mastering_render_format_staged(
         source_profile_digest,
         confidence_digest,
         compression_digest,
+        smart_match_digest,
+        // Auto gain staging: the receipt line and, when the render fell
+        // short of the target, the target, from the gains this render used
+        // and the delivered loudness above.
+        auto_gain_staging_digest: crate::gain_staging::receipt_digest(&render_settings),
+        auto_gain_staging_target_lufs: crate::gain_staging::receipt_target_lufs(
+            &render_settings,
+            lufs_integrated,
+        ),
     };
     if render_cancelled(options.cancel_flag) {
         return Ok(cancelled_render_job(

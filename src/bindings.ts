@@ -68,7 +68,46 @@ export interface AdvancedSettings {
   /// (B2): the backend resolves it from its SourceProfileStore before each chain
   /// build; a value set here is honored as an FE override. Not user-facing.
   source_profile?: SourceProfile | null;
+  /// Smart Match: the chosen reference, the switch and the amount. Mirrors
+  /// `types::SmartMatchSettings`. Absent when there is no Smart Match state
+  /// (the backend never writes `null` here). Saved user presets never carry
+  /// it; applying a preset keeps the current value.
+  smart_match?: SmartMatchSettings | null;
+  /// Auto gain staging (Beta): the Advanced switch and the loudness
+  /// priority. Mirrors `types::AutoGainStagingSettings`. Absent when the song
+  /// never used it, which means off (the backend never writes `null` here).
+  /// The gains it resolves are backend-only and never on the wire.
+  auto_gain_staging?: AutoGainStagingSettings | null;
 }
+
+/// Mirrors `types::LoudnessPriority`.
+export type LoudnessPriority = "clean" | "reach_target";
+
+/// Mirrors `types::AutoGainStagingSettings`.
+export interface AutoGainStagingSettings {
+  enabled: boolean;
+  priority: LoudnessPriority;
+}
+
+/// Mirrors `types::SmartMatchSettings`. The reference's measured numbers and
+/// display name only; never the audio or a file path.
+export interface SmartMatchSettings {
+  reference: SmartMatchReference | null;
+  enabled: boolean;
+  /// Match amount in [0, 1]. Default `SMART_MATCH_DEFAULT_AMOUNT`.
+  amount: number;
+}
+
+/// Mirrors `types::SmartMatchReference`. `name` is plain display text (the
+/// file name without its extension), never a path.
+export interface SmartMatchReference {
+  name: string;
+  spectral_6: SpectralBalance6;
+}
+
+/// Keep in sync with `smart_match::DEFAULT_AMOUNT` in
+/// `src-tauri/src/smart_match.rs`; the backend is authoritative.
+export const SMART_MATCH_DEFAULT_AMOUNT = 0.5;
 
 /// Phase A3 — delivery profile presets. Mirrors `types::DeliveryProfile`
 /// in the Rust crate. Serializes as kebab-case so it round-trips through
@@ -385,7 +424,61 @@ export interface GuardrailReadout {
   // preset baseline after the Tier-1 trim (raw baseline when inactive).
   // Drives the Width slider's Auto thumb position + "Auto · 1.11" readout.
   effective_auto_width?: number | null;
+  /// Smart Match: the row's state, the six bands, the amount and the partial
+  /// flag, from the decision the chain uses. Absent when the song has no
+  /// Smart Match state. Mirrors `smart_match::SmartMatchReadout`.
+  smart_match?: SmartMatchReadout | null;
 }
+
+/// Mirrors `smart_match::SmartMatchState`: the copy-table states the backend
+/// knows about. "Measuring the reference" and "Reference refused" are the
+/// frontend's own transient states.
+export type SmartMatchState =
+  | "no_reference"
+  | "track_not_ready"
+  | "applied"
+  | "nothing_to_change"
+  | "switched_off"
+  | "zero_amount"
+  | "album_disabled";
+
+/// Mirrors `smart_match::SmartMatchBandReadout`, one per meter band in order
+/// (sub, bass, low mids, mids, presence, air).
+export interface SmartMatchBandReadout {
+  /// Reference minus track, offset removed; null until both are measured.
+  gap_db: number | null;
+  /// The correction the chain applies, in dB.
+  correction_db: number;
+  capped: boolean;
+}
+
+/// Mirrors `smart_match::SmartMatchReadout`.
+export interface SmartMatchReadout {
+  state: SmartMatchState;
+  amount: number;
+  /// The "match is partial" notice: a cap limited at least one band.
+  partial: boolean;
+  bands: SmartMatchBandReadout[];
+}
+
+/// Mirrors `smart_match_reference::SmartMatchRefusal`.
+export type SmartMatchRefusal = "too_short" | "silent" | "unreadable" | "low_sample_rate";
+
+/// The locked refusal reasons, as they follow
+/// `That file can't be used as a reference: `. Keep in sync with
+/// `SmartMatchRefusal::reason` in `src-tauri/src/smart_match_reference.rs`.
+export const SMART_MATCH_REFUSAL_REASONS: Record<SmartMatchRefusal, string> = {
+  too_short: "it is shorter than 30 seconds",
+  silent: "it is silent",
+  unreadable: "it could not be read",
+  low_sample_rate: "its sample rate is too low",
+};
+
+/// Mirrors `smart_match_reference::SmartMatchReferenceMeasurement`: the
+/// result of measuring a chosen file as a reference.
+export type SmartMatchReferenceMeasurement =
+  | { status: "measured"; reference: SmartMatchReference }
+  | { status: "refused"; reason: SmartMatchRefusal };
 
 /** Actual guarded chain values for display only; never Manual seed values. */
 export interface ResolvedCompressionBand {
@@ -509,6 +602,16 @@ export interface RenderedMeasurements {
   // Adaptive Compressor MVP traceability: backend-resolved guard summary for
   // per-band compression easing, or null while the gate is off/inert.
   compression_digest?: string | null;
+  // Smart Match: the receipt's locked Smart Match line; absent when no
+  // reference was stored.
+  smart_match_digest?: string | null;
+  // Auto gain staging: the receipt's locked line, from the gains the render
+  // used; absent when the song never used the feature.
+  auto_gain_staging_digest?: string | null;
+  // The loudness target, present only when the render fell short of it:
+  // stopped at the clean limit or by the peak check, or delivered further
+  // below it than the export's "target not reached" check allows.
+  auto_gain_staging_target_lufs?: number | null;
 }
 
 export interface RenderJob {
@@ -548,6 +651,9 @@ export interface ExportReport {
   source_profile_digest?: string | null;
   confidence_digest?: string | null;
   compression_digest?: string | null;
+  smart_match_digest?: string | null;
+  auto_gain_staging_digest?: string | null;
+  auto_gain_staging_target_lufs?: number | null;
   // True when the measured_* fields describe the rendered output rather than
   // the legacy source-analysis fallback; gates target-comparison checks.
   measurements_are_rendered?: boolean;
@@ -623,6 +729,35 @@ export interface AnalysisProgress {
 export interface LandingStatus {
   track_id: TrackId | null;
   pending: boolean;
+}
+
+/// Mirrors `types::AutoGainStagingReadout`: the Advanced line's state for one
+/// song, from the computation the audio uses. Never recomputed here.
+export type AutoGainStagingReadout =
+  | { state: "no_target" }
+  | { state: "album" }
+  | { state: "unusable" }
+  | { state: "measuring" }
+  | ({ state: "estimated" } & AutoGainStagingGains)
+  | ({ state: "settled" } & AutoGainStagingGains);
+
+/// The numbers in an estimated or settled auto gain staging readout.
+/// `estimated` (Slice 8) is audition's fast estimate while the exact result
+/// is pending; `settled` is the exact result an export delivers.
+export interface AutoGainStagingGains {
+  level_in_db: number;
+  limiter_drive_db: number;
+  limiter_load_db: number;
+  stopped_at_clean_limit: boolean;
+  stopped_by_peak_check: boolean;
+  delivered_lufs: number;
+  target_lufs: number;
+}
+
+/// Mirrors `types::AutoGainStagingStatus` (`auto-gain-staging:status`).
+export interface AutoGainStagingStatus {
+  track_id: TrackId | null;
+  readout: AutoGainStagingReadout | null;
 }
 
 export interface PlaybackDeviceLost {

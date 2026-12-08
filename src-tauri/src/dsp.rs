@@ -695,6 +695,21 @@ pub fn preset_calibration(preset: &Preset) -> PresetCalibration {
     }
 }
 
+/// Where Smart Match's corrective filter runs. `Idle` means the decision
+/// changes nothing. Displays read this so that a borrowed Warmth or
+/// Presence/Air slot is never shown as the user's own control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SmartMatchSlot {
+    #[default]
+    Idle,
+    /// In the Warmth shelf's slot (the user's Warmth was idle).
+    Warmth,
+    /// In the Presence/Air shelf's slot (Warmth in use, Air idle).
+    PresenceAir,
+    /// In its own stage (both Advanced shelves in use).
+    OwnStage,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChainCoeffs {
     /// Per-preset LR4 subsonic high-pass. One Butterworth stage is stored
@@ -722,6 +737,19 @@ pub struct ChainCoeffs {
     /// the main High band. High-shelf @ 10 kHz, slope 0.7. Slider 0..1 in
     /// `AdvancedSettings::presence_air` maps to 0..+4 dB; clamped on read.
     pub presence_air: BiquadCoeffs,
+    /// Smart Match's corrective bass filter (peaking at
+    /// `smart_match::BASS_FILTER_HZ`) when it needs a stage of its own.
+    /// Usually it runs in the idle `warmth` or `presence_air` slot instead and
+    /// this stays identity. Skipped unless `smart_match_active`.
+    pub smart_match_bass: BiquadCoeffs,
+    /// True only while Smart Match's own corrective stage is in use (a match
+    /// is changing something AND both Advanced shelf slots are taken). False
+    /// keeps the stage out of the per-sample path entirely, so an idle chain
+    /// costs and sounds exactly as before (contract rules 8 and 9).
+    pub smart_match_active: bool,
+    /// Where the corrective filter runs, and whether Smart Match changes
+    /// anything at all (`Idle` when it does not).
+    pub smart_match_slot: SmartMatchSlot,
     /// Phase A5 — preset transient shaper amount. Positive values lift
     /// attacks; negative values soften them. Custom defaults to 0.0.
     pub transient_amount: f32,
@@ -750,6 +778,13 @@ pub struct ChainCoeffs {
     /// same gain from the audio thread so audition level matches export level.
     /// Defaults to 1.0 in render/export paths.
     pub export_landing_gain_lin: f32,
+    /// Auto gain staging: the limiter drive, a gain immediately before the
+    /// limiter (plan contract rule 3). 1.0 when idle.
+    pub limiter_drive_lin: f32,
+    /// True only while a resolved limiter drive is not exactly 0 dB. False
+    /// keeps the drive stage out of the per-sample path, so an idle or switched
+    /// off chain costs and sounds exactly as before (contract rule 7).
+    pub limiter_drive_active: bool,
     /// Phase 12.2 — stereo width via M/S processing. Scales the side
     /// component between EQ and saturation; 0 = mono (collapse side to zero),
     /// 1 = neutral (no-op), > 1 widens. Only consulted when the chain is
@@ -915,6 +950,29 @@ fn manual_release_ms(value: Option<f32>, fallback: f32) -> f32 {
     )
 }
 
+/// One of the chain's seven EQ bands at `gain_db`, in chain order: 0 sub
+/// peak, 1 low shelf, 2 low-mid peak, 3 mid peak, 4 high-mid peak, 5 high
+/// shelf, 6 sparkle shelf (any index above 6). `bands` must already be
+/// clamped. The single definition of each band's shape: `from_settings` and
+/// Smart Match's realization both build bands here, so the solver models
+/// exactly the filters the chain runs.
+pub fn eq_band_coeffs(
+    sr: f32,
+    bands: &EqBandFrequencies,
+    index: usize,
+    gain_db: f32,
+) -> BiquadCoeffs {
+    match index {
+        0 => BiquadCoeffs::peaking(sr, bands.sub_hz, 0.8, gain_db),
+        1 => BiquadCoeffs::low_shelf(sr, bands.low_hz, gain_db, 0.7),
+        2 => BiquadCoeffs::peaking(sr, bands.low_mid_hz, 0.9, gain_db),
+        3 => BiquadCoeffs::peaking(sr, bands.mid_hz, 0.8, gain_db),
+        4 => BiquadCoeffs::peaking(sr, bands.high_mid_hz, 0.9, gain_db),
+        5 => BiquadCoeffs::high_shelf(sr, bands.high_hz, gain_db, 0.7),
+        _ => BiquadCoeffs::high_shelf(sr, bands.sparkle_hz, gain_db, 0.7),
+    }
+}
+
 #[inline]
 fn finite_or(value: f32, default: f32) -> f32 {
     if value.is_finite() {
@@ -1019,20 +1077,6 @@ impl ChainCoeffs {
         // so the engine — not the UI — owns the guarantee that bands cannot
         // cross or leave their range. Q / shelf slope stay fixed.
         let bands = settings.eq_bands.clamped();
-        let sub = BiquadCoeffs::peaking(sr, bands.sub_hz, 0.8, effective_sub_db);
-        let low = BiquadCoeffs::low_shelf(sr, bands.low_hz, effective_low_db, 0.7);
-        let low_mid = BiquadCoeffs::peaking(sr, bands.low_mid_hz, 0.9, effective_low_mid_db);
-        let mid = BiquadCoeffs::peaking(sr, bands.mid_hz, 0.8, effective_mid_db);
-        let high_mid = BiquadCoeffs::peaking(sr, bands.high_mid_hz, 0.9, effective_high_mid_db);
-        let high = BiquadCoeffs::high_shelf(sr, bands.high_hz, effective_high_db, 0.7);
-        let sparkle = BiquadCoeffs::high_shelf(sr, bands.sparkle_hz, effective_sparkle_db, 0.7);
-
-        // Compatibility shims for the rest of from_settings, which expects
-        // legacy names. preset_gain_db / preset_sat / preset_width map to
-        // PresetCalibration fields directly.
-        let preset_gain_db = preset.baseline_gain_push_db;
-        let preset_sat = preset.warmth;
-        let preset_width = preset.stereo_width;
 
         // Phase 12.2 — Advanced warmth (low-shelf @ 300 Hz). Slider value clamped
         // into [0, 1] then scaled to a 0..+4 dB lift. When the slider is None or
@@ -1040,14 +1084,81 @@ impl ChainCoeffs {
         // early-return at `gain_db < 1e-4`.
         let warmth_db =
             clamp_finite_or(settings.advanced.warmth.unwrap_or(0.0), 0.0, 0.0, 1.0) * 4.0;
-        let warmth = BiquadCoeffs::low_shelf(sr, 300.0, warmth_db, 0.7);
+        let mut warmth = BiquadCoeffs::low_shelf(sr, 300.0, warmth_db, 0.7);
 
         // Phase 12.2 — Advanced presence/air (high-shelf @ 10 kHz). Same clamp +
         // scale pattern as warmth. Sits above the main High band (6 kHz) so the
         // two controls shape distinct perceptual regions.
         let presence_air_db =
             clamp_finite_or(settings.advanced.presence_air.unwrap_or(0.0), 0.0, 0.0, 1.0) * 4.0;
-        let presence_air = BiquadCoeffs::high_shelf(sr, 10_000.0, presence_air_db, 0.7);
+        let mut presence_air = BiquadCoeffs::high_shelf(sr, 10_000.0, presence_air_db, 0.7);
+
+        // ----- Smart Match (Smart Match plan, contract rules 7–9) -----
+        // The decision reads only the two songs' shares, the switch and the
+        // amount (M14). When it changes nothing, the seven gains below are the
+        // untouched effective values and the corrective filter is skipped, so
+        // the chain is bit-identical to a build without Smart Match (rule 9).
+        let mut band_gains_db = [
+            effective_sub_db,
+            effective_low_db,
+            effective_low_mid_db,
+            effective_mid_db,
+            effective_high_mid_db,
+            effective_high_db,
+            effective_sparkle_db,
+        ];
+        let smart_match = crate::smart_match::decide_for_settings(settings);
+        let mut smart_match_bass = BiquadCoeffs::identity();
+        let mut smart_match_slot = SmartMatchSlot::Idle;
+        if smart_match.changes_anything() {
+            let realization = crate::smart_match::realize(
+                sample_rate,
+                &bands,
+                &band_gains_db,
+                &[sub_highpass, sub_highpass, warmth, presence_air],
+                &smart_match.correction_db,
+            );
+            for (gain, delta) in band_gains_db.iter_mut().zip(realization.band_deltas_db) {
+                *gain += delta;
+            }
+            let corrective = BiquadCoeffs::peaking(
+                sr,
+                crate::smart_match::BASS_FILTER_HZ,
+                crate::smart_match::BASS_FILTER_Q,
+                realization.bass_filter_db,
+            );
+            // The corrective filter runs in whichever Advanced shelf slot is
+            // idle (an identity biquad the chain processes anyway), so the
+            // usual case adds no per-sample work. Only when the user has both
+            // the Warmth and the Presence/Air sliders in use does it need its
+            // own stage. The cascade, and so the response, is the same either
+            // way: the solver already modelled those slots as identity.
+            if warmth == BiquadCoeffs::identity() {
+                warmth = corrective;
+                smart_match_slot = SmartMatchSlot::Warmth;
+            } else if presence_air == BiquadCoeffs::identity() {
+                presence_air = corrective;
+                smart_match_slot = SmartMatchSlot::PresenceAir;
+            } else {
+                smart_match_bass = corrective;
+                smart_match_slot = SmartMatchSlot::OwnStage;
+            }
+        }
+        let smart_match_active = smart_match_bass != BiquadCoeffs::identity();
+        let sub = eq_band_coeffs(sr, &bands, 0, band_gains_db[0]);
+        let low = eq_band_coeffs(sr, &bands, 1, band_gains_db[1]);
+        let low_mid = eq_band_coeffs(sr, &bands, 2, band_gains_db[2]);
+        let mid = eq_band_coeffs(sr, &bands, 3, band_gains_db[3]);
+        let high_mid = eq_band_coeffs(sr, &bands, 4, band_gains_db[4]);
+        let high = eq_band_coeffs(sr, &bands, 5, band_gains_db[5]);
+        let sparkle = eq_band_coeffs(sr, &bands, 6, band_gains_db[6]);
+
+        // Compatibility shims for the rest of from_settings, which expects
+        // legacy names. preset_gain_db / preset_sat / preset_width map to
+        // PresetCalibration fields directly.
+        let preset_gain_db = preset.baseline_gain_push_db;
+        let preset_sat = preset.warmth;
+        let preset_width = preset.stereo_width;
         let transient_amount = (preset.transient_punch * preset_scale).clamp(-0.25, 0.25);
         let transient_fast_attack_alpha = alpha_from_time_ms(sr, 1.0);
         let transient_fast_release_alpha = alpha_from_time_ms(sr, 35.0);
@@ -1060,7 +1171,32 @@ impl ChainCoeffs {
         // preset's baseline gain push lands on top of it.
         let user_input_gain_db = clamp_finite_or(settings.input_gain_db, 0.0, -24.0, 24.0);
         let input_gain_db = preset_gain_db * preset_scale + user_input_gain_db;
+        // Auto gain staging: level in adds to the Style push and the user's
+        // input gain, and the limiter drive sits just before the limiter.
+        // Inert (switch off, no target, Album, nothing resolved) adds nothing,
+        // not even a +0.0, so the coefficients stay bit-identical.
+        let gain_staging = settings.active_gain_staging();
+        let input_gain_db = match gain_staging {
+            Some(g) if g.level_in_db != 0.0 => {
+                input_gain_db
+                    + g.level_in_db.clamp(
+                        -crate::types::GAIN_STAGING_RANGE_DB,
+                        crate::types::GAIN_STAGING_RANGE_DB,
+                    )
+            }
+            _ => input_gain_db,
+        };
         let input_gain_lin = 10.0_f32.powf(input_gain_db / 20.0);
+        let (limiter_drive_lin, limiter_drive_active) = match gain_staging {
+            Some(g) if g.limiter_drive_db != 0.0 => {
+                let drive_db = g.limiter_drive_db.clamp(
+                    -crate::types::GAIN_STAGING_RANGE_DB,
+                    crate::types::GAIN_STAGING_RANGE_DB,
+                );
+                (10.0_f32.powf(drive_db / 20.0), true)
+            }
+            _ => (1.0, false),
+        };
 
         let saturation_amount = preset_sat * preset_scale;
 
@@ -1462,6 +1598,9 @@ impl ChainCoeffs {
             sparkle,
             warmth,
             presence_air,
+            smart_match_bass,
+            smart_match_active,
+            smart_match_slot,
             transient_amount,
             transient_fast_attack_alpha,
             transient_fast_release_alpha,
@@ -1473,6 +1612,8 @@ impl ChainCoeffs {
             user_output_gain_lin,
             volume_match_gain_lin,
             export_landing_gain_lin: 1.0,
+            limiter_drive_lin,
+            limiter_drive_active,
             width_side_scale,
             compression_active,
             comp_low_lp,
@@ -1501,6 +1642,19 @@ impl ChainCoeffs {
             comp_link_stereo,
             comp_quiet_env,
             saturation_denom_cache,
+        }
+    }
+}
+
+/// While Smart Match's corrective filter is idle it is skipped, so its state
+/// would otherwise hold whatever it last had. Zero it on every coefficient
+/// install that leaves it idle: an identity biquad's state is always zero, so
+/// a later activation starts exactly as if the filter had run as identity.
+/// Allocation-free; part of the existing coefficient-update path.
+fn clear_idle_smart_match_state(states: &mut [ChannelState], coeffs: &ChainCoeffs) {
+    if !coeffs.smart_match_active {
+        for state in states {
+            state.eq.smart_match_bass = BiquadState::default();
         }
     }
 }
@@ -1550,6 +1704,11 @@ struct EqChannelState {
     sparkle: BiquadState,
     warmth: BiquadState,
     presence_air: BiquadState,
+    /// Smart Match's own corrective stage (used only when both Advanced
+    /// shelf slots are taken). Zeroed whenever the stage is idle, which is
+    /// exactly the state an identity biquad keeps, so re-activation starts as
+    /// if it had been running as identity all along.
+    smart_match_bass: BiquadState,
 }
 
 /// Compressor and transient-shaper memory for one channel.
@@ -1897,6 +2056,41 @@ impl Limiter {
         for i in 0..frame.len().min(ch) {
             frame[i] = self.oldest_frame_buf[i] * self.gain;
         }
+    }
+
+    /// The level this limiter reacts to, linear, over a whole interleaved
+    /// signal: the largest of every sample and 1.012 x every four-phase
+    /// reconstructed peak, computed exactly as `process_frame_inplace` does.
+    /// The limiter's load at a gain `g` is then
+    /// `max(0, 20 log10(g * level / ceiling))`. Auto gain staging uses it to
+    /// cap the limiter drive at the clean limit without trial renders.
+    pub fn detector_level(samples: &[f32], channels: usize) -> f32 {
+        let ch = channels.max(1);
+        let frames = samples.len() / ch;
+        let filter = true_peak_filter();
+        let mut level = 0.0_f32;
+        for i in 0..frames {
+            for c in 0..ch {
+                level = level.max(samples[i * ch + c].abs());
+            }
+            let mut peak = 0.0_f32;
+            for c in 0..ch {
+                for weights in filter {
+                    let mut value = 0.0;
+                    for (tap, weight) in weights.iter().enumerate() {
+                        let s = if i >= tap {
+                            samples[(i - tap) * ch + c]
+                        } else {
+                            0.0
+                        };
+                        value += s * weight;
+                    }
+                    peak = peak.max(value.abs());
+                }
+            }
+            level = level.max(peak * 1.012);
+        }
+        level
     }
 
     pub fn reset(&mut self) {
@@ -2292,6 +2486,7 @@ fn eq_frame<S: StageStates<EqChannelState> + ?Sized>(
     frame: &mut [f32],
 ) {
     let channels = frame.len().min(states.count());
+    let smart_match_active = coeffs.smart_match_active;
     // Pass 1: per-channel input gain + 7-band EQ.
     // Phase A2: low-mid peaking band inserted between low and mid so the
     // mud-zone cleanup (250–800 Hz) sits in the natural frequency order.
@@ -2309,6 +2504,9 @@ fn eq_frame<S: StageStates<EqChannelState> + ?Sized>(
         y = state.sparkle.process(&coeffs.sparkle, y);
         y = state.warmth.process(&coeffs.warmth, y);
         y = state.presence_air.process(&coeffs.presence_air, y);
+        if smart_match_active {
+            y = state.smart_match_bass.process(&coeffs.smart_match_bass, y);
+        }
         *sample = y;
     }
 }
@@ -2538,7 +2736,7 @@ fn apply_multiband_compressor<S: StageStates<DynamicsChannelState> + ?Sized>(
     }
 }
 
-/// The limiter and the scalar gains after it.
+/// The limiter drive, the limiter and the scalar gains after it.
 struct BackHalf<'a> {
     coeffs: &'a ChainCoeffs,
     limiter: &'a mut Limiter,
@@ -2546,36 +2744,57 @@ struct BackHalf<'a> {
 }
 
 impl BackHalf<'_> {
-    /// The limiter, then Volume Match, output gain and the landing gain.
+    /// Auto gain staging's limiter drive, the limiter, then Volume Match,
+    /// output gain and the landing gain.
     fn process_frame(&mut self, frame: &mut [f32]) {
         if frame.len().min(self.channels) == 0 {
             return;
         }
+        limiter_drive_frame(self.coeffs, frame);
         self.limiter.process_frame_inplace(frame);
-        // Volume Match: applied AFTER the limiter so the limiter still sees
-        // the full post-gain peaks (and bounds them to the ceiling). The VM
-        // scalar then attenuates the limited output down to source-matched
-        // level for fair A/B comparison.
-        if (self.coeffs.volume_match_gain_lin - 1.0).abs() > 1.0e-4 {
-            for s in frame.iter_mut() {
-                *s *= self.coeffs.volume_match_gain_lin;
-            }
+        post_limiter_frame(self.coeffs, frame);
+    }
+}
+
+/// Auto gain staging's limiter drive, immediately before the limiter.
+/// Skipped entirely while idle (contract rule 7).
+#[inline(always)]
+fn limiter_drive_frame(coeffs: &ChainCoeffs, frame: &mut [f32]) {
+    if coeffs.limiter_drive_active {
+        let gain = coeffs.limiter_drive_lin;
+        for s in frame.iter_mut() {
+            *s *= gain;
         }
-        // User output gain — final trim. Applied last so it scales the
-        // already-processed, already-limited signal. Boosting here CAN push
-        // peaks above the ceiling (the user is asking for that level); the
-        // export receipt's true-peak check catches it.
-        if (self.coeffs.user_output_gain_lin - 1.0).abs() > 1.0e-4 {
-            for s in frame.iter_mut() {
-                *s *= self.coeffs.user_output_gain_lin;
-            }
+    }
+}
+
+/// Every stage after the limiter: Volume Match, the user's output gain and
+/// the live export-landing gain.
+#[inline(always)]
+fn post_limiter_frame(coeffs: &ChainCoeffs, frame: &mut [f32]) {
+    // Volume Match: applied AFTER the limiter so the limiter still sees
+    // the full post-gain peaks (and bounds them to the ceiling). The VM
+    // scalar then attenuates the limited output down to source-matched
+    // level for fair A/B comparison.
+    if (coeffs.volume_match_gain_lin - 1.0).abs() > 1.0e-4 {
+        for s in frame.iter_mut() {
+            *s *= coeffs.volume_match_gain_lin;
         }
-        // Live export-preview gain: mirrors the offline render's final LUFS
-        // landing trim (down, or up when ceiling headroom allows), after the chain.
-        if (self.coeffs.export_landing_gain_lin - 1.0).abs() > 1.0e-4 {
-            for s in frame.iter_mut() {
-                *s *= self.coeffs.export_landing_gain_lin;
-            }
+    }
+    // User output gain — final trim. Applied last so it scales the
+    // already-processed, already-limited signal. Boosting here CAN push
+    // peaks above the ceiling (the user is asking for that level); the
+    // export receipt's true-peak check catches it.
+    if (coeffs.user_output_gain_lin - 1.0).abs() > 1.0e-4 {
+        for s in frame.iter_mut() {
+            *s *= coeffs.user_output_gain_lin;
+        }
+    }
+    // Live export-preview gain: mirrors the offline render's final LUFS
+    // landing trim (down, or up when ceiling headroom allows), after the chain.
+    if (coeffs.export_landing_gain_lin - 1.0).abs() > 1.0e-4 {
+        for s in frame.iter_mut() {
+            *s *= coeffs.export_landing_gain_lin;
         }
     }
 }
@@ -2638,9 +2857,11 @@ impl MasteringChain {
         // computed from the same clamped `effective_ceiling_dbtp()` the limiter
         // uses, so this is exactly the value a rebuilt limiter would hold.
         limiter.ceiling_lin = coeffs.ceiling_lin;
+        let mut states = prior.states.clone();
+        clear_idle_smart_match_state(&mut states, &coeffs);
         Self {
             coeffs,
-            states: prior.states.clone(),
+            states,
             limiter,
             gr_snapshots: prior.gr_snapshots.clone(),
         }
@@ -2667,6 +2888,7 @@ impl MasteringChain {
         for (dst, src) in self.states.iter_mut().zip(prior.states.iter()) {
             dst.clone_from(src);
         }
+        clear_idle_smart_match_state(&mut self.states, &self.coeffs);
         self.gr_snapshots = prior.gr_snapshots.clone();
         true
     }
@@ -2686,15 +2908,60 @@ impl MasteringChain {
         self.process_frame_from_limiter(frame);
     }
 
-    /// Every stage ahead of the limiter. Its state never depends on the
+    /// Every stage ahead of the limiter drive. Its state never depends on the
     /// limiter's, so a block may run through this half before the other.
     pub(crate) fn process_frame_before_limiter(&mut self, frame: &mut [f32]) {
         self.halves().0.process_frame(frame);
     }
 
-    /// The limiter and the scalar gains after it.
+    /// The limiter drive, the limiter and the scalar gains after it.
     pub(crate) fn process_frame_from_limiter(&mut self, frame: &mut [f32]) {
         self.halves().1.process_frame(frame);
+    }
+
+    /// Every stage before the limiter drive: input gain, EQ, compressor,
+    /// transient shaper, width and saturation. Returns `false` (and does
+    /// nothing) for an empty frame. Auto gain staging's export resolver runs
+    /// this alone to capture the signal that reaches the limiter.
+    #[inline(always)]
+    pub fn process_stages_inplace(&mut self, frame: &mut [f32]) -> bool {
+        if frame.len().min(self.states.len()) == 0 {
+            return false;
+        }
+        self.process_frame_before_limiter(frame);
+        true
+    }
+
+    /// Auto gain staging's limiter drive, immediately before the limiter.
+    /// Skipped entirely while idle (contract rule 7).
+    #[inline(always)]
+    pub fn apply_limiter_drive(&self, frame: &mut [f32]) {
+        limiter_drive_frame(&self.coeffs, frame);
+    }
+
+    /// Every stage after the limiter: Volume Match, the user's output gain and
+    /// the live export-landing gain.
+    #[inline(always)]
+    pub fn apply_post_limiter(&self, frame: &mut [f32]) {
+        post_limiter_frame(&self.coeffs, frame);
+    }
+
+    /// A limiter built exactly as `MasteringChain::new` builds this chain's,
+    /// with no state: auto gain staging's export resolver runs one per
+    /// limiter pass.
+    pub fn fresh_limiter(
+        sample_rate: u32,
+        channels: usize,
+        settings: &MasteringSettings,
+    ) -> Limiter {
+        let ceiling_dbfs = clamp_finite_or(settings.effective_ceiling_dbtp(), -1.0, -6.0, 0.0);
+        Limiter::new(
+            sample_rate,
+            channels,
+            ceiling_dbfs,
+            LIMITER_LOOKAHEAD_MS,
+            LIMITER_RELEASE_MS,
+        )
     }
 
     /// The chain borrowed as two independent halves: the limiter keeps its own

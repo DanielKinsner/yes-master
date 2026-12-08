@@ -1,0 +1,339 @@
+{
+ "measure": "V2 (2026-11-30 verification): the landing audition's fast estimate predicts for its own chain, against that chain's real preview landing (engine::preview_landing, the file landing), and the level audition plays once the real landing is applied, against the settled level",
+ "code": "the V2 commit; the runner recorded the landing rule's value, and the shipped prediction caps it at 0 dB (never a boost)",
+ "material": "development phase only: 75 songs; every Standard Style x -14/-11/-9 LUFS with Clean (900 cases); exact gains reused from F1 (5d80431), unchanged for Clean by these fixes; holdout not used",
+ "cases": 900,
+ "shipped_prediction_minus_real_db": {
+  "within_0_1": 867,
+  "within_0_3": 883,
+  "within_0_5": 892,
+  "within_1_0": 893,
+  "lowest": -0.065,
+  "highest": 1.712
+ },
+ "uncapped_prediction_minus_real_db": {
+  "within_0_1": 867,
+  "within_0_3": 883,
+  "within_0_5": 892,
+  "within_1_0": 893,
+  "lowest": -0.038,
+  "highest": 1.712
+ },
+ "real_landing_boosts": {
+  "cases": 317,
+  "largest_db": 0.065
+ },
+ "uncapped_prediction_boosts": {
+  "cases": 417,
+  "largest_db": 0.066,
+  "where_the_real_landing_does_not_boost": 117
+ },
+ "outliers_0_3_db_or_more": [
+  {
+   "song": "Funkorama",
+   "style": "Tape",
+   "target": -11.0,
+   "shipped_prediction_db": -0.623,
+   "real_landing_db": -2.335,
+   "prediction_minus_real_db": 1.712,
+   "audition_keeps_estimate": false
+  },
+  {
+   "song": "Funkorama",
+   "style": "Clarity",
+   "target": -9.0,
+   "shipped_prediction_db": -0.845,
+   "real_landing_db": -2.528,
+   "prediction_minus_real_db": 1.683,
+   "audition_keeps_estimate": true
+  },
+  {
+   "song": "Funkorama",
+   "style": "Tape",
+   "target": -9.0,
+   "shipped_prediction_db": -1.083,
+   "real_landing_db": -2.75,
+   "prediction_minus_real_db": 1.667,
+   "audition_keeps_estimate": true
+  },
+  {
+   "song": "Funkorama",
+   "style": "Clarity",
+   "target": -11.0,
+   "shipped_prediction_db": -0.787,
+   "real_landing_db": -2.42,
+   "prediction_minus_real_db": 1.633,
+   "audition_keeps_estimate": false
+  },
+  {
+   "song": "Funkorama",
+   "style": "Universal",
+   "target": -9.0,
+   "shipped_prediction_db": -0.864,
+   "real_landing_db": -2.413,
+   "prediction_minus_real_db": 1.549,
+   "audition_keeps_estimate": true
+  },
+  {
+   "song": "Funkorama",
+   "style": "Universal",
+   "target": -11.0,
+   "shipped_prediction_db": -0.847,
+   "real_landing_db": -2.267,
+   "prediction_minus_real_db": 1.42,
+   "audition_keeps_estimate": false
+  },
+  {
+   "song": "Funkorama",
+   "style": "Oomph",
+   "target": -9.0,
+   "shipped_prediction_db": -0.763,
+   "real_landing_db": -2.082,
+   "prediction_minus_real_db": 1.319,
+   "audition_keeps_estimate": true
+  },
+  {
+   "song": "Funkorama",
+   "style": "Oomph",
+   "target": -11.0,
+   "shipped_prediction_db": -0.407,
+   "real_landing_db": -1.344,
+   "prediction_minus_real_db": 0.937,
+   "audition_keeps_estimate": false
+  },
+  {
+   "song": "Komiku – Jenifer The Game",
+   "style": "Tape",
+   "target": -11.0,
+   "shipped_prediction_db": -0.45,
+   "real_landing_db": -0.882,
+   "prediction_minus_real_db": 0.431,
+   "audition_keeps_estimate": false
+  },
+  {
+   "song": "Komiku – Jenifer The Game",
+   "style": "Universal",
+   "target": -11.0,
+   "shipped_prediction_db": -0.458,
+   "real_landing_db": -0.861,
+   "prediction_minus_real_db": 0.403,
+   "audition_keeps_estimate": false
+  },
+  {
+   "song": "Komiku – Jenifer The Game",
+   "style": "Oomph",
+   "target": -9.0,
+   "shipped_prediction_db": -0.477,
+   "real_landing_db": -0.86,
+   "prediction_minus_real_db": 0.383,
+   "audition_keeps_estimate": false
+  },
+  {
+   "song": "Komiku – Jenifer The Game",
+   "style": "Clarity",
+   "target": -11.0,
+   "shipped_prediction_db": -0.633,
+   "real_landing_db": -1.016,
+   "prediction_minus_real_db": 0.383,
+   "audition_keeps_estimate": false
+  },
+  {
+   "song": "Komiku – Jenifer The Game",
+   "style": "Universal",
+   "target": -9.0,
+   "shipped_prediction_db": -0.695,
+   "real_landing_db": -1.047,
+   "prediction_minus_real_db": 0.352,
+   "audition_keeps_estimate": true
+  },
+  {
+   "song": "Komiku – Jenifer The Game",
+   "style": "Oomph",
+   "target": -11.0,
+   "shipped_prediction_db": -0.251,
+   "real_landing_db": -0.599,
+   "prediction_minus_real_db": 0.348,
+   "audition_keeps_estimate": false
+  },
+  {
+   "song": "Titus 12 – Thumb War",
+   "style": "Clarity",
+   "target": -9.0,
+   "shipped_prediction_db": -0.074,
+   "real_landing_db": -0.415,
+   "prediction_minus_real_db": 0.341,
+   "audition_keeps_estimate": false
+  },
+  {
+   "song": "Komiku – Jenifer The Game",
+   "style": "Clarity",
+   "target": -9.0,
+   "shipped_prediction_db": -0.799,
+   "real_landing_db": -1.128,
+   "prediction_minus_real_db": 0.329,
+   "audition_keeps_estimate": true
+  },
+  {
+   "song": "Titus 12 – Thumb War",
+   "style": "Universal",
+   "target": -9.0,
+   "shipped_prediction_db": -0.077,
+   "real_landing_db": -0.395,
+   "prediction_minus_real_db": 0.317,
+   "audition_keeps_estimate": false
+  }
+ ],
+ "after_the_real_landing": {
+  "audition_keeps_estimate": 885,
+  "largest_gap_to_settled_lu_when_kept": 0.0,
+  "exact_replaces_estimate": 15,
+  "gap_to_settled_0_3_lu_or_more": 8,
+  "replaced_cases": [
+   {
+    "song": "Funkorama",
+    "style": "Universal",
+    "target": -11.0,
+    "estimate_drive_db": 2.87,
+    "exact_drive_db": 4.23,
+    "estimate_level_lufs": -12.62,
+    "settled_level_lufs": -12.24
+   },
+   {
+    "song": "Funkorama",
+    "style": "Clarity",
+    "target": -11.0,
+    "estimate_drive_db": 3.57,
+    "exact_drive_db": 4.39,
+    "estimate_level_lufs": -12.83,
+    "settled_level_lufs": -12.61
+   },
+   {
+    "song": "Funkorama",
+    "style": "Tape",
+    "target": -11.0,
+    "estimate_drive_db": 0.83,
+    "exact_drive_db": 4.34,
+    "estimate_level_lufs": -12.83,
+    "settled_level_lufs": -11.83
+   },
+   {
+    "song": "Funkorama",
+    "style": "Oomph",
+    "target": -11.0,
+    "estimate_drive_db": 0.26,
+    "exact_drive_db": 2.15,
+    "estimate_level_lufs": -12.05,
+    "settled_level_lufs": -11.17
+   },
+   {
+    "song": "Kevin MacLeod – Funky Chunk",
+    "style": "Clarity",
+    "target": -14.0,
+    "estimate_drive_db": -1.91,
+    "exact_drive_db": -1.28,
+    "estimate_level_lufs": -14.23,
+    "settled_level_lufs": -14.09
+   },
+   {
+    "song": "Komiku – Jenifer The Game",
+    "style": "Universal",
+    "target": -11.0,
+    "estimate_drive_db": 0.46,
+    "exact_drive_db": 1.12,
+    "estimate_level_lufs": -11.48,
+    "settled_level_lufs": -11.06
+   },
+   {
+    "song": "Komiku – Jenifer The Game",
+    "style": "Clarity",
+    "target": -11.0,
+    "estimate_drive_db": 1.38,
+    "exact_drive_db": 1.89,
+    "estimate_level_lufs": -11.47,
+    "settled_level_lufs": -11.09
+   },
+   {
+    "song": "Komiku – Jenifer The Game",
+    "style": "Tape",
+    "target": -11.0,
+    "estimate_drive_db": -0.66,
+    "exact_drive_db": -0.2,
+    "estimate_level_lufs": -11.48,
+    "settled_level_lufs": -11.08
+   },
+   {
+    "song": "Komiku – Jenifer The Game",
+    "style": "Tape",
+    "target": -9.0,
+    "estimate_drive_db": 2.25,
+    "exact_drive_db": 2.56,
+    "estimate_level_lufs": -9.37,
+    "settled_level_lufs": -9.2
+   },
+   {
+    "song": "Komiku – Jenifer The Game",
+    "style": "Oomph",
+    "target": -11.0,
+    "estimate_drive_db": -0.41,
+    "exact_drive_db": -0.07,
+    "estimate_level_lufs": -11.37,
+    "settled_level_lufs": -11.13
+   },
+   {
+    "song": "Komiku – Jenifer The Game",
+    "style": "Oomph",
+    "target": -9.0,
+    "estimate_drive_db": 2.43,
+    "exact_drive_db": 2.93,
+    "estimate_level_lufs": -9.48,
+    "settled_level_lufs": -9.19
+   },
+   {
+    "song": "Loyalty Freak Music – Sensual Melancholia",
+    "style": "Universal",
+    "target": -9.0,
+    "estimate_drive_db": 0.6,
+    "exact_drive_db": 0.9,
+    "estimate_level_lufs": -9.27,
+    "settled_level_lufs": -9.09
+   },
+   {
+    "song": "Titus 12 – Thumb War",
+    "style": "Universal",
+    "target": -9.0,
+    "estimate_drive_db": -0.74,
+    "exact_drive_db": -0.2,
+    "estimate_level_lufs": -9.41,
+    "settled_level_lufs": -9.09
+   },
+   {
+    "song": "Titus 12 – Thumb War",
+    "style": "Clarity",
+    "target": -9.0,
+    "estimate_drive_db": 0.06,
+    "exact_drive_db": 0.72,
+    "estimate_level_lufs": -9.5,
+    "settled_level_lufs": -9.17
+   },
+   {
+    "song": "Titus 12 – Thumb War",
+    "style": "Tape",
+    "target": -9.0,
+    "estimate_drive_db": -1.49,
+    "exact_drive_db": -1.04,
+    "estimate_level_lufs": -9.23,
+    "settled_level_lufs": -9.08
+   }
+  ]
+ },
+ "songs": {
+  "count": 75,
+  "within_0_1_db_in_every_case": 66,
+  "louder_by_0_3_db_or_more": {
+   "Funkorama": 1.71,
+   "Komiku – Jenifer The Game": 0.43,
+   "Titus 12 – Thumb War": 0.34
+  }
+ },
+ "earlier_figures": "891 of 900 development and 228 of 228 holdout within 0.3 dB (reported to the planning session before V2 was built) compared the estimate's predicted delivered loudness with the exact resolution's delivered loudness, from the F1 runs; a proxy. The figures above compare the shipped prediction with the real preview landing of the estimate's own chain, measured directly; they are the ones to quote. The holdout was not used for V2."
+}

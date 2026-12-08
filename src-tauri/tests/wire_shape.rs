@@ -24,13 +24,16 @@ use yes_master_lib::guardrails::{
     CompressionBandPlan, CompressionPlan, CompressionPlanReason, GuardReason, GuardrailReadout,
 };
 use yes_master_lib::project::{RecentSessionLoad, RecentSessionStatus};
+use yes_master_lib::smart_match::{SmartMatchBandReadout, SmartMatchReadout, SmartMatchState};
+use yes_master_lib::smart_match_reference::{SmartMatchReferenceMeasurement, SmartMatchRefusal};
 use yes_master_lib::types::{
     AdvancedSettings, AlbumArc, AlbumArcKind, AlbumCharacter, AlbumPlan, AlbumTrackEntry,
-    AnalysisProgress, AnalysisResult, CompressionMode, ExportReport, ImportedTrack,
-    InferenceConfidence, JobStatus, LandingStatus, PlaybackTick, Preset, PresetKind, ProjectMode,
-    ProjectState, QualityCheck, QualityLevel, RenderJob, RenderKind, RenderedMeasurements,
-    SourceProfile, SpectralBalance, SpectralBalance6, TrackCharacter, TrackId, TrackRole,
-    TransitionSpec, UserPreset, WaveformPeaks,
+    AnalysisProgress, AnalysisResult, AutoGainStagingSettings, CompressionMode, ExportReport,
+    ImportedTrack, InferenceConfidence, JobStatus, LandingStatus, LoudnessPriority, PlaybackTick,
+    Preset, PresetKind, ProjectMode, ProjectState, QualityCheck, QualityLevel, RenderJob,
+    RenderKind, RenderedMeasurements, SmartMatchReference, SmartMatchSettings, SourceProfile,
+    SpectralBalance, SpectralBalance6, TrackCharacter, TrackId, TrackRole, TransitionSpec,
+    UserPreset, WaveformPeaks,
 };
 
 mod common;
@@ -89,6 +92,24 @@ fn advanced_sample() -> AdvancedSettings {
         // correctly invisible to this wire gate and absent from bindings.ts.
         source_confidence: None,
         compression_guards: None,
+        // A self-match (reference = the sample profile) so every downstream
+        // sampled value, such as the readout, stays unchanged.
+        smart_match: Some(SmartMatchSettings {
+            reference: Some(SmartMatchReference {
+                name: "Wire sample".to_string(),
+                spectral_6: spectral6_sample(),
+            }),
+            enabled: true,
+            amount: 0.5,
+        }),
+        // Switched on but never resolved here, so the chain and every
+        // downstream sampled value stay unchanged; the key set still shows.
+        auto_gain_staging: Some(AutoGainStagingSettings {
+            enabled: true,
+            priority: LoudnessPriority::Clean,
+        }),
+        // #[serde(skip)]: backend-resolved, never on the wire.
+        gain_staging_resolved: None,
     }
 }
 
@@ -170,6 +191,9 @@ fn rendered_measurements_sample() -> RenderedMeasurements {
         bit_depth: 24,
         effective_adaptive_strength: 0.75,
         source_profile_digest: Some("bass +1.2 | air -0.4".to_string()),
+        smart_match_digest: Some("Smart Match: \"Wire sample\" at 50% · already close".to_string()),
+        auto_gain_staging_digest: Some("Auto gain staging: level in +2.1 dB · limiter drive +4.5 dB · limiting 6.0 dB · stopped at the clean limit".to_string()),
+        auto_gain_staging_target_lufs: Some(-9.0),
         confidence_digest: Some("bass 0.9 | tilt 0.6".to_string()),
         compression_digest: Some(
             "compression eased low 20% / mid 16% / high 25%; stand-down 0.00; density confidence 1.00"
@@ -285,6 +309,25 @@ fn guardrail_readout_sample() -> GuardrailReadout {
         // key set is unchanged vs None (the field is always serialized).
         confidence: Some(Confidence::full()),
         effective_auto_width: Some(1.11),
+        smart_match: Some(SmartMatchReadout {
+            state: SmartMatchState::Applied,
+            amount: 0.5,
+            partial: true,
+            bands: [SmartMatchBandReadout {
+                gap_db: Some(-2.5),
+                correction_db: -1.25,
+                capped: false,
+            }; 6],
+        }),
+    }
+}
+
+fn smart_match_reference_measurement_sample() -> SmartMatchReferenceMeasurement {
+    SmartMatchReferenceMeasurement::Measured {
+        reference: SmartMatchReference {
+            name: "Wire sample".to_string(),
+            spectral_6: spectral6_sample(),
+        },
     }
 }
 
@@ -401,6 +444,12 @@ fn export_report_sample() -> ExportReport {
         bit_depth: 24,
         effective_adaptive_strength: 0.5,
         source_profile_digest: Some("bass +1.2 | air -0.4".to_string()),
+        smart_match_digest: Some("Smart Match: \"Wire sample\" at 50% · already close".to_string()),
+        auto_gain_staging_digest: Some(
+            "Auto gain staging: level in +2.1 dB · limiter drive +4.5 dB · limiting 6.0 dB · stopped at the clean limit"
+                .to_string(),
+        ),
+        auto_gain_staging_target_lufs: Some(-9.0),
         confidence_digest: Some("bass 0.9 | tilt 0.6".to_string()),
         compression_digest: Some("compression eased low 20%".to_string()),
         measurements_are_rendered: true,
@@ -498,6 +547,10 @@ fn wire_samples() -> serde_json::Value {
         "recent_session_load": recent_session_load_sample(),
         "render_job": render_job_sample(),
         "rendered_measurements": rendered_measurements_sample(),
+        "smart_match_reference_measurement": smart_match_reference_measurement_sample(),
+        "smart_match_refusal": SmartMatchReferenceMeasurement::Refused {
+            reason: SmartMatchRefusal::TooShort,
+        },
         "user_preset": user_preset_sample(),
         "waveform_peaks": waveform_peaks_sample(),
     })

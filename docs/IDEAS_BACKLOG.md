@@ -23,7 +23,22 @@ Generated 2026-06-22 from the docs-hygiene recon.
 - **Tilt-vs-reference brightness** metric (spectral-slope-vs-pink) so a flat
   spectrum reads as zero excess by construction — the "principled" fix; never built.
 - **Genre/style classification** feeding adaptation.
-- **Reference-track upload / matching.**
+- **Reference-track upload / matching.** Tone matching is built on branch
+  `claude/smart-balance-2e58b2` as **Smart Match (Beta)**, not yet merged
+  (`docs/plans/2026-11-24-smart-match-execution-plan.md`). Still open, from
+  that plan's parking lot:
+  - matching loudness, dynamics or stereo width to the reference;
+  - built-in or bundled reference songs, or a genre picker with built-in
+    targets;
+  - time-varying matching, or finer than six bands;
+  - Smart Match in Album mode, on mobile, or in the browser try-it;
+  - a DAW plugin (only the M3 seam and the M22 measurement exist);
+  - a way round the G6 limitation (the EQ ahead of the compressor and
+    limiter is partly given back on heavily limited masters), which needs
+    its own design and owner decision, not a retune;
+  - in Standard at the minimum window the reference name chip shows only a
+    few letters (the full name is in the line, on hover and on focus), and
+    the Advanced Match amount box shows 0–1 beside a percent readout.
 - **Resonance detection + dynamic notching** (Soothe / Gullfoss style); active
   sibilance notch; realtime per-frequency dynamic EQ.
 - **Per-band stereo-width matching** (Ozone Width Match style).
@@ -108,6 +123,66 @@ Generated 2026-06-22 from the docs-hygiene recon.
 - **yes-dsp crate extraction** (decouple `MasteringSettings.album` from album types).
 - A real **lite-adaptive phone path** (new FFI/Swift wiring) vs running full
   DeepAnalysis on mobile.
+- **The limiter and the export's final true-peak check disagree** on some
+  songs, by up to about 2.8 dB (found 2026-11-24 in auto gain staging Phase A;
+  `docs/reviews/2026-11-24-auto-gain-staging-phase-a.md`, surprise 1).
+  - **Funkorama** (corpus, 44.1 kHz, no sample-rate conversion), Tape at
+    −9 LUFS:
+    - the limiter holds every sample at or below −1.10 dBFS;
+    - the qualified true-peak meter reads +1.80 dBTP on the same audio;
+    - the export therefore turns the master down 2.80 dB and delivers
+      −12.71 LUFS.
+  - Universal and Clarity on the same song are turned down 2.39–2.41 dB.
+    With Universal, today's app delivers −13.15 LUFS for both −11 and −9.
+  - Smaller pull-downs (0.2–1 dB) are common at −9 on dense songs.
+  - Either the limiter's four-phase detector misses real intersample peaks,
+    or the qualified bound is conservative on this material; not yet
+    diagnosed.
+  - Today hides it when the chain overshoots and is turned down anyway. A
+    design that aims at the target meets it head-on.
+  - The limiter and the final check are on the auto gain staging plan's
+    do-not-touch list; this needs its own investigation and owner decision.
+  - Two auto gain staging items share this root cause and belong in the
+    same later, separate plan (Slice 8, 2026-11-27,
+    `docs/reviews/2026-11-25-auto-gain-staging-phase-c.md`):
+    - **A fast estimate for Reach target.** Audition's fast estimate runs
+      for Clean only. On bright material the final check holds Reach
+      target's loudness down, so the export's search stops early at its
+      no-progress peak check; a cheap peak reading misses it (Funkorama,
+      Clarity, −9 LUFS: 2.44 dB above the exact drive, measured before the
+      2026-11-30 V1 fix; on a synthetic bright signal after V1, more than
+      1.5 dB off at both −6 and −9).
+    - **A faster finite-sinc half of the qualified peak meter.** One read
+      costs about 1.5 s on a 4-minute song even on 16 threads, which is what
+      kept an estimate that reads it out of the 2-second budget.
+    - **A faster real landing for audition's estimate** (2026-11-30, V2).
+      With `Preview LUFS` on, measuring the estimate chain's real preview
+      level takes about 5.4 s on a 4-minute song in the release build, so
+      the predicted level plays that long and the exact numbers wait behind
+      it.
+    - **A predicted landing that reads bright material correctly** (V2). The
+      prediction reads the lowpass half only; on Funkorama it plays up to
+      1.7 dB too loud until the real level is applied.
+- **Auto gain staging: faster settling in audition** (found 2026-11-25,
+  Slice 5; `docs/reviews/2026-11-25-auto-gain-staging-phase-c.md`). Slice 8
+  (2026-11-27) added a fast estimate for Clean, heard within about 1.5 s on
+  a 4-minute song; the exact result still takes as long as below, and
+  Reach target still waits for it.
+  - Each new combination of settings runs the export's whole resolution over
+    the song, then today's landing measurement renders the chain again. On
+    the office PC that took 8–11 s on a 2-minute song, 15 s on a 4-minute
+    song and 27–43 s on a 7-minute song, against today's 0.9–2.4 s for a
+    target edit. Settings already resolved apply in under 0.2 s.
+  - Candidates, none tried:
+    - reuse the stage capture across edits that leave the Style stages
+      unchanged (for example the priority; the target and ceiling need
+      checking first);
+    - hand the resolution's delivered audio to the landing measurement
+      instead of rendering the chain again;
+    - use the analysis's own level for the first resolution of a song instead
+      of measuring it again (identical numbers, one fewer full pass).
+  - Exactness rule: whatever changes must keep audition, the line and the
+    export resolving the same gains.
 
 ## Contracts / bindings / drift
 

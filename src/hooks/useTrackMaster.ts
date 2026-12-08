@@ -48,6 +48,21 @@ import {
   leaveEntryField,
 } from "../lib/shortcuts";
 import { buildExportReport } from "../lib/export-receipt";
+import {
+  autoGainStagingView,
+  withAutoGainStaging,
+  withLoudnessPriority,
+  type AutoGainStagingView,
+} from "../lib/auto-gain-staging";
+import {
+  presetSettingsKeepingSmartMatch,
+  smartMatchView,
+  withSmartMatchAmount,
+  withSmartMatchEnabled,
+  withSmartMatchReference,
+  withoutSmartMatchReference,
+  type SmartMatchView,
+} from "../lib/smart-match";
 import { userErrorMessage, type UserErrorContext } from "../lib/user-errors";
 import {
   AUDIO_DIALOG_FILTER,
@@ -55,6 +70,12 @@ import {
   supportedAudioExtensionFromName,
 } from "../lib/supported-formats";
 import type {
+  AutoGainStagingReadout,
+  AutoGainStagingStatus,
+  LoudnessPriority,
+  SmartMatchReadout,
+  SmartMatchReferenceMeasurement,
+  SmartMatchRefusal,
   AdvancedSettings,
   AlbumArcKind,
   AnalysisResult,
@@ -335,6 +356,14 @@ function cancelledRenderMessage(kind: RenderProgressKind): string {
   return "Export cancelled. No file was written.";
 }
 
+/// The set without `id`, or the same set when it was not there (no re-render).
+function withoutTrack(set: ReadonlySet<TrackId>, id: TrackId): ReadonlySet<TrackId> {
+  if (!set.has(id)) return set;
+  const next = new Set(set);
+  next.delete(id);
+  return next;
+}
+
 export function shouldPushLiveChainForSettingsEdit({
   trackId,
   editingAlbumIntent,
@@ -500,6 +529,17 @@ export function useTrackMaster() {
   const [savingPreset, setSavingPreset] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [loadedTrackId, setLoadedTrackId] = useState<TrackId | null>(null);
+  // Auto gain staging (Beta, plan Slices 5 and 6). The live line for the
+  // loaded Mastered song (edge-triggered from the backend) and the readout
+  // command's line for the selected song; both come from the one backend
+  // resolution the audio uses.
+  const [autoGainStagingLive, setAutoGainStagingLive] =
+    useState<AutoGainStagingStatus | null>(null);
+  const [autoGainStagingReadout, setAutoGainStagingReadout] = useState<{
+    trackId: TrackId;
+    readout: AutoGainStagingReadout | null;
+  } | null>(null);
+  const [autoGainStagingMeasuring, setAutoGainStagingMeasuring] = useState(false);
   const [loadedKindByTrack, setLoadedKindByTrack] = useState<Record<TrackId, PlaybackKindUI>>({});
   const [playbackDeviceLost, setPlaybackDeviceLost] = useState<PlaybackDeviceLost | null>(null);
   const [regionByTrack, setRegionByTrack] = useState<Record<TrackId, LoopRegion | null>>({});
@@ -876,6 +916,8 @@ export function useTrackMaster() {
     let unlistenDeviceLost: (() => void) | undefined;
     let unlistenProgress: (() => void) | undefined;
     let unlistenLanding: (() => void) | undefined;
+    let unlistenGainStaging: (() => void) | undefined;
+    let gainStagingListenerActive = true;
     let unlistenAnalysis: (() => void) | undefined;
     let unlistenReady: (() => void) | undefined;
     let analysisListenerActive = true;
@@ -905,6 +947,12 @@ export function useTrackMaster() {
       setLandingPending(pending);
     }).then((fn) => {
       unlistenLanding = fn;
+    });
+    void Promise.resolve(
+      api.onAutoGainStagingStatus?.((status) => setAutoGainStagingLive(status)),
+    ).then((fn) => {
+      if (gainStagingListenerActive) unlistenGainStaging = fn;
+      else fn?.();
     });
     onAnalysisProgress((evt) => {
       if (!inFlightAnalysisBatchesRef.current.has(evt.batch_id)) return;
@@ -1054,6 +1102,8 @@ export function useTrackMaster() {
       unlistenDeviceLost?.();
       unlistenProgress?.();
       unlistenLanding?.();
+      gainStagingListenerActive = false;
+      unlistenGainStaging?.();
       unlistenAnalysis?.();
       analysisListenerActive=false;
       unlistenReady?.();
@@ -1248,6 +1298,17 @@ export function useTrackMaster() {
       setCompressionPlan(null);
       setAlbumPlanPreview(null);
       setError(null);
+      // Smart Match and auto gain staging keep their per-song state by song
+      // ID alone, and two saved copies of one project share their IDs: none
+      // of it belongs to the project being adopted. A reference pick still
+      // being measured is dropped by its own project check (see
+      // `chooseSmartMatchReference`); here its "measuring" mark, a refusal
+      // line and the last readouts go with the old project.
+      smartMatchPickBySong.current.clear();
+      setSmartMatchMeasuring(new Set());
+      setSmartMatchRefusal(null);
+      setLastSmartMatchReadout(null);
+      setAutoGainStagingReadout(null);
       // The backend's per-track source profiles: a repeated track id must not
       // inherit the old one. Synchronous commands, awaited so they land before
       // the new project's analysis can store fresh profiles.
@@ -1505,6 +1566,25 @@ export function useTrackMaster() {
     updating: lastAutoWidth.surface !== widthSurface || lastAutoWidth.settings !== selectedSettings || guardrailReadout === null,
   } : null;
   const compressionPlanSurface = useRef<string | null>(null);
+  // Smart Match (plan Slice 7). The last readout section per track keeps the
+  // row's numbers on screen while a fresh readout is on its way; it is
+  // presentation only and marked pending. A pick in flight and a refusal are
+  // per track and transient.
+  const [lastSmartMatchReadout, setLastSmartMatchReadout] = useState<{
+    trackId: TrackId; value: SmartMatchReadout | null;
+  } | null>(null);
+  // The songs with a pick being measured (V8: a pick on one song never
+  // cancels a pick on another, so more than one can be in flight).
+  const [smartMatchMeasuring, setSmartMatchMeasuring] = useState<ReadonlySet<TrackId>>(
+    () => new Set(),
+  );
+  const [smartMatchRefusal, setSmartMatchRefusal] = useState<{
+    trackId: TrackId; reason: SmartMatchRefusal;
+  } | null>(null);
+  // Rule 12, per song: the newest pick for each song, by a sequence number.
+  // A newer pick or a removal on the same song supersedes an older pick.
+  const smartMatchPickSeq = useRef(0);
+  const smartMatchPickBySong = useRef(new Map<TrackId, number>());
 
   useEffect(() => {
     let cancelled = false;
@@ -1566,6 +1646,7 @@ export function useTrackMaster() {
           setResolvedReadout(r ? {
             value: r, settings: selectedSettings, analysis: selectedAnalysis, surface: widthSurface,
           } : null);
+          setLastSmartMatchReadout({ trackId: selectedTrackId, value: r?.smart_match ?? null });
           setLastAutoWidth(r && typeof r.effective_auto_width === "number" && Number.isFinite(r.effective_auto_width)
             ? { trackId: selectedTrackId, surface: widthSurface, settings: selectedSettings, value: r.effective_auto_width }
             : null);
@@ -1779,8 +1860,17 @@ export function useTrackMaster() {
   void historyVersion;
 
   const updateSettings = useCallback(
-    (id: TrackId, mutate: (prev: MasteringSettings) => MasteringSettings) => {
-      const editingAlbumIntent = mode === "album" && !overrideAlbum.has(id);
+    (
+      id: TrackId,
+      mutate: (prev: MasteringSettings) => MasteringSettings,
+      // V8: an edit that belongs to the song's own Track settings whatever
+      // mode is showing (a reference pick landing after a switch to Album).
+      // It never reaches the Album settings, and it is not pushed to the
+      // live chain while the song follows the Album settings there.
+      { trackSettings = false }: { trackSettings?: boolean } = {},
+    ) => {
+      const followsAlbum = mode === "album" && !overrideAlbum.has(id);
+      const editingAlbumIntent = followsAlbum && !trackSettings;
       // Phase 7.4: capture pre-mutation state for undo. Coalesces within
       // HISTORY_COALESCE_MS so slider drags are one undo step.
       commitToHistory();
@@ -1806,13 +1896,15 @@ export function useTrackMaster() {
       // Source playback is an explicit no-push case; if the frontend kind is
       // unknown but the backend tick says this track is loaded, keep the
       // conservative Mastered fallback used by earlier live-chain fixes.
-      const shouldPush = shouldPushLiveChainForSettingsEdit({
-        trackId: id,
-        editingAlbumIntent,
-        loadedTrackId,
-        loadedKindByTrack,
-        overrideAlbum,
-      });
+      const shouldPush =
+        !(trackSettings && followsAlbum) &&
+        shouldPushLiveChainForSettingsEdit({
+          trackId: id,
+          editingAlbumIntent,
+          loadedTrackId,
+          loadedKindByTrack,
+          overrideAlbum,
+        });
       if (shouldPush) {
         // Volume Match needs the current track's source-LUFS — see the
         // `withSourceLufs` helper at the top of this hook.
@@ -1833,6 +1925,116 @@ export function useTrackMaster() {
       sendUpdateChain,
       effectivePreviewLanding,
     ],
+  );
+
+  // The latest updateSettings, for edits applied after an await (a reference
+  // measured while the user kept editing must not overwrite those edits).
+  const updateSettingsRef = useRef(updateSettings);
+  useEffect(() => {
+    updateSettingsRef.current = updateSettings;
+  }, [updateSettings]);
+
+  // Smart Match (plan Slice 7, contract rule 12). Choosing, switching,
+  // removing and the amount are each one settings edit, so one undo step. A
+  // newer pick for the same song supersedes an older one still being
+  // measured; a pick on another song does not (V8). A refused or failed pick
+  // leaves the previous reference in place. A pick lands in the song's own
+  // Track settings whatever mode shows by then, never the Album settings,
+  // and is dropped if the song was removed meanwhile (V8). A pick also
+  // belongs to the project it started in (repair R3): the song ID alone
+  // cannot tell two saved copies of one project apart, so a pick whose
+  // project was replaced measures nothing and lands nowhere.
+  const chooseSmartMatchReference = useCallback(async () => {
+    const trackId = selectedTrackId;
+    if (!trackId || mode === "album") return;
+    const inItsProject = captureProject();
+    let path: string | null;
+    try {
+      const selected = await open({
+        multiple: false,
+        filters: [AUDIO_DIALOG_FILTER],
+        title: "Choose a reference song",
+      });
+      path = Array.isArray(selected) ? selected[0] ?? null : selected;
+    } catch (err) {
+      if (inItsProject()) setError(messageOf(err));
+      return;
+    }
+    if (!path || !inItsProject()) return;
+    const req = ++smartMatchPickSeq.current;
+    smartMatchPickBySong.current.set(trackId, req);
+    setSmartMatchRefusal(null);
+    setSmartMatchMeasuring((prev) => new Set(prev).add(trackId));
+    let result: SmartMatchReferenceMeasurement;
+    try {
+      result = await api.measureSmartMatchReference(path);
+    } catch {
+      result = { status: "refused", reason: "unreadable" };
+    }
+    // The project was replaced while the reference was measured: adoption
+    // already cleared this pick's marks, and nothing of it reaches the new
+    // project, even a song there with the same ID.
+    if (!inItsProject()) return;
+    if (smartMatchPickBySong.current.get(trackId) !== req) return;
+    smartMatchPickBySong.current.delete(trackId);
+    setSmartMatchMeasuring((prev) => withoutTrack(prev, trackId));
+    if (!tracksRef.current.some((t) => t.id === trackId)) return;
+    if (result.status === "measured") {
+      const reference = result.reference;
+      updateSettingsRef.current(
+        trackId,
+        (prev) => withSmartMatchReference(prev, reference),
+        { trackSettings: true },
+      );
+    } else {
+      setSmartMatchRefusal({ trackId, reason: result.reason });
+    }
+  }, [selectedTrackId, mode, captureProject]);
+
+  // Auto gain staging (Beta): the switch and the Loudness priority are
+  // Advanced settings; Album renders keep the feature inert.
+  const toggleAutoGainStaging = useCallback(() => {
+    if (!selectedTrackId || mode === "album") return;
+    updateSettings(selectedTrackId, (prev) => ({
+      ...prev,
+      advanced: withAutoGainStaging(prev, !(prev.advanced.auto_gain_staging?.enabled ?? false)),
+    }));
+  }, [selectedTrackId, mode, updateSettings]);
+
+  const setLoudnessPriority = useCallback(
+    (priority: LoudnessPriority) => {
+      if (!selectedTrackId || mode === "album") return;
+      updateSettings(selectedTrackId, (prev) => ({
+        ...prev,
+        advanced: withLoudnessPriority(prev, priority),
+      }));
+    },
+    [selectedTrackId, mode, updateSettings],
+  );
+
+  const toggleSmartMatch = useCallback(() => {
+    if (!selectedTrackId || mode === "album") return;
+    setSmartMatchRefusal(null);
+    updateSettings(selectedTrackId, (prev) =>
+      withSmartMatchEnabled(prev, !(prev.advanced.smart_match?.enabled ?? true)),
+    );
+  }, [selectedTrackId, mode, updateSettings]);
+
+  const removeSmartMatchReference = useCallback(() => {
+    if (!selectedTrackId || mode === "album") return;
+    // A pick still being measured for this song is superseded by the removal.
+    smartMatchPickBySong.current.delete(selectedTrackId);
+    setSmartMatchMeasuring((prev) => withoutTrack(prev, selectedTrackId));
+    setSmartMatchRefusal(null);
+    updateSettings(selectedTrackId, (prev) => withoutSmartMatchReference(prev));
+  }, [selectedTrackId, mode, updateSettings]);
+
+  const setSmartMatchAmount = useCallback(
+    (amount: number) => {
+      if (!selectedTrackId || mode === "album") return;
+      updateSettings(selectedTrackId, (prev) => withSmartMatchAmount(prev, amount));
+    },
+    [selectedTrackId, mode, updateSettings],
   );
 
   const toggleOverrideAlbum = useCallback(
@@ -3370,6 +3572,41 @@ export function useTrackMaster() {
     };
   },[selectedTrack?.id,selectedTrack?.path,selectedAnalysis,selectedSettings,mode,transport.exportLufsPreview,transport.volumeMatch,forceWysiwyg,previewEncoding]);
 
+  // Auto gain staging's line for the selected song (plan Slice 6). The same
+  // shared permit and backend cache as the live chain, so the line shows
+  // exactly what audition applies and an export resolves. `Measuring` from
+  // the moment the settings change until the backend answers. A superseded
+  // or cancelled request answers `null`, not an error, so a rejection is a
+  // real failure for these settings (the file moved, would not decode or
+  // resolve): the line then says there is no usable measurement (V10), never
+  // the previous settings' numbers, and the next settings change tries again.
+  useEffect(() => {
+    const enabled = selectedSettings?.advanced.auto_gain_staging?.enabled === true;
+    if (!enabled || !selectedTrack || !selectedAnalysis || !api.autoGainStagingReadout) {
+      setAutoGainStagingMeasuring(false);
+      return;
+    }
+    let active = true;
+    const trackId = selectedTrack.id;
+    const requestId = `gain-staging-${Date.now()}-${Math.random()}`;
+    setAutoGainStagingMeasuring(true);
+    const timer = setTimeout(() => {
+      void api.autoGainStagingReadout(requestId, trackId, selectedTrack.path, selectedSettings, mode === "album", ...previewEncodingArgs(previewEncoding))
+        .then((readout) => { if (active) setAutoGainStagingReadout({ trackId, readout }); })
+        .catch((err) => {
+          if (!active) return;
+          console.warn("Auto gain staging readout failed", err);
+          setAutoGainStagingReadout({ trackId, readout: { state: "unusable" } });
+        })
+        .finally(() => { if (active) setAutoGainStagingMeasuring(false); });
+    }, 180);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      void api.cancelAutoGainStagingReadout?.(requestId).catch(() => {});
+    };
+  },[selectedTrack?.id,selectedTrack?.path,selectedAnalysis,selectedSettings,mode,previewEncoding]);
+
   const clearError = useCallback(() => setError(null), []);
   const clearProjectFeedback = useCallback(() => setProjectFeedback(null), []);
   const clearPlaybackDeviceLost = useCallback(() => {
@@ -3437,7 +3674,15 @@ export function useTrackMaster() {
       const currentVolumeMatch = editingAlbumIntent
         ? albumIntent?.volume_match ?? false
         : selectedSettings.volume_match;
-      const applied = { ...preset.settings, volume_match: currentVolumeMatch };
+      // A Smart Match reference belongs to the song, not the preset (M12):
+      // keep the current one, whatever the preset carries.
+      const currentSmartMatch = editingAlbumIntent
+        ? albumIntent?.advanced.smart_match
+        : selectedSettings.advanced.smart_match;
+      const applied = {
+        ...presetSettingsKeepingSmartMatch(preset.settings, currentSmartMatch),
+        volume_match: currentVolumeMatch,
+      };
       if (editingAlbumIntent) {
         // Apply to album intent.
         setAlbumIntent(applied);
@@ -3743,6 +3988,51 @@ export function useTrackMaster() {
     });
   }, []);
 
+  // Smart Match row and strip: settings decide the switch, the amount and the
+  // reference; every number comes from the backend readout (plan M17).
+  const freshSmartMatch = guardrailReadout ? guardrailReadout.smart_match ?? null : undefined;
+  const lastSmartMatch =
+    lastSmartMatchReadout && lastSmartMatchReadout.trackId === selectedTrackId
+      ? lastSmartMatchReadout.value
+      : null;
+  const smartMatch: SmartMatchView = smartMatchView({
+    settings: selectedSettings,
+    readout: freshSmartMatch !== undefined ? freshSmartMatch : lastSmartMatch,
+    pending: freshSmartMatch === undefined && lastSmartMatch !== null,
+    album: mode === "album",
+    measuring: selectedTrackId != null && smartMatchMeasuring.has(selectedTrackId),
+    refusal:
+      smartMatchRefusal && smartMatchRefusal.trackId === selectedTrackId
+        ? smartMatchRefusal.reason
+        : null,
+    analysisReady: selectedAnalysis != null,
+    analysisHasProfile: selectedAnalysis?.spectral_balance_6band != null,
+  });
+
+  // The loaded Mastered song's live line wins: it is what the audio plays
+  // now, `Measuring` while the chain holds pending gains (rule 8).
+  const liveGainStaging =
+    autoGainStagingLive &&
+    selectedTrackId !== null &&
+    autoGainStagingLive.track_id === selectedTrackId &&
+    loadedTrackId === selectedTrackId
+      ? autoGainStagingLive.readout
+      : null;
+  const autoGainStaging: AutoGainStagingView = autoGainStagingView({
+    settings: selectedSettings,
+    readout:
+      liveGainStaging ??
+      (autoGainStagingReadout && autoGainStagingReadout.trackId === selectedTrackId
+        ? autoGainStagingReadout.readout
+        : null),
+    album: mode === "album",
+    // While the song plays in Mastered, its live line alone says whether the
+    // sound is still measuring (it shows the estimate as soon as it plays).
+    measuring: liveGainStaging
+      ? liveGainStaging.state === "measuring"
+      : autoGainStagingMeasuring,
+  });
+
   return {
     tracks,
     selectedTrackId,
@@ -3821,7 +4111,15 @@ export function useTrackMaster() {
     updatePreview,
     guardrailReadout,
     autoWidthReadout,
+    autoGainStaging,
+    toggleAutoGainStaging,
+    setLoudnessPriority,
     compressionPlan,
+    smartMatch,
+    chooseSmartMatchReference,
+    toggleSmartMatch,
+    removeSmartMatchReference,
+    setSmartMatchAmount,
     exportMaster,
     exportStandardMaster,
     cancelActiveRender,

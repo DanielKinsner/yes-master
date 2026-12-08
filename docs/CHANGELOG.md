@@ -12,6 +12,28 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
+## 2026-12-08 — Smart features brought up to date with `main` (branch)
+
+Internal entry, not a release. On `claude/loving-raman-8a1bf0`; not merged to
+`main`, no version change.
+
+- One branch now holds Smart Match, auto gain staging and the Advanced
+  layout together with everything `main` gained since the 0.9.2 beta: the
+  0.9.3 fixes, the app basics, the 0.9.4 Preview LUFS speed-up and the speed
+  hunt. `main` was merged into the feature stack's top (`6bdec2f`) at
+  `8c8945b` and `5acd828`; 17 files conflicted and both sides survive in
+  each. The three original feature branches are untouched.
+- A Smart Match reference pick now belongs to the project it was started
+  in: it can no longer land in another project that shares the song ID (two
+  saved copies of one project).
+- New regressions: the pick's project check (four hook tests) and Cancel on
+  the gain staging export path.
+- With both features off, exports equal `main`'s: the export-identity run
+  compared 987 fields with 0 differences. Session analysis and WAV export
+  are no slower than `main`.
+- Details and what was not checked:
+  `docs/reviews/2026-12-08-smart-features-on-main.md`.
+
 ## 2026-12-08 — YES Master 0.9.4 published
 
 Release `yes-master-v0.9.4-manual-12`, built from `main` at `e22a63f` by
@@ -135,6 +157,123 @@ differences. Graded by the planning session at `de8e325` (frontend 1,063
 tests; engine 749 with the private-fixture lane; 44 headless checks), and
 hand-tested by the owner on the unsigned Windows installer built from
 `de8e325`.
+
+## 2026-12-01 — A song switch no longer carries the last song's limiter drive (branch)
+
+Internal entry, not a release. On `claude/advanced-layout-06d0cc` from merge
+`0785ce0`; not merged to `main`.
+
+- With auto gain staging on, a new song auditioned as Original first no
+  longer starts its Mastered playback with the previous song's limiter
+  drive. Found by the 2026-12-01 independent audit (F13).
+- Both plays now forget the previous song in one shared step, and
+  everything learned per song lives in one place. Exports are unaffected.
+- Details: `docs/reviews/2026-11-25-auto-gain-staging-phase-c.md`.
+
+## 2026-11-30 — Fixes from the since-beta verification (branch)
+
+Internal entry, not a release. On `claude/advanced-layout-06d0cc`, which
+carries the engine fixes from `claude/auto-gain-staging-bf8b35` since merge
+`a2cad63`; not merged to `main`.
+
+- Reach target keeps its best pass when a song's peaks stop it, instead of
+  its last and most limited one, and never ends below what Clean reaches.
+- With `Preview LUFS` or `Volume Match` on, the fast estimate plays at the
+  right level from the start instead of 2 to 4 dB quiet for about 16 s. The
+  exact numbers arrive later in exchange (about 13 s on a 4-minute song).
+- The export receipt card shows the `Auto gain staging:` line, and
+  `Reached … LUFS of ….` whenever the export fell short of its target.
+- A hand-made preset with very high input gain no longer crashes the export.
+- Interface fixes: the Clean / Reach target radios take Space and the
+  arrows; a reference pick lands in its own song; two wrong status lines
+  and one hidden one are corrected.
+- With both features off, exports are unchanged. Details:
+  `docs/reviews/2026-11-30-since-beta-verification.md`.
+
+## 2026-11-30 — Advanced layout: Smart Match and gain staging leave the rail (branch)
+
+Internal entry, not a release. On `claude/advanced-layout-06d0cc`, stacked on
+`claude/auto-gain-staging-bf8b35`; not merged.
+
+- The Advanced right rail is main's again: no Smart Match card and no gain
+  staging row, so it scrolls no more than main's at any size.
+- Auto gain staging sits in the Loudness Target block of the deck, under the
+  profile select: one row when off, the line and the Clean / Reach target
+  tabs when on, never making the deck taller.
+- Smart Match is a header control in the Equalizer header, styled as the
+  gain staging row's sibling (a state dot, `SMART MATCH` and Beta, then the
+  reference and the amount), whose popover holds the card unchanged plus one
+  caption; the Equalizer graph draws each band's gap and correction as bars.
+- No engine, binding, Standard or sound change.
+
+## 2026-11-27 — Auto gain staging: a fast estimate in audition (branch)
+
+Internal entry, not a release. On `claude/auto-gain-staging-bf8b35`, not
+merged.
+
+- With priority Clean, audition plays a fast estimate of the gains about
+  1.4 s after a change on a 4-minute song (the exact result follows about
+  16 s later); the line adds ` · refining…` meanwhile. Reach target has no
+  fast estimate and waits for the exact result.
+- Exports never use the estimate: 360 of 360 test exports are bit-identical
+  to the previous build.
+- Gate F1 passed on Clean on development and holdout material; F2 passed
+  except the 7-minute switch-on (4.4 s against 4.0 s), accepted by the
+  planning session.
+
+## 2026-11-25 — Auto gain staging (Beta) built on a branch
+
+Internal entry, not a release or an announcement. Built on
+`claude/auto-gain-staging-bf8b35`, not merged; the plan is
+`docs/plans/2026-11-24-auto-gain-staging-execution-plan.md`.
+
+- Two automatic gains, so a song is limited only as much as its loudness
+  target needs: level in before the Style, toward the level the Styles were
+  voiced at (the owner's reference song is exactly 0.0 dB), and a limiter
+  drive chosen on the delivered loudness. The landing and peak protection
+  stay the last step.
+- A switch in Advanced with a Beta tag, off by default. Off or inert, renders
+  are bit-identical to before. Loudness priority `Clean` stops at 6 dB of
+  limiting and says what it reached; `Reach target` goes past it, and stops
+  with an explanation when a song's peaks hold it down.
+- Audition resolves the gains on the existing preview worker with the
+  export's own resolution, so the line, what plays and the export agree.
+  A new combination of settings takes several seconds to settle on long
+  songs; playback continues meanwhile.
+- Standard, Album, mobile and the browser try-it are unchanged. The Track
+  receipt carries the render's line.
+- Engine gates: seven of eight passed at Checkpoint B, including the holdout.
+  E4's Reach-target half failed as written; after the planning session's
+  change it reaches the target in 129 of 136 development and 50 of 50
+  holdout cases. One of the 20 acceptance cases took 0.09 dB more limiting
+  than the amended rule allows. Whether it sounds better is the owner's hand
+  test.
+
+---
+
+## 2026-11-24 — Smart Match (Beta) built on a branch
+
+Internal entry, not a release or an announcement. Built on
+`claude/smart-balance-2e58b2`, not merged; the plan is
+`docs/plans/2026-11-24-smart-match-execution-plan.md`.
+
+- Smart Balance (automatic tone fixing) was dropped, and Smart Match (the user
+  picks a reference song) replaces it. This was approved on the planning
+  session's recommendation, after Checkpoint A showed one healthy range for
+  all music is too blunt.
+- The chain moves the track's six-band tone part of the way toward a chosen
+  reference: 50% by default, capped at a 4 dB cut or a 3 dB boost per band,
+  with a 0.3 dB dead zone. A song without a reference is bit-identical to
+  before.
+- Standard gets one row under Loudness; Advanced adds a six-band strip and a
+  Match amount slider; the Track receipt carries the render's Smart Match
+  line. Album, mobile and the browser try-it are unchanged.
+- The evaluation passed 9 of 10 gates. G6 (gap closed end to end) failed as
+  written and was accepted with a documented limitation: the moves come before
+  the compressor and limiter, so the final change can be smaller on loud
+  material.
+
+---
 
 ## 2026-09-04 — Audio correctness and regression hardening
 

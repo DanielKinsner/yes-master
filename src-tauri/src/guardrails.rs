@@ -667,6 +667,13 @@ pub struct GuardrailReadout {
     /// tiny increase. `#[serde(default)]` for back-compat.
     #[serde(default)]
     pub effective_auto_width: Option<f32>,
+    /// Smart Match: the row's state, the six bands (gap and applied
+    /// correction), the amount and the partial flag, from the decision the
+    /// chain uses (`smart_match::readout_for_settings`). `None` when the song
+    /// has no Smart Match state; never written then, so readouts that never
+    /// used it keep their exact shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smart_match: Option<crate::smart_match::SmartMatchReadout>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
@@ -740,24 +747,29 @@ pub struct SignalChainReadout {
 
 impl SignalChainReadout {
     fn from_coeffs(coeffs: &crate::dsp::ChainCoeffs) -> Self {
-        use crate::dsp::BiquadCoeffs;
+        use crate::dsp::{BiquadCoeffs, SmartMatchSlot};
         let active = |b: &BiquadCoeffs| *b != BiquadCoeffs::identity();
-        let eq_active = [
-            &coeffs.sub_highpass,
-            &coeffs.sub,
-            &coeffs.low,
-            &coeffs.low_mid,
-            &coeffs.mid,
-            &coeffs.high_mid,
-            &coeffs.high,
-            &coeffs.sparkle,
-        ]
-        .into_iter()
-        .any(active);
+        // Smart Match's corrective filter may borrow the idle Warmth or
+        // Presence/Air slot. Those stages are shown as on only for the user's
+        // own control, and any Smart Match change counts as EQ.
+        let slot = coeffs.smart_match_slot;
+        let eq_active = slot != SmartMatchSlot::Idle
+            || [
+                &coeffs.sub_highpass,
+                &coeffs.sub,
+                &coeffs.low,
+                &coeffs.low_mid,
+                &coeffs.mid,
+                &coeffs.high_mid,
+                &coeffs.high,
+                &coeffs.sparkle,
+            ]
+            .into_iter()
+            .any(active);
         Self {
             eq_active,
-            warmth_active: active(&coeffs.warmth),
-            air_active: active(&coeffs.presence_air),
+            warmth_active: active(&coeffs.warmth) && slot != SmartMatchSlot::Warmth,
+            air_active: active(&coeffs.presence_air) && slot != SmartMatchSlot::PresenceAir,
             compression_active: coeffs.compression_active,
             width: coeffs.width_side_scale,
             saturation: coeffs.saturation_amount,
@@ -792,6 +804,13 @@ fn realized_eq_trim(bands: &[f32], preset_scale: f32, trim: impl Fn(f32) -> f32)
 /// floor, computed against the actual preset bands); density/width are floor-free
 /// and exact.
 pub fn readout_for(settings: &MasteringSettings) -> GuardrailReadout {
+    readout_for_surface(settings, false)
+}
+
+/// [`readout_for`] for a given surface: on Album renders the Smart Match
+/// section reports the disabled state (plan M15).
+pub fn readout_for_surface(settings: &MasteringSettings, album: bool) -> GuardrailReadout {
+    let smart_match = crate::smart_match::readout_for_settings(settings, album);
     let coeffs = crate::dsp::ChainCoeffs::from_settings(48_000, settings);
     let signal_chain = Some(SignalChainReadout::from_coeffs(&coeffs));
     let compression = Some(ResolvedCompressionReadout::from_coeffs(&coeffs));
@@ -842,6 +861,7 @@ pub fn readout_for(settings: &MasteringSettings) -> GuardrailReadout {
                 // Mirrors the chain's guarded fallback at dsp.rs
                 // (`trim_width(preset.stereo_width)`) exactly.
                 effective_auto_width: Some(g.trim_width(preset.stereo_width)),
+                smart_match,
             }
         }
         None => GuardrailReadout {
@@ -863,6 +883,7 @@ pub fn readout_for(settings: &MasteringSettings) -> GuardrailReadout {
             confidence: None,
             // No guard active: Auto resolves to the raw preset baseline.
             effective_auto_width: Some(preset.stereo_width),
+            smart_match,
         },
     }
 }
@@ -894,7 +915,7 @@ pub fn guardrail_readout(
         cached_stand_down,
         album,
     );
-    readout_for(&settings)
+    readout_for_surface(&settings, album)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -926,6 +947,39 @@ pub fn resolve_compression_plan(
 mod tests {
     use super::*;
     use crate::types::{SourceProfile, SpectralBalance6};
+
+    /// Checkpoint B fix: when the only thing Smart Match changes is the
+    /// corrective filter, sitting in the borrowed Warmth slot, EQ still reads
+    /// as active and Warmth does not.
+    #[test]
+    fn a_corrective_filter_alone_counts_as_eq_and_not_as_warmth() {
+        use crate::dsp::{BiquadCoeffs, ChainCoeffs, SmartMatchSlot};
+        let mut settings = settings_with(None, None);
+        settings.preset = crate::types::Preset::Custom { id: "flat".into() };
+        let mut c = ChainCoeffs::from_settings(48_000, &settings);
+        for b in [
+            &mut c.sub_highpass,
+            &mut c.sub,
+            &mut c.low,
+            &mut c.low_mid,
+            &mut c.mid,
+            &mut c.high_mid,
+            &mut c.high,
+            &mut c.sparkle,
+            &mut c.warmth,
+            &mut c.presence_air,
+        ] {
+            *b = BiquadCoeffs::identity();
+        }
+        let idle = SignalChainReadout::from_coeffs(&c);
+        assert!(!idle.eq_active && !idle.warmth_active && !idle.air_active);
+        c.warmth = BiquadCoeffs::peaking(48_000.0, 140.0, 0.9, -2.0);
+        c.smart_match_slot = SmartMatchSlot::Warmth;
+        let borrowed = SignalChainReadout::from_coeffs(&c);
+        assert!(borrowed.eq_active);
+        assert!(!borrowed.warmth_active);
+        assert!(!borrowed.air_active);
+    }
 
     struct AdaptiveCompressionGateReset(bool);
 

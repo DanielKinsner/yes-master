@@ -59,6 +59,59 @@
 >   purpose, to keep the Mac queue free for the pull request's run, which
 >   tests the same tree plus the features.
 
+> **2026-12-08 — The smart features and today's `main` are on one branch,
+> proven; ready for the owner's hand test.** Branch
+> `claude/loving-raman-8a1bf0` (pushed; not merged to `main`; no version
+> change, release or deployment). It starts at the feature stack's top
+> (`6bdec2f`) and has `main` merged in at `8c8945b` and `5acd828`. The three
+> original feature branches are untouched
+> ([note](reviews/2026-12-08-smart-features-on-main.md)). This is step (1)
+> of the order of work in the entry below.
+>
+> - **The merge.** 17 files conflicted; both sides survive in each.
+>   `engine.rs` keeps the gain staging render, the release line's cancel
+>   path and the speed hunt's three-lane export; `dsp.rs` and `analysis.rs`
+>   keep the exact shortcuts and the threaded analysis together with Smart
+>   Match's stage, gain staging's limiter drive and its level reading.
+>   Generated files were rebuilt from the merged source, never hand-merged:
+>   the web demo engine, the wire samples and the landing captures.
+> - **Closed at the merge** (the 2026-12-01 "to do at the merge"): a Smart
+>   Match reference pick now belongs to the project it was started in, so it
+>   cannot land in another project that shares the song ID. Four new hook
+>   tests; the release line's wait-guard pin now counts 57 waits. Also new:
+>   a Cancel test for exports that take the gain staging render.
+> - **Proof, both features off.** Export-identity harness at `f27cdd6`: 987
+>   fields, 0 differences against `main`'s run (`export-fe4a076.json`) and
+>   against the original baseline. The speed hunt's bench, `main` and this
+>   branch alternating: four songs analysed in 2.27 s against `main`'s
+>   2.32 s; WAV export 4.14 s against 4.29 s ("It's a coat") and 3.45 s
+>   against 3.67 s (Doors Open).
+> - **Lanes on the merged result.** fmt and strict clippy clean; Rust
+>   fixture lane 922 passed, 0 failed (Doors Open, as `main`'s lanes; the
+>   reference-song tests pass with "It's a coat"); `npm test` 1,264 passed; `npm run
+>   verify:headless` passed (100 app checks); iPhone (46) and Android (26,
+>   arm64 check) bridges; web demo engine rebuilt (54 tests).
+> - **Open, unchanged by the merge:** the owner's hand tests of Smart Match
+>   and auto gain staging, and everything listed in the 2026-11-30 and
+>   2026-12-01 entries below (V4, V7's reason sentence, V12, V13, V6's
+>   label; F09, F11 and the cancel gap inside the exact pass; the stale
+>   analysis of a file bounced in place; F08; F12, F14, F15). The note's
+>   release-readiness list says for each what a user would see and gives a
+>   recommendation; none is a block by the 2026-12-01 rule. The closest to
+>   the line is the file bounced in place (playback and export disagree
+>   with the switch on until the song is re-analysed).
+> - **Installer.** An unsigned Windows installer is built from the branch
+>   head with `npm run build:windows` for the release session to install
+>   (step 3 below). This session neither installed nor started it. The
+>   owner's hand test is written for the installed app.
+> - **Before the merge to `main`:** CI has never run on this branch, so the
+>   Mac lanes have not compiled the merged engine.
+> - **Not checked:** nothing by ear and nothing clicked in the real window;
+>   no Mac build and no installed build; timings and audio callbacks with a
+>   feature switched on (the stack's recorded gain staging timings predate
+>   `main`'s speed work).
+> - **Still the owner's word:** the merge to `main`, 0.9.5 and the website.
+
 > **2026-12-08 — Owner decision: the smart features go in the next
 > release.** Smart Match, auto gain staging and the Advanced layout have
 > been parked on three stacked branches since the 0.9.2 beta (top:
@@ -706,6 +759,304 @@
 >   reorder" check is timing-sensitive on a busy machine.
 > - Earlier audit items still waiting on the owner: F12, F14 and F15. F08
 >   needs its own evaluation plan.
+
+> **2026-12-01 — Independent audit of `4fef970`; fixes on two tracks.** An
+> outside product and engineering audit reported 25 findings (F01 to F25).
+> The planning session traced 13 of them in the code and all 13 were real
+> (F08 and F09 overstated). Most are also in the released 0.9.2. Only F13,
+> F09, F11 and a cancel gap in the gain staging exact pass are defects of
+> the new features. The audit file is not in the repo, which is public: it
+> stays in the git-ignored `test-output/audit-4fef970-20261201/` on the
+> office PC.
+>
+> The owner approved fixing on two tracks the same day:
+>
+> - **This stack.** F13 (a song switch through Original carried the
+>   previous song's limiter drive into the next song's Mastered playback)
+>   is fixed, graded and on this branch from merge `0785ce0`
+>   ([record](reviews/2026-11-25-auto-gain-staging-phase-c.md#f13-a-song-switch-through-original-2026-12-01)).
+>   Parked until after the owner's listening pass, on the planning
+>   session's recommendation: F09, F11 and the cancel gap.
+> - **The release line.** Defects that exist in 0.9.2 are being fixed on
+>   `claude/beta-fixes-90f815`, cut from `main`. Its plan
+>   (`docs/plans/2026-12-01-beta-fixes-execution-plan.md`) and review note
+>   are on that branch, not here. Its first tier passed the planning
+>   session's grade at `445e880`: an autosave that cannot be reopened is
+>   kept, opening a project is one clean step, Standard auditions what it
+>   exports, and the receipt describes the rendered file. The other tiers
+>   are in progress. That branch merges into this stack after its final
+>   grade. Nothing merges to `main` without the owner's word.
+>
+> Open: everything in the 2026-11-30 entry below still stands. Audit items
+> waiting on the owner: F12, F14 and F15. F08 (the tone scan skips a song's
+> ending) needs its own evaluation plan, because fixing it shifts the
+> measurements Smart Match and Adapt were tuned on.
+>
+> **A second audit the same day** tested this stack at `11ceeb9` and the
+> release line at `b24c7bc` (file in the git-ignored
+> `test-output/audit-feature-branches-20261201/` on the office PC). The
+> planning session re-ran its reproductions and they held. For this stack:
+>
+> - **What this branch is.** It has the new features and F13, and none of
+>   the release-line fixes. There is no combined build until the merge.
+> - **To do at the merge.** A Smart Match reference pick started in one
+>   project can land in another project that shares the song ID (two saved
+>   copies of one project). The pick checks only a per-song request number
+>   and that the ID exists, so it must also check the project identity the
+>   release line adds. `engine.rs` conflicts where the gain staging render
+>   meets the new cancel path, and both must survive. Ten files conflict in
+>   a simulated merge. Afterwards, re-run the Standard audition, export
+>   report and cancel tests on the merged result.
+> - **Parked, needs its own plan after the merge.** A mix bounced over the
+>   same file while its project is open keeps its old analysis, because
+>   analysis is stored per song ID with no check that the file changed.
+>   Mastered audition then stages gain from the old mix's stored level
+>   while export measures the new file, so the two disagree until the song
+>   is re-analysed. The stale analysis itself is also in 0.9.2. Traced in
+>   code by the planning session; the audit's numbers were not re-run.
+> - **On the release line.** The owner approved seven repair slices (R1 to
+>   R7) for `claude/beta-fixes-90f815`: a short first section of a chained
+>   Ogg is lost, autosave can prune the copy it just kept, a slow Open can
+>   replace a newer project, Cancel is lost across modes, the export
+>   comparator exits 0 on a difference, and two keyboard cases. Their spec
+>   is being added to that branch's plan.
+>
+> A correction to earlier entries: `ebee875` is `origin/main`, not the
+> release tag. The tag `yes-master-v0.9.2-manual-10` is `6b3c7bb`, twelve
+> commits earlier, and the engine source differs by five lines (a lint
+> cleanup). "Identical to the released engine" in the entries below means
+> identical to `ebee875`.
+
+> **2026-11-30 — Everything since the 0.9.2 beta independently verified;
+> Checkpoint L-B passed.** Five Opus testers ran Smart Match, auto gain
+> staging and the new Advanced layout at `1f55b21`, with a second agent on
+> each serious finding
+> ([note](reviews/2026-11-30-since-beta-verification.md)). With both
+> features off, exports are byte-identical to the released 0.9.2 engine,
+> and the default paths held every contract. Four defects were confirmed,
+> none on a default path: Reach target delivers its worst pass when the
+> peak check stops it (V1); the fast estimate plays 2 to 4 dB quiet for
+> about 16 s when `Preview LUFS` or `Volume Match` is on (V2); the export
+> receipt card never shows the gain staging line (V3); Smart Match
+> overstates its moves when two EQ bands are dragged together (V4). Nine
+> smaller defects and twelve notes are in the note.
+>
+> The owner approved starting the fixes the same day. The interface fixes
+> (V3, V5, V8 to V11) and the engine fixes (V1, V2, V6, V7) are done and
+> graded by the planning session, and together on this branch from merge
+> `a2cad63` (the owner approved that merge; nothing merges to `main`). The
+> rulings, results and measured costs are in the note.
+>
+> Open: the owner's hand test, run from this branch, which needs
+> `Preview LUFS` on for a level comparison (the hand test says so); five
+> wording decisions left for the owner (V4, V7's reason sentence, V12, V13
+> and V6's label, listed in the note); a faster or bright-correct preview
+> level, parked with the limiter-versus-final-check item; the callback
+> bench and native audio probes, not run for these fixes.
+
+> **2026-11-30 — Advanced layout relocation at Checkpoint L-B.** On branch
+> `claude/advanced-layout-06d0cc` (stacked on auto gain staging; not merged,
+> nothing pushed by the executor). After the owner's first look, the two
+> Beta features left the Advanced rail
+> ([plan](plans/2026-11-30-advanced-layout-relocation-execution-plan.md)):
+> auto gain staging is in the Loudness Target block, Smart Match is a header
+> control in the Equalizer header with a popover and bars on the graph. The rail,
+> the workspace scroll and the deck height match main's at 1360×740,
+> 1440×900, 1760×1125 and 1760×990 in every state (gates R1 to R3).
+> Rulings at Checkpoint L-A: Space stays play/pause (R6 amended to click and
+> Enter); `OWNER_DESK` is 1760×1125 because main's own rail scrolls at
+> 1760×990; the popover lives in a portal. After the owner's look at the
+> live build, the Smart Match header control was restyled as a sibling of the
+> gain staging row (a state dot, the same small caps and Beta tag; the dim
+> `Match` prefix is gone, `Match` is only the narrow-width label).
+>
+> Checkpoint L-B passed (see the entry above). Open: the owner's own look
+> at his window size.
+
+> **2026-11-27 — Auto gain staging at Checkpoint D: a fast estimate in
+> audition for priority Clean.** On branch `claude/auto-gain-staging-bf8b35`
+> (not merged; nothing pushed by the executor). On the reference song, a
+> close-to-final sound plays about 1.4 s after a change and the exact result
+> about 16 s after it; Reach target has no estimate and waits about 7 s.
+> Approved on the planning session's recommendation: Clean only (option 1),
+> and the 7-minute switch-on's 4.4 s against F2's 4.0 s. F1 passed on
+> development and on the holdout (its second use). A fast estimate for Reach
+> target and a faster finite-sinc half of the peak meter are parked with the
+> limiter-versus-final-check item
+> ([Phase C note, Slice 8](reviews/2026-11-25-auto-gain-staging-phase-c.md#slice-8-fast-settling-checkpoint-d)).
+>
+> Open: the owner's hand test; the Mac build.
+
+> **2026-11-25 — Auto gain staging, Checkpoint C graded: build accepted;
+> a listening pack and Slice 8 (fast settling in audition) come before the
+> owner's hand test.** Approved on the planning session's recommendation:
+> E4's one case (0.09 dB over the amended load condition) is accepted, and
+> audition must settle faster before the owner tunes by ear in the app.
+
+> **2026-11-25 — Auto gain staging at Checkpoint C: built end to end, off
+> by default; waiting for the owner's hand test.** On branch
+> `claude/auto-gain-staging-bf8b35` (not merged; nothing pushed by the
+> executor). Engine, export, live audition and the Advanced switch are built
+> ([Phase C note](reviews/2026-11-25-auto-gain-staging-phase-c.md)).
+>
+> - **Checkpoint B's items, approved on the planning session's
+>   recommendation:** a faster step for Reach target only (at most 8
+>   passes), a stop with its own line when a song's peaks hold it down, and a
+>   regression pinning the limiter's level helper.
+>   - Reach target now reaches the target in 129 of 136 development and 50
+>     of 50 holdout cases; the other 7 are Funkorama, stopped by the peak
+>     check.
+>   - Under the amended acceptance, 19 of 20 cases pass. One took 0.59 dB
+>     more limiting than the 12-pass reference, where 0.5 dB is allowed.
+> - **Audition** resolves the gains with the export's own resolution. It
+>   takes 8–43 s to settle a new combination of settings, depending on song
+>   length (today: 0.9–2.4 s); settings already resolved apply in under
+>   0.2 s.
+>
+> Open:
+> - **Owner:** the hand test in the Phase C note. Whether the on version
+>   sounds better is the owner's call.
+> - **Planning session:** E4's one case over the amended load condition, and
+>   whether to speed up audition settling (ideas in `IDEAS_BACKLOG.md`).
+> - **Mac:** the Swift receipt model change is uncompiled.
+
+> **2026-11-25 — Auto gain staging at Checkpoint B (graded the same day; see
+> above): built into the engine
+> and export, off by default; waiting for the planning session's grade.** On
+> branch `claude/auto-gain-staging-bf8b35` (not merged; nothing pushed by the
+> executor). The interface and live audition (Slices 5–6) are not built
+> ([evaluation](reviews/2026-11-25-auto-gain-staging-evaluation.md)).
+>
+> - **Seven of the eight gates pass,** including the holdout, run once.
+>   - Switched off, the app renders exactly as today, and exports are as fast
+>     as before.
+>   - With the switch on, the frozen rule holds through the real export. G
+>     hits the target in 764 of 900 development cases against today's 605.
+> - **E4 fails as written in its Reach-target half.** Reach target reached
+>   the target in 109 of 136 development cases.
+>   - 20 of the misses need 7–10 resolution passes; the frozen limit is 6.
+>   - 7 are one song that today's final peak check holds down.
+>
+> Open:
+> - **Planning session:** grade Checkpoint B and decide E4's Reach-target
+>   half: more passes, or a bigger step for Reach target only.
+> - **Mac:** the Swift receipt model change is uncompiled.
+
+> **2026-11-24 — Auto gain staging, Checkpoint A graded: build G.** As
+> written the rule selected S. The planning session overrode it, approved on
+> its recommendation: S fails the reference song's tone check and lands on
+> target less often than today. G's two R1 misses were a threshold written
+> too tightly. R1a (a limiter-load condition) was tried and dropped. R1b and
+> R1c are frozen and both hold on the development data. Phase B (Slices 2–4)
+> is under way. History in the plan's "Checkpoint A: graded".
+>
+> **Earlier the same day — Auto gain staging at Checkpoint A: measured
+> offline; the rule selects S; waiting for the planning session's grade.** On branch
+> `claude/auto-gain-staging-bf8b35`, stacked on Smart Match (not merged, not
+> pushed). No product code changed
+> ([plan](plans/2026-11-24-auto-gain-staging-execution-plan.md),
+> [Phase A note](reviews/2026-11-24-auto-gain-staging-phase-a.md)).
+>
+> - **Measured:** 61 development songs × the four Standard Styles × −14, −11
+>   and −9 LUFS, each rendered three ways: today (T), turn-down first (S) and
+>   two gains (G).
+> - **G** passes five of the seven conditions. It hits the target in 674 of
+>   732 cases against today's 594. It keeps a median 2.6 dB more punch where
+>   today turns a song down. It fails R1 on 2 cases (worst −0.21 dB against a
+>   −0.1 dB limit) and R4 on 3 cases.
+> - **So the rule selects S.** S qualifies on R1, R3 and R7. It fixes only the
+>   "flattened, then turned down" case, lands on target 21 times fewer than
+>   today, and re-voices the Styles at low targets.
+>
+> Open:
+> - **Planning session:** graded on 2026-11-24 (build G; see above).
+> - Only 5 quiet, dynamic development pieces were available; the plan asks
+>   for 6 before the holdout.
+
+> **2026-11-24 — Found in today's app: the limiter and the export's final
+> true-peak check can disagree by about 2.8 dB.** Not fixed; it needs its own
+> investigation.
+>
+> - **Funkorama** (44.1 kHz), Tape at −9 LUFS: the limiter holds every sample
+>   at or below −1.10 dBFS, but the qualified true-peak meter reads
+>   +1.80 dBTP. The export turns the master down 2.80 dB and delivers
+>   −12.71 LUFS. With Universal it delivers −13.15 LUFS for both −11 and −9.
+> - Smaller pull-downs (0.2–1 dB) are common at −9 on dense songs.
+> - Detail in `docs/IDEAS_BACKLOG.md` ("Analysis / DSP internals") and the
+>   auto gain staging Phase A note, surprise 1.
+> - The limiter and the final check stay on that plan's do-not-touch list.
+
+> **2026-11-24 — Smart Match at Checkpoint C: interface built; owner hand test
+> and merge/push decision needed (O1).** On branch `claude/smart-balance-2e58b2`
+> (not merged; the planning session pushes after its review). Smart Balance
+> (automatic tone fixing) was dropped, and **Smart Match** (the user picks a
+> reference song) replaces it, approved on the planning session's
+> recommendation ([plan](plans/2026-11-24-smart-match-execution-plan.md)).
+>
+> Slices 7 and 8 are built. Standard has one Smart Match row under Loudness
+> (Beta); Advanced adds the six-band strip and the Match amount slider; the
+> Track receipt carries the render's Smart Match line. It fits the 1360×740
+> minimum window without moving any existing control. With no reference the
+> chain stays bit-identical. G6 stays recorded as failed as written, accepted
+> with the limitation now stated in `docs/PRODUCT.md` and
+> `docs/APP_BEHAVIOR.md` and in a second Advanced caption.
+>
+> Open:
+> - **O1 (owner):** the eight-step hand test in the plan, run with
+>   `npm run tauri dev` from the branch; then merge and push.
+> - **Mac:** the Swift model change (the optional receipt digest in
+>   `NativeMasteringBridge.swift`) has not been compiled; it needs a Mac
+>   build.
+> - **O2 at release time:** the owner's real-session landing plates predate
+>   Smart Match; the Standard plate will not show the row once it ships.
+
+> **2026-11-24 — Smart Match at Checkpoint B: built and measured; graded.**
+> The planning session accepted G6, which failed as written, with a documented
+> limitation, and the work continues to Slices 7 and 8. On branch
+> `claude/smart-balance-2e58b2`. The planning session pushed it as a backup at
+> `89d884d` after its review; nothing is merged. Smart Balance (automatic
+> tone fixing) was dropped, and **Smart Match** (the user picks a reference
+> song) replaces it, approved on the planning session's recommendation
+> ([plan](plans/2026-11-24-smart-match-execution-plan.md)).
+>
+> Slices 3–6 are built: the decision function, the setting and the chain, the
+> reference measurement, the readout and receipt, and the evaluation runner.
+> With no reference, Smart Match is off and the chain is bit-identical. There
+> is no interface yet (Slice 7).
+>
+> Of the evaluation's gates, 9 of 10 pass. **G6 (gap closed end to end) fails**
+> on development and on the holdout. Smart Match's own EQ closes about half
+> the gap, as designed. On loud released masters, though, Universal's
+> compressor and limiter give back part of any tone change in sub, bass and
+> air. Corpus mixes and the owner's song pass almost everywhere.
+>
+> Rulings from the planning session:
+> - G6 is accepted with a documented limitation;
+> - mono references are accepted;
+> - there are locked lines for a 0% amount and for a track without a
+>   six-band profile;
+> - a signal-chain readout bug is to be fixed before Slice 7.
+>
+> Results: `docs/reviews/2026-11-24-smart-match-evaluation.md`.
+
+> **2026-11-24 — Smart Balance at Checkpoint A: provisional range measured;
+> owner grade needed (O2).** On branch `claude/smart-balance-2e58b2` (not
+> pushed, not merged). Dan changed decision D8: the healthy range is first
+> measured from a free, openly licensed library and labelled provisional,
+> to be re-measured if he adds his own songs. Slice 2 measured 55 of its 57
+> tracks (41 build, 14 held out). The other two duplicate test-corpus pieces,
+> so they were kept out. Findings, in
+> `docs/reviews/2026-11-24-smart-balance-reference-range.md`:
+>
+> - The range is wide, about ±5 to ±10 dB per band, and its edges are unstable.
+> - "It’s a coat" sits inside in every band, so Smart Balance would leave it
+>   alone.
+> - Three of four finished corpus mixes would be corrected.
+> - An in-sample forecast says gate G3 needs the widest allowed settings and
+>   a lower boost cap to pass.
+>
+> No product behavior changed. Slices 0–1 history, baseline numbers and the
+> deviation log are in the plan's "Execution status" section.
 
 > **2026-11-24 — Smart Balance planned; nothing built yet.** Dan asked whether
 > the next move is a DAW plugin like LANDR's or a smarter engine. Decision:

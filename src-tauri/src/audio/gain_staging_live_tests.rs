@@ -1,0 +1,1417 @@
+//! Slice 5 regressions for auto gain staging during audition.
+use super::*;
+use crate::audio::tests::settings_with_intensity;
+use crate::audio::{
+    try_spawn_lufs_preview_worker, worker_readout, AudioCommand, DecodedCacheEntry,
+    GainStagingOutcome, GainStagingWork, PreviewWorkRequest, PreviewWorkerGate, ProvisionalLanding,
+    SongMemory,
+};
+use crate::decode::DecodedPcm;
+use crate::export_format::ExportEncoding;
+use crate::types::{AutoGainStagingSettings, LoudnessPriority, Preset};
+use std::sync::atomic::Ordering;
+use std::sync::{mpsc, Arc};
+
+/// A song a −9 target has to limit: noise bursts over a low tone, six
+/// seconds of 48 kHz stereo.
+fn song() -> PlaybackPcm {
+    let rate = 48_000_u32;
+    let frames = rate as usize * 6;
+    let mut seed = 0x2545_f491_u32;
+    let mut samples = Vec::with_capacity(frames * 2);
+    for i in 0..frames {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        let noise = (seed >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0;
+        let t = i as f32 / rate as f32;
+        let burst = if (i / 6_000) % 4 == 0 { 0.35 } else { 0.04 };
+        let tone = 0.05 * (std::f32::consts::TAU * 110.0 * t).sin();
+        samples.push(burst * noise + tone);
+        samples.push(burst * noise * 0.8 + tone);
+    }
+    DecodedPcm {
+        samples,
+        sample_rate: rate,
+        channels: 2,
+    }
+    .into()
+}
+
+/// Band-limited, music-like content for the estimate: low-passed noise
+/// bursts (a one-pole at about 3 kHz) over two tones. White noise is not
+/// used here: its energy up to Nyquist is exactly where the estimate's
+/// low-pass peak reading is known to read low (see the Slice 8 note).
+fn music_like() -> PlaybackPcm {
+    let rate = 48_000_u32;
+    let frames = rate as usize * 6;
+    let mut seed = 0x1234_5679_u32;
+    let a = (-std::f32::consts::TAU * 3_000.0 / rate as f32).exp();
+    let (mut l, mut r) = (0.0_f32, 0.0_f32);
+    let mut samples = Vec::with_capacity(frames * 2);
+    for i in 0..frames {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        let noise = (seed >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0;
+        l = a * l + (1.0 - a) * noise;
+        r = a * r + (1.0 - a) * noise * 0.9;
+        let t = i as f32 / rate as f32;
+        let burst = if (i / 6_000) % 4 == 0 { 2.2 } else { 0.3 };
+        let tones = 0.08 * (std::f32::consts::TAU * 110.0 * t).sin()
+            + 0.05 * (std::f32::consts::TAU * 440.0 * t).sin();
+        samples.push(burst * l + tones);
+        samples.push(burst * r + tones);
+    }
+    DecodedPcm {
+        samples,
+        sample_rate: rate,
+        channels: 2,
+    }
+    .into()
+}
+
+fn switched_on(target: f32, priority: LoudnessPriority) -> MasteringSettings {
+    let mut s = settings_with_intensity(0.5);
+    s.preset = Preset::Universal;
+    s.advanced.lufs_offset_db = Some(target);
+    s.advanced.ceiling_dbtp = Some(-1.0);
+    s.advanced.auto_gain_staging = Some(AutoGainStagingSettings {
+        enabled: true,
+        priority,
+    });
+    crate::audio::output_route::preview_settings(&s, 48_000, ExportEncoding::default())
+}
+
+fn analysis() -> SourceLevel {
+    SourceLevel {
+        lufs_integrated: -20.0,
+        lra: 8.0,
+        true_peak_dbtp: -6.0,
+    }
+}
+
+fn source(name: &str) -> (PathBuf, Option<SystemTime>) {
+    (
+        PathBuf::from(format!("/virtual/auto-gain-staging/{name}.wav")),
+        None,
+    )
+}
+
+#[test]
+fn off_and_inert_settings_apply_nothing() {
+    let (path, mtime) = source("inert");
+    let src = Some((path.as_path(), mtime));
+    let mut off = switched_on(-9.0, LoudnessPriority::Clean);
+    off.advanced.auto_gain_staging = None;
+    assert_eq!(
+        plan(&off, false, Some(analysis()), src, None),
+        LivePlan::Inert(None)
+    );
+    off.advanced.auto_gain_staging = Some(AutoGainStagingSettings::default());
+    assert_eq!(
+        plan(&off, false, Some(analysis()), src, None),
+        LivePlan::Inert(None)
+    );
+
+    let on = switched_on(-9.0, LoudnessPriority::Clean);
+    assert_eq!(
+        plan(&on, true, Some(analysis()), src, None),
+        LivePlan::Inert(Some(AutoGainStagingReadout::Album))
+    );
+    let mut no_target = on.clone();
+    no_target.advanced.lufs_offset_db = None;
+    no_target.delivery_profile = crate::types::DeliveryProfile::Custom;
+    assert_eq!(
+        plan(&no_target, false, Some(analysis()), src, None),
+        LivePlan::Inert(Some(AutoGainStagingReadout::NoTarget))
+    );
+    let silent = SourceLevel {
+        lufs_integrated: -90.0,
+        lra: 0.0,
+        true_peak_dbtp: -90.0,
+    };
+    assert_eq!(
+        plan(&on, false, Some(silent), src, None),
+        LivePlan::Inert(Some(AutoGainStagingReadout::Unusable))
+    );
+    let mut chained = on.clone();
+    chained.advanced.gain_staging_resolved = Some(ResolvedGainStaging {
+        level_in_db: 5.0,
+        limiter_drive_db: 5.0,
+        ..Default::default()
+    });
+    assert_eq!(apply(&LivePlan::Inert(None), &mut chained), None);
+    assert_eq!(chained.advanced.gain_staging_resolved, None);
+}
+
+/// Contract rule 8: level in applies at once from the analysis, the drive
+/// holds and never rises on an unverified value, and the state is never
+/// settled while pending.
+/// Rule 8 while pending, for both priorities. Reach target has no fast
+/// estimate (Slice 8), so it stays here until the exact result lands.
+#[test]
+fn pending_applies_level_in_at_once_and_never_raises_the_drive() {
+    for priority in [LoudnessPriority::Clean, LoudnessPriority::ReachTarget] {
+        pending_holds_for(priority);
+    }
+}
+
+fn pending_holds_for(priority: LoudnessPriority) {
+    let (path, mtime) = source("pending");
+    let src = Some((path.as_path(), mtime));
+    let on = switched_on(-9.0, priority);
+    let expected_level_in = crate::gain_staging::level_in_for(&analysis()).unwrap();
+    for held_drive in [-6.0_f32, -0.5, 0.0, 0.7, 3.0, 9.5] {
+        let held = ResolvedGainStaging {
+            level_in_db: 1.25,
+            limiter_drive_db: held_drive,
+            limiter_load_db: 4.0,
+            stopped_at_clean_limit: true,
+            stopped_by_peak_check: false,
+        };
+        let LivePlan::Pending { key, pending } =
+            plan(&on, false, Some(analysis()), src, Some(held))
+        else {
+            panic!("no resolution exists yet");
+        };
+        assert_eq!(key, Key::new(&path, mtime, &on).unwrap());
+        assert_eq!(pending.level_in_db, expected_level_in, "level in at once");
+        assert_eq!(pending.limiter_drive_db, held_drive, "the drive holds");
+        assert!(!pending.stopped_at_clean_limit && !pending.stopped_by_peak_check);
+        let mut chained = on.clone();
+        let readout = apply(&LivePlan::Pending { key, pending }, &mut chained);
+        assert_eq!(readout, Some(AutoGainStagingReadout::Measuring));
+        assert_eq!(chained.active_gain_staging(), Some(pending));
+        // Without the analysis, the chain keeps the level in it applies.
+        let LivePlan::Pending { pending, .. } = plan(&on, false, None, src, Some(held)) else {
+            panic!("pending");
+        };
+        assert_eq!(pending.level_in_db, 1.25);
+        assert_eq!(pending.limiter_drive_db, held_drive);
+    }
+    // Nothing held (the switch was off, or a new song): no drive at all.
+    let LivePlan::Pending { pending, .. } = plan(&on, false, Some(analysis()), src, None) else {
+        panic!("pending");
+    };
+    assert_eq!(pending.limiter_drive_db, 0.0);
+    assert_eq!(pending.level_in_db, expected_level_in);
+}
+
+/// F13: a song switch through Original never hands the next song the
+/// previous song's gains. Mastered A, then Original B, then Mastered B with
+/// B unresolved: B starts from nothing held, exactly as on a direct switch
+/// from Mastered A, so its drive is 0 and its level in waits for its own
+/// analysis, and A's work still in flight can no longer report into B.
+/// Each step is the one the handlers take: `enter` for the track change,
+/// then `plan` with what the song memory holds.
+#[test]
+fn a_song_switch_through_original_forgets_the_previous_songs_gains() {
+    let on = switched_on(-9.0, LoudnessPriority::Clean);
+    let (a, a_mtime) = source("f13-song-a");
+    let (b, b_mtime) = source("f13-song-b");
+    let loaded = |path: &PathBuf, mtime: Option<SystemTime>| DecodedCacheEntry {
+        canonical_path: path.clone(),
+        mtime,
+        pcm: DecodedPcm {
+            samples: vec![],
+            sample_rate: 48_000,
+            channels: 2,
+        }
+        .into(),
+    };
+    let a_gains = ResolvedGainStaging {
+        level_in_db: -3.5,
+        limiter_drive_db: 6.5,
+        limiter_load_db: 4.0,
+        stopped_at_clean_limit: true,
+        stopped_by_peak_check: false,
+    };
+
+    // Mastered A: A's result applies, and its measurements are cached.
+    let mut song = SongMemory::new();
+    let mut work = PreviewWorkerGate::default();
+    assert!(song.enter(&mut work, None, &a, a_mtime));
+    song.live_gain_staging_applied = Some(a_gains);
+    song.live_gain_staging_readout = Some(AutoGainStagingReadout::Measuring);
+    song.landing_gain_cache.insert(&on, 0.5);
+    song.device_gain_cache.insert(&on, 0.9);
+    song.vm_gain_cache.insert(&on, 0.7);
+    song.live_vm_gain_lin = 0.7;
+    song.provisional_landing = ProvisionalLanding::new(&on, 0.5);
+    assert!(song.provisional_landing.is_some());
+    assert_eq!(
+        song.landing_gain_cache.get(&on),
+        Some(0.5),
+        "the key caches"
+    );
+    let mut decoded = Some(loaded(&a, a_mtime));
+    let (a_epoch, a_cancel) = (work.epoch, work.cancelled.clone());
+
+    // Original B (`handle_play`): another song, so everything about A goes.
+    assert!(
+        song.enter(&mut work, decoded.as_ref(), &b, b_mtime),
+        "B is another song"
+    );
+    decoded = Some(loaded(&b, b_mtime));
+    assert_ne!(work.epoch, a_epoch, "A's late results are dropped");
+    assert!(a_cancel.load(Ordering::Relaxed), "A's work is cancelled");
+    assert_eq!(song.live_gain_staging_applied, None, "A's gains are gone");
+    assert_eq!(song.live_gain_staging_readout, None);
+    assert_eq!(song.landing_gain_cache.get(&on), None);
+    assert_eq!(song.device_gain_cache.get(&on), None);
+    assert_eq!(song.vm_gain_cache.get(&on), None);
+    assert_eq!(song.live_vm_gain_lin, 1.0);
+    assert_eq!(song.provisional_landing, None);
+
+    // Mastered B (`handle_play_master`): B is already loaded, so its own
+    // step changes nothing, and the plan holds only what B has (nothing).
+    let b_epoch = work.epoch;
+    assert!(!song.enter(&mut work, decoded.as_ref(), &b, b_mtime));
+    assert_eq!(work.epoch, b_epoch, "B's own work carries on");
+    let src_b = Some((b.as_path(), b_mtime));
+    for level in [None, Some(analysis())] {
+        let LivePlan::Pending { pending, .. } =
+            plan(&on, false, level, src_b, song.live_gain_staging_applied)
+        else {
+            panic!("B has no resolution yet");
+        };
+        let direct = plan(&on, false, level, src_b, None);
+        assert_eq!(
+            pending.limiter_drive_db, 0.0,
+            "A's limiter drive must not reach B"
+        );
+        let expected_level_in =
+            level.map_or(0.0, |l| crate::gain_staging::level_in_for(&l).unwrap());
+        assert_eq!(
+            pending.level_in_db, expected_level_in,
+            "A's level in neither"
+        );
+        assert_eq!(
+            direct,
+            LivePlan::Pending {
+                key: Key::new(&b, b_mtime, &on).unwrap(),
+                pending
+            },
+            "the same as a direct switch from Mastered A"
+        );
+    }
+
+    // The same song's Original/Mastered toggle keeps its gains (rule 8).
+    let b_gains = ResolvedGainStaging {
+        level_in_db: 2.0,
+        limiter_drive_db: 3.0,
+        ..Default::default()
+    };
+    song.live_gain_staging_applied = Some(b_gains);
+    for step in ["Original B", "Mastered B"] {
+        assert!(
+            !song.enter(&mut work, decoded.as_ref(), &b, b_mtime),
+            "{step}"
+        );
+    }
+    assert_eq!(work.epoch, b_epoch);
+    let LivePlan::Pending { pending, .. } =
+        plan(&on, false, None, src_b, song.live_gain_staging_applied)
+    else {
+        panic!("B has no resolution yet");
+    };
+    assert_eq!(pending.limiter_drive_db, 3.0, "the drive holds on one song");
+    assert_eq!(pending.level_in_db, 2.0);
+
+    // The same file re-saved is another source: its old gains go too.
+    let resaved = Some(SystemTime::UNIX_EPOCH);
+    assert!(song.enter(&mut work, decoded.as_ref(), &b, resaved));
+    assert_ne!(work.epoch, b_epoch);
+    assert_eq!(song.live_gain_staging_applied, None);
+}
+
+/// Audition resolves exactly what the export resolves (A9): the same gains,
+/// bit for bit, and the same delivered loudness.
+#[test]
+fn audition_resolves_exactly_what_the_export_resolves() {
+    let pcm = song();
+    for (name, target, priority) in [
+        ("export-clean-9", -9.0, LoudnessPriority::Clean),
+        ("export-reach-9", -9.0, LoudnessPriority::ReachTarget),
+        ("export-clean-14", -14.0, LoudnessPriority::Clean),
+    ] {
+        let (path, mtime) = source(name);
+        let settings = switched_on(target, priority);
+        let key = Key::new(&path, mtime, &settings).unwrap();
+        let cancel = AtomicBool::new(false);
+        let entry = resolve_cached(&key, &pcm, &settings, None, &cancel)
+            .unwrap()
+            .expect("active");
+        assert_eq!(
+            entry.audition, entry.exact.gains,
+            "no estimate: the exact gains"
+        );
+        let live = entry.exact;
+
+        // The export's own path, as `mastering_render_format_with_cancel`
+        // calls it for the default WAV encoding.
+        let encoding = ExportEncoding::default();
+        let mut export = settings.clone();
+        export.volume_match = false;
+        let rate = encoding.delivery_rate(export.effective_sample_rate(pcm.sample_rate));
+        let bits = encoding.delivery_bits(export.effective_bit_depth());
+        let outcome = crate::gain_staging::render_export(
+            &pcm.samples,
+            pcm.sample_rate,
+            pcm.channels,
+            &mut export,
+            rate,
+            bits,
+            None,
+            &|_| {},
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            export.advanced.gain_staging_resolved,
+            Some(live.gains),
+            "{name}"
+        );
+        assert_eq!(outcome.measured.lufs, live.delivered_lufs, "{name}");
+        assert_eq!(live.target_lufs, target);
+        assert!(
+            live.gains.limiter_drive_db != 0.0,
+            "{name}: the song needs drive"
+        );
+        // Reused, not re-resolved, and settled for the live chain.
+        assert_eq!(lookup(&key), Some(entry));
+        let src = Some((path.as_path(), mtime));
+        assert_eq!(
+            plan(&settings, false, Some(analysis()), src, None),
+            LivePlan::Settled(entry)
+        );
+        let mut toggled = settings.clone();
+        toggled.volume_match = !toggled.volume_match;
+        assert_eq!(
+            plan(&toggled, false, Some(analysis()), src, None),
+            LivePlan::Settled(entry),
+            "Volume Match does not change the resolution"
+        );
+        let mut louder = settings.clone();
+        louder.advanced.lufs_offset_db = Some(target + 1.0);
+        assert!(matches!(
+            plan(&louder, false, Some(analysis()), src, None),
+            LivePlan::Pending { .. }
+        ));
+        let resaved = Some((path.as_path(), Some(SystemTime::UNIX_EPOCH)));
+        assert!(matches!(
+            plan(&settings, false, Some(analysis()), resaved, None),
+            LivePlan::Pending { .. }
+        ));
+    }
+}
+
+/// Wait for a worker's resolution to reach the shared cache (it is stored
+/// before any message is sent).
+fn wait_for_resolution(key: &Key) -> LiveEntry {
+    let start = std::time::Instant::now();
+    loop {
+        if let Some(hit) = lookup(key) {
+            return hit;
+        }
+        assert!(start.elapsed().as_secs() < 120, "no resolution");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// The worker plays a fast estimate first (Slice 8), then resolves exactly;
+/// Volume Match and the landing then measure the chain audition plays, so
+/// Volume Match still compares at matched loudness.
+///
+/// V2 (2026-11-30 verification): the estimate arrives with Volume Match
+/// measured for its own chain and, with the landing on, the landing it
+/// predicts; its chain's real landing follows before the exact result. When
+/// the exact result keeps the estimate's gains, settle measures exactly that
+/// chain again: the same landing and Volume Match, so nothing steps.
+#[test]
+fn the_worker_resolves_first_and_measures_the_resolved_chain() {
+    let pcm = song();
+    let (path, mtime) = source("worker");
+    let mut settings = switched_on(-9.0, LoudnessPriority::Clean);
+    settings.volume_match = true;
+    let source_lufs =
+        crate::engine::measure_integrated_lufs(&pcm.samples, pcm.sample_rate, pcm.channels)
+            .unwrap();
+    settings.source_lufs_integrated = Some(source_lufs);
+    let key = Key::new(&path, mtime, &settings).unwrap();
+    let entry = DecodedCacheEntry {
+        canonical_path: path.clone(),
+        mtime,
+        pcm: pcm.clone(),
+    };
+    let (tx, rx) = mpsc::channel::<AudioCommand>();
+    let mut pending = settings.clone();
+    pending.advanced.gain_staging_resolved = Some(ResolvedGainStaging {
+        level_in_db: 1.0,
+        ..Default::default()
+    });
+    assert!(try_spawn_lufs_preview_worker(
+        Some(&entry),
+        PreviewWorkRequest {
+            settings: pending,
+            generation: 5,
+            track_epoch: 3,
+            landing_enabled: true,
+            device_rate: 48_000,
+            gain_staging: Some(GainStagingWork {
+                key: key.clone(),
+                analysis: None,
+            }),
+        },
+        &tx,
+        &Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    ));
+    // First, the estimate: played at once with Volume Match for its own
+    // chain and the landing it predicts, never finished.
+    let (estimate, playing, predicted) = match rx
+        .recv_timeout(std::time::Duration::from_secs(120))
+        .unwrap()
+    {
+        AudioCommand::PreviewLandingReady {
+            settings: playing,
+            gain,
+            device_gain,
+            vm_gain,
+            finished,
+            gain_staging: Some(GainStagingOutcome::Estimated(estimate, predicted)),
+            ..
+        } => {
+            assert!(!finished && gain.is_none() && device_gain.is_none());
+            assert_eq!(playing.advanced.gain_staging_resolved, Some(estimate.gains));
+            let own_vm = crate::engine::preview_volume_match_gain(
+                &pcm.samples,
+                pcm.sample_rate,
+                pcm.channels,
+                &playing,
+            )
+            .unwrap();
+            assert_eq!(
+                vm_gain,
+                Some(own_vm),
+                "Volume Match for the estimate's chain"
+            );
+            let predicted = predicted.expect("the landing is on");
+            assert!(predicted.is_finite() && predicted > 0.0);
+            (estimate, playing, predicted)
+        }
+        _ => panic!("the estimate comes first"),
+    };
+    // Then its chain's real landing, before the exact result.
+    let real_landing = match rx
+        .recv_timeout(std::time::Duration::from_secs(120))
+        .unwrap()
+    {
+        AudioCommand::PreviewLandingReady {
+            settings: measured,
+            gain,
+            device_gain,
+            vm_gain,
+            finished,
+            gain_staging,
+            error,
+            ..
+        } => {
+            assert_eq!(
+                measured.advanced.gain_staging_resolved,
+                playing.advanced.gain_staging_resolved
+            );
+            assert!(!finished && vm_gain.is_none() && gain_staging.is_none());
+            assert!(error.is_none() && device_gain.is_some());
+            gain.expect("the estimate chain's real landing")
+        }
+        _ => panic!("the estimate chain's landing comes before the exact result"),
+    };
+    // The prediction never boosts, and it reads the lowpass half of the same
+    // peak meter, so it is never meaningfully below the real landing's
+    // attenuation.
+    let (predicted_db, real_db) = (20.0 * predicted.log10(), 20.0 * real_landing.log10());
+    assert!(predicted <= 1.0, "a predicted boost: {predicted_db} dB");
+    assert!(
+        predicted_db >= real_db.min(0.0) - 0.05,
+        "{predicted_db} against {real_db}"
+    );
+    let expected = wait_for_resolution(&key);
+    assert_eq!(
+        expected.audition,
+        audition_gains(&expected.exact, Some(&estimate)),
+        "audition keeps the estimate's drive only within the threshold"
+    );
+    let mut resolved = settings.clone();
+    resolved.advanced.gain_staging_resolved = Some(expected.audition);
+    let mut vm = None;
+    for stage in 0..2 {
+        match rx
+            .recv_timeout(std::time::Duration::from_secs(120))
+            .unwrap()
+        {
+            AudioCommand::PreviewLandingReady {
+                settings: measured,
+                vm_gain,
+                gain,
+                finished,
+                gain_staging,
+                generation,
+                track_epoch,
+                ..
+            } => {
+                assert_eq!((track_epoch, generation), (3, 5));
+                assert_eq!(gain_staging, Some(GainStagingOutcome::Resolved(expected)));
+                assert_eq!(
+                    measured.advanced.gain_staging_resolved,
+                    Some(expected.audition)
+                );
+                assert_eq!(finished, stage == 1);
+                if stage == 0 {
+                    vm = vm_gain;
+                } else {
+                    assert!(gain.is_some_and(|g| g.is_finite() && g > 0.0));
+                    if expected.audition == estimate.gains {
+                        assert_eq!(gain, Some(real_landing), "no step at settle");
+                    }
+                }
+            }
+            _ => panic!("unexpected command"),
+        }
+    }
+    let vm = vm.expect("Volume Match first");
+    let expected_vm = crate::engine::preview_volume_match_gain(
+        &pcm.samples,
+        pcm.sample_rate,
+        pcm.channels,
+        &resolved,
+    )
+    .unwrap();
+    assert_eq!(vm, expected_vm, "Volume Match measures the resolved chain");
+    if expected.audition == estimate.gains {
+        let own_vm = crate::engine::preview_volume_match_gain(
+            &pcm.samples,
+            pcm.sample_rate,
+            pcm.channels,
+            &playing,
+        )
+        .unwrap();
+        assert_eq!(vm, own_vm, "no Volume Match step at settle");
+    }
+    let mut chain = crate::dsp::MasteringChain::new(pcm.sample_rate, 2, &resolved);
+    chain.coeffs.volume_match_gain_lin = vm;
+    let mut rendered = pcm.samples.to_vec();
+    chain.process_interleaved(&mut rendered, 2);
+    let matched =
+        crate::engine::measure_integrated_lufs(&rendered, pcm.sample_rate, pcm.channels).unwrap();
+    assert!(
+        (matched - source_lufs).abs() <= 1.0,
+        "matched {matched:.2} LUFS against the source's {source_lufs:.2}"
+    );
+}
+
+/// V2 on the reference song, in the slow fixture lane (`AMS_RUN_REAL_FIXTURE`
+/// with `AMS_REAL_FIXTURE_PATH` naming the owner's reference song): Universal,
+/// Intensity 0.75, Custom, ceiling -1, Clean, at -9 and -11, switching on
+/// from a settled switch-off chain, through the worker itself. The played
+/// level, as the chain's own loudness plus its landing and Volume Match:
+///
+/// - with `Preview LUFS` on, within 0.3 dB of the settled level from the
+///   moment the estimate chain's real landing arrives;
+/// - with Volume Match on, within 0.3 dB from the estimate's first moment;
+/// - no step at all at settle when the exact result keeps the estimate's
+///   gains (deviation 53's case).
+///
+/// The verification measured a 2.05 dB (-9) and 4.05 dB (-11) step here.
+#[test]
+fn the_reference_song_switches_on_without_a_level_step() {
+    let enabled = std::env::var("AMS_RUN_REAL_FIXTURE").is_ok_and(|v| !v.is_empty());
+    let Some(path) = std::env::var_os("AMS_REAL_FIXTURE_PATH").map(PathBuf::from) else {
+        eprintln!("skipping: set AMS_RUN_REAL_FIXTURE and AMS_REAL_FIXTURE_PATH");
+        return;
+    };
+    let is_reference = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n == "It\u{2019}s a coat-original-test.wav");
+    if !enabled || !is_reference {
+        eprintln!("skipping: the fixture is not the reference song");
+        return;
+    }
+    let pcm: PlaybackPcm = crate::decode::decode_full(&path).unwrap().into();
+    let ch = usize::from(pcm.channels);
+    let db = |gain: f32| 20.0 * gain.log10();
+    // What the chain plays before any landing or Volume Match.
+    let raw = |s: &MasteringSettings| {
+        let mut s = s.clone();
+        s.volume_match = false;
+        let mut chain = crate::dsp::MasteringChain::new(pcm.sample_rate, ch, &s);
+        let mut out = pcm.samples.to_vec();
+        chain.process_interleaved(&mut out, ch);
+        chain.flush_render_tail(&mut out, ch);
+        crate::engine::measure_integrated_lufs(&out, pcm.sample_rate, pcm.channels).unwrap()
+    };
+    let source_lufs =
+        crate::engine::measure_integrated_lufs(&pcm.samples, pcm.sample_rate, pcm.channels)
+            .unwrap();
+    let device_rate = 48_000;
+    for target in [-9.0_f32, -11.0] {
+        let mut base = settings_with_intensity(0.75);
+        base.advanced.compression_density = None;
+        base.advanced.lufs_offset_db = Some(target);
+        base.advanced.ceiling_dbtp = Some(-1.0);
+        base.advanced.auto_gain_staging = Some(AutoGainStagingSettings {
+            enabled: true,
+            priority: LoudnessPriority::Clean,
+        });
+        base.volume_match = true;
+        base.source_lufs_integrated = Some(source_lufs);
+        let settings = crate::audio::output_route::preview_settings(
+            &base,
+            device_rate,
+            ExportEncoding::default(),
+        );
+        let mut off = settings.clone();
+        off.advanced.auto_gain_staging = Some(AutoGainStagingSettings {
+            enabled: false,
+            priority: LoudnessPriority::Clean,
+        });
+        let cancel = AtomicBool::new(false);
+        let off_landing =
+            crate::audio::preparation_cache::measure_for_device(&pcm, &off, device_rate, &cancel)
+                .unwrap();
+        let before = raw(&off) + db(off_landing.file_gain * off_landing.device_gain);
+
+        let (key_path, mtime) = source(&format!("reference-switch-on{target}"));
+        let key = Key::new(&key_path, mtime, &settings).unwrap();
+        let entry = DecodedCacheEntry {
+            canonical_path: key_path.clone(),
+            mtime,
+            pcm: pcm.clone(),
+        };
+        let (tx, rx) = mpsc::channel::<AudioCommand>();
+        let mut pending = settings.clone();
+        pending.advanced.gain_staging_resolved = Some(ResolvedGainStaging {
+            level_in_db: 0.0,
+            ..Default::default()
+        });
+        let started = std::time::Instant::now();
+        assert!(try_spawn_lufs_preview_worker(
+            Some(&entry),
+            PreviewWorkRequest {
+                settings: pending,
+                generation: 1,
+                track_epoch: 1,
+                landing_enabled: true,
+                device_rate,
+                gain_staging: Some(GainStagingWork {
+                    key: key.clone(),
+                    analysis: None,
+                }),
+            },
+            &tx,
+            &Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        ));
+        let mut messages = Vec::new();
+        let mut arrived = Vec::new();
+        loop {
+            let message = rx
+                .recv_timeout(std::time::Duration::from_secs(300))
+                .unwrap();
+            let AudioCommand::PreviewLandingReady {
+                settings,
+                gain,
+                device_gain,
+                vm_gain,
+                finished,
+                gain_staging,
+                error,
+                ..
+            } = message
+            else {
+                panic!("unexpected command");
+            };
+            assert!(error.is_none(), "{error:?}");
+            arrived.push(started.elapsed().as_secs_f64());
+            messages.push((settings, gain, device_gain, vm_gain, gain_staging));
+            if finished {
+                break;
+            }
+        }
+        assert_eq!(
+            messages.len(),
+            4,
+            "estimate, its landing, exact + VM, exact + landing"
+        );
+        eprintln!(
+            "reference {target}: the worker's messages at {:.2} s (estimate), {:.2} s (its real              landing), {:.2} s (exact), {:.2} s (settled landing)",
+            arrived[0], arrived[1], arrived[2], arrived[3]
+        );
+        let (playing, _, _, est_vm, est) = &messages[0];
+        let Some(GainStagingOutcome::Estimated(est, Some(predicted))) = est else {
+            panic!("the estimate comes first, with its predicted landing");
+        };
+        let (_, real_file, real_device, _, _) = &messages[1];
+        let (real_file, real_device) = (real_file.unwrap(), real_device.unwrap());
+        let (settled, _, _, settled_vm, resolved) = &messages[2];
+        let Some(GainStagingOutcome::Resolved(resolved)) = resolved else {
+            panic!("then the exact result");
+        };
+        let (_, final_file, final_device, _, _) = &messages[3];
+        let (final_file, final_device) = (final_file.unwrap(), final_device.unwrap());
+        let (est_vm, settled_vm) = (est_vm.unwrap(), settled_vm.unwrap());
+
+        let est_raw = raw(playing);
+        let settled_raw = raw(settled);
+        let predicted_level = est_raw + db(*predicted);
+        let real_level = est_raw + db(real_file * real_device);
+        let settled_level = settled_raw + db(final_file * final_device);
+        let est_vm_level = est_raw + db(est_vm);
+        let settled_vm_level = settled_raw + db(settled_vm);
+        eprintln!(
+            "reference {target}: before {before:.2} | estimate drive {:+.3} (exact {:+.3}) | \
+             Preview LUFS on: predicted {predicted_level:.2}, real landing {real_level:.2}, \
+             settled {settled_level:.2}, step at settle {:+.3} dB | \
+             Preview LUFS off: estimate {est_raw:.2}, settled {settled_raw:.2} | \
+             Volume Match on: estimate {est_vm_level:.2}, settled {settled_vm_level:.2} | \
+             predicted landing {:+.3} dB against real {:+.3} dB",
+            est.gains.limiter_drive_db,
+            resolved.exact.gains.limiter_drive_db,
+            settled_level - real_level,
+            db(*predicted),
+            db(real_file * real_device),
+        );
+        assert!((real_level - settled_level).abs() < 0.3, "{target}");
+        assert!((est_vm_level - settled_vm_level).abs() < 0.3, "{target}");
+        if resolved.audition == est.gains {
+            assert_eq!(
+                (final_file, final_device, settled_vm),
+                (real_file, real_device, est_vm),
+                "{target}: no step at settle"
+            );
+            assert_eq!(settled_raw, est_raw, "{target}: the same chain");
+        }
+        // The reference song is not bright: even the prediction is close.
+        assert!((predicted_level - settled_level).abs() < 0.3, "{target}");
+    }
+}
+
+/// V2 research, opt-in (condition 2): what measuring the estimate chain's
+/// real landing costs, alone and alongside the exact search, on one file
+/// (`YES_MASTER_BENCH_FILE`; Universal 0.75, Custom, ceiling -1, Clean,
+/// around -9). Each measurement uses settings no earlier one has cached.
+#[test]
+#[ignore = "timing research; YES_MASTER_BENCH_FILE"]
+fn v2_real_landing_alongside_the_exact_search() {
+    use std::time::Instant;
+    let path =
+        PathBuf::from(std::env::var_os("YES_MASTER_BENCH_FILE").expect("YES_MASTER_BENCH_FILE"));
+    let pcm: PlaybackPcm = crate::decode::decode_full(&path).unwrap().into();
+    let level =
+        crate::analysis::measure_source_level(&pcm.samples, pcm.sample_rate, pcm.channels).unwrap();
+    let device_rate = 48_000;
+    let mut variant = 0;
+    let mut next = || {
+        variant += 1;
+        let mut s = settings_with_intensity(0.75);
+        s.advanced.compression_density = None;
+        s.advanced.lufs_offset_db = Some(-9.0 - 0.01 * variant as f32);
+        s.advanced.ceiling_dbtp = Some(-1.0);
+        s.advanced.auto_gain_staging = Some(AutoGainStagingSettings {
+            enabled: true,
+            priority: LoudnessPriority::Clean,
+        });
+        let s = crate::audio::output_route::preview_settings(
+            &s,
+            device_rate,
+            ExportEncoding::default(),
+        );
+        let est = crate::gain_staging::estimate_preview(
+            &pcm.samples,
+            pcm.sample_rate,
+            pcm.channels,
+            &s,
+            Some(&level),
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        let mut playing = s.clone();
+        playing.advanced.gain_staging_resolved = Some(est.resolution.gains);
+        (s, playing)
+    };
+    let exact = |s: &MasteringSettings| {
+        let t = Instant::now();
+        crate::gain_staging::resolve_preview(
+            &pcm.samples,
+            pcm.sample_rate,
+            pcm.channels,
+            s,
+            Some(&level),
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        t.elapsed().as_secs_f64()
+    };
+    let landing = |s: &MasteringSettings| {
+        let t = Instant::now();
+        crate::audio::preparation_cache::measure_for_device(
+            &pcm,
+            s,
+            device_rate,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        t.elapsed().as_secs_f64()
+    };
+    for round in 1..=3 {
+        let (a, _) = next();
+        let exact_alone = exact(&a);
+        let (_, b) = next();
+        let landing_alone = landing(&b);
+        let (c, d) = next();
+        let t = Instant::now();
+        let (exact_with, landing_with) = std::thread::scope(|scope| {
+            let side = scope.spawn(|| landing(&d));
+            let e = exact(&c);
+            (e, side.join().unwrap())
+        });
+        let together = t.elapsed().as_secs_f64();
+        eprintln!(
+            "round {round}: exact alone {exact_alone:.2} s, landing alone {landing_alone:.2} s,              sequential {:.2} s | alongside: exact {exact_with:.2} s, landing {landing_with:.2} s,              both done {together:.2} s",
+            exact_alone + landing_alone
+        );
+    }
+}
+
+/// A superseded resolution is cancelled, never stored, and never changes
+/// what the line shows.
+#[test]
+fn a_superseded_resolution_is_discarded() {
+    let pcm = song();
+    let (path, mtime) = source("superseded");
+    let first = switched_on(-9.0, LoudnessPriority::Clean);
+    let second = switched_on(-11.0, LoudnessPriority::Clean);
+    let first_key = Key::new(&path, mtime, &first).unwrap();
+    let second_key = Key::new(&path, mtime, &second).unwrap();
+    assert_ne!(first_key, second_key);
+
+    let active = |gate: &PreviewWorkerGate| PreviewWorkRequest {
+        settings: first.clone(),
+        generation: 1,
+        track_epoch: gate.epoch,
+        landing_enabled: true,
+        device_rate: 48_000,
+        gain_staging: Some(GainStagingWork {
+            key: first_key.clone(),
+            analysis: None,
+        }),
+    };
+    let mut gate = PreviewWorkerGate::default();
+    gate.active = Some(active(&gate));
+    gate.cancel_superseded_gain_staging(Some(&first_key));
+    assert!(
+        !gate.cancelled.load(Ordering::Relaxed),
+        "the same settings keep it"
+    );
+    gate.cancel_superseded_gain_staging(Some(&second_key));
+    assert!(
+        gate.cancelled.load(Ordering::Relaxed),
+        "new settings cancel it"
+    );
+    let mut gate = PreviewWorkerGate::default();
+    gate.active = Some(active(&gate));
+    gate.cancel_superseded_gain_staging(None);
+    assert!(
+        gate.cancelled.load(Ordering::Relaxed),
+        "switching off cancels it"
+    );
+
+    // A cancelled resolution stores nothing.
+    let cancel = AtomicBool::new(true);
+    assert!(resolve_cached(&first_key, &pcm, &first, None, &cancel).is_err());
+    assert_eq!(lookup(&first_key), None);
+
+    // A result for an older generation never changes the line; the live
+    // generation's does.
+    let measuring = Some(AutoGainStagingReadout::Measuring);
+    let resolution = Resolution {
+        gains: ResolvedGainStaging {
+            level_in_db: 2.0,
+            limiter_drive_db: 3.0,
+            limiter_load_db: 1.5,
+            ..Default::default()
+        },
+        delivered_lufs: -9.1,
+        target_lufs: -9.0,
+    };
+    let entry = LiveEntry {
+        exact: resolution,
+        audition: resolution.gains,
+    };
+    let outcome = Some(GainStagingOutcome::Resolved(entry));
+    assert_eq!(worker_readout(measuring, 4, 5, outcome), measuring);
+    assert_eq!(
+        worker_readout(measuring, 5, 5, outcome),
+        Some(resolution.readout())
+    );
+    // Slice 8: the estimate's line, only for the live generation.
+    let estimated = Some(GainStagingOutcome::Estimated(resolution, None));
+    assert_eq!(worker_readout(measuring, 4, 5, estimated), measuring);
+    assert_eq!(
+        worker_readout(measuring, 5, 5, estimated),
+        Some(resolution.estimated_readout())
+    );
+    assert_eq!(
+        worker_readout(measuring, 5, 5, Some(GainStagingOutcome::Inert)),
+        Some(AutoGainStagingReadout::Unusable)
+    );
+    assert_eq!(worker_readout(measuring, 5, 5, None), measuring);
+}
+
+/// Slice 8, F3: the exact result replaces the estimate audition plays only
+/// when their drives differ by the threshold or more; below it the chain's
+/// coefficients stay exactly as they are, so nothing changes at all.
+#[test]
+fn refining_changes_nothing_below_the_threshold() {
+    let exact = Resolution {
+        gains: ResolvedGainStaging {
+            level_in_db: 1.5,
+            limiter_drive_db: 2.0,
+            limiter_load_db: 3.0,
+            stopped_at_clean_limit: false,
+            stopped_by_peak_check: false,
+        },
+        delivered_lufs: -9.05,
+        target_lufs: -9.0,
+    };
+    let near = |drive: f32| Resolution {
+        gains: ResolvedGainStaging {
+            limiter_drive_db: drive,
+            limiter_load_db: 2.8,
+            ..exact.gains
+        },
+        delivered_lufs: -9.1,
+        target_lufs: -9.0,
+    };
+    let settings = switched_on(-9.0, LoudnessPriority::Clean);
+    let coeffs = |gains: ResolvedGainStaging| {
+        let mut s = settings.clone();
+        s.advanced.gain_staging_resolved = Some(gains);
+        crate::dsp::ChainCoeffs::from_settings(48_000, &s)
+    };
+    for drive in [1.71, 1.9, 2.0, 2.1, 2.29] {
+        let estimate = near(drive);
+        let audition = audition_gains(&exact, Some(&estimate));
+        assert_eq!(audition.limiter_drive_db, drive, "kept: {drive}");
+        assert_eq!(audition.level_in_db, exact.gains.level_in_db);
+        assert_eq!(
+            coeffs(audition),
+            coeffs(estimate.gains),
+            "the chain does not change: {drive}"
+        );
+    }
+    for drive in [1.69, 1.0, 2.31, 4.0] {
+        let audition = audition_gains(&exact, Some(&near(drive)));
+        assert_eq!(audition, exact.gains, "replaced: {drive}");
+        assert_ne!(coeffs(audition), coeffs(near(drive).gains));
+    }
+    assert_eq!(audition_gains(&exact, None), exact.gains);
+    let other_level = Resolution {
+        gains: ResolvedGainStaging {
+            level_in_db: 1.0,
+            ..near(2.0).gains
+        },
+        ..near(2.0)
+    };
+    assert_eq!(audition_gains(&exact, Some(&other_level)), exact.gains);
+}
+
+/// Slice 8: the Clean estimate follows the export's search to within F1's
+/// 0.5 dB, and exports never use it (their resolution is the exact one,
+/// pinned above). Where the export stops at the clean limit, the estimate
+/// stops there too and never passes it: its search caps every drive at the
+/// clean limit (pinned on the search itself in `gain_staging`).
+#[test]
+fn the_estimate_lands_near_the_exact_drive() {
+    let pcm = music_like();
+    let mut at_the_limit = 0;
+    for (name, target) in [
+        ("estimate-clean-5", -5.0),
+        ("estimate-clean-9", -9.0),
+        ("estimate-clean-11", -11.0),
+        ("estimate-clean-14", -14.0),
+    ] {
+        let (path, mtime) = source(name);
+        let settings = switched_on(target, LoudnessPriority::Clean);
+        let key = Key::new(&path, mtime, &settings).unwrap();
+        let cancel = AtomicBool::new(false);
+        let est = estimate(&key, &pcm, &settings, None, &cancel)
+            .unwrap()
+            .expect("active")
+            .resolution;
+        let exact = resolve_cached(&key, &pcm, &settings, Some(&est), &cancel)
+            .unwrap()
+            .expect("active");
+        let gap = est.gains.limiter_drive_db - exact.exact.gains.limiter_drive_db;
+        assert_eq!(
+            est.gains.level_in_db, exact.exact.gains.level_in_db,
+            "{name}"
+        );
+        assert!(gap.abs() <= 0.5, "{name}: estimate {gap:+.3} dB from exact");
+        assert!(gap <= 1.5, "{name}");
+        if exact.exact.gains.stopped_at_clean_limit {
+            at_the_limit += 1;
+            assert!(est.gains.stopped_at_clean_limit, "{name}");
+            assert!(gap <= 0.01, "{name}: {gap:+.4} dB past the clean limit");
+        }
+        // A cancelled estimate is an error, never a result.
+        assert!(estimate(&key, &pcm, &settings, None, &AtomicBool::new(true)).is_err());
+    }
+    assert!(
+        at_the_limit > 0,
+        "the clean limit binds on at least one case"
+    );
+}
+
+/// Slice 8, why Reach target has no fast estimate, restated after V1
+/// (2026-11-30). On this bright signal the export's final check reads a
+/// higher peak (the qualified meter's finite-sinc half) than any cheap
+/// reading, so the research readings miss the exact drive by far. At -6 the
+/// search stops by the peak check, past the clean limit, and the lowpass
+/// reading lands more than 1.5 dB above it. At -9 the search now reaches the
+/// target (before V1 its peak check fired at a dip below the clean cap and
+/// the line blamed the song's peaks), and the lowpass and once-verified
+/// readings land more than 1.5 dB below it. Only the qualified reading on
+/// every pass, at close to the export's cost, follows it. The shipped
+/// behaviour: no estimate, so audition waits for the exact result.
+#[test]
+fn reach_target_on_bright_material_has_no_estimate() {
+    use crate::gain_staging::{
+        estimate_preview_with, EstimatePeak, CLEAN_LIMIT_DB, TARGET_TOLERANCE_LU,
+    };
+    let pcm = music_like();
+    for (target, name) in [(-6.0, "estimate-reach-6"), (-9.0, "estimate-reach-9")] {
+        let settings = switched_on(target, LoudnessPriority::ReachTarget);
+        let (path, mtime) = source(name);
+        let key = Key::new(&path, mtime, &settings).unwrap();
+        let cancel = AtomicBool::new(false);
+        assert!(estimate(&key, &pcm, &settings, None, &cancel)
+            .unwrap()
+            .is_none());
+        let exact = resolve_cached(&key, &pcm, &settings, None, &cancel)
+            .unwrap()
+            .expect("active")
+            .exact;
+        let drive = |peak| {
+            let (est, _) = estimate_preview_with(
+                &pcm.samples,
+                pcm.sample_rate,
+                pcm.channels,
+                &settings,
+                None,
+                peak,
+                0.0,
+                None,
+            )
+            .unwrap()
+            .expect("active");
+            est.gains.limiter_drive_db - exact.gains.limiter_drive_db
+        };
+        let qualified = drive(EstimatePeak::Qualified);
+        assert!(
+            qualified.abs() <= 0.5,
+            "{target}: qualified {qualified:+.3} dB"
+        );
+        if exact.gains.stopped_by_peak_check {
+            assert_eq!(target, -6.0, "{exact:?}");
+            assert!(exact.gains.limiter_load_db > CLEAN_LIMIT_DB, "{exact:?}");
+            let gap = drive(EstimatePeak::Lowpass);
+            assert!(gap > 1.5, "lowpass {gap:+.3} dB: the recorded overshoot");
+        } else {
+            assert_eq!(target, -9.0, "{exact:?}");
+            assert!(
+                exact.delivered_lufs >= target - TARGET_TOLERANCE_LU,
+                "{exact:?}"
+            );
+            for peak in [EstimatePeak::Lowpass, EstimatePeak::Verified] {
+                let gap = drive(peak);
+                assert!(gap < -1.5, "{peak:?} {gap:+.3} dB: the recorded miss");
+            }
+        }
+    }
+}
+
+/// V1 (2026-11-30 verification): on Reach target's peak-check stop the
+/// export delivers its best pass (the loudest, or the lightest within
+/// 0.1 LU of it), never the pass that tripped the stop. The gains, load and
+/// loudness it reports describe that pass, its audio is exactly the chain
+/// built from those gains (rule 9), and audition resolves the same gains
+/// without rendering the pass again.
+#[test]
+fn a_peak_check_stop_delivers_its_best_pass() {
+    use crate::gain_staging::{render_export, DriveStop, NO_PROGRESS_LOUDNESS_LU};
+    let pcm = music_like();
+    let target = -6.0;
+    let settings = switched_on(target, LoudnessPriority::ReachTarget);
+    let encoding = ExportEncoding::default();
+    let mut export = settings.clone();
+    export.volume_match = false;
+    let rate = encoding.delivery_rate(export.effective_sample_rate(pcm.sample_rate));
+    let bits = encoding.delivery_bits(export.effective_bit_depth());
+    let trace = std::cell::RefCell::new(Vec::new());
+    let outcome = render_export(
+        &pcm.samples,
+        pcm.sample_rate,
+        pcm.channels,
+        &mut export,
+        rate,
+        bits,
+        None,
+        &|f| trace.borrow_mut().push(f),
+    )
+    .unwrap()
+    .expect("active");
+    assert_eq!(outcome.stop, DriveStop::PeakCheck);
+    // The progress bar keeps moving through the render of the delivered
+    // pass, below 100% until it ends.
+    let trace = trace.into_inner();
+    assert!(trace.windows(2).all(|w| w[1] >= w[0]), "monotonic");
+    assert_eq!(trace.last(), Some(&1.0));
+    let searched = 0.4 + 0.6 / 9.0 * outcome.passes as f32;
+    assert!(
+        trace.iter().any(|&f| f > searched + 1e-4 && f < 1.0),
+        "the extra render moves the bar"
+    );
+    let passes = &outcome.history;
+    let k = outcome.delivered_pass;
+    assert_eq!(passes.len(), outcome.passes);
+    assert!(
+        k + 1 < passes.len(),
+        "not the pass that tripped the stop: {passes:?}"
+    );
+    let loudest = passes
+        .iter()
+        .map(|p| p.delivered_lufs)
+        .fold(f32::NEG_INFINITY, f32::max);
+    assert!(
+        loudest - passes[k].delivered_lufs < NO_PROGRESS_LOUDNESS_LU,
+        "{passes:?}"
+    );
+    for p in passes {
+        assert!(
+            loudest - p.delivered_lufs >= NO_PROGRESS_LOUDNESS_LU
+                || p.drive_db >= passes[k].drive_db,
+            "a lighter pass was as loud: {passes:?}"
+        );
+    }
+    let gains = export.advanced.gain_staging_resolved.expect("resolved");
+    assert_eq!(gains.limiter_drive_db, passes[k].drive_db);
+    assert_eq!(gains.limiter_load_db, passes[k].load_db);
+    assert!(gains.stopped_by_peak_check && !gains.stopped_at_clean_limit);
+    assert_eq!(outcome.measured.lufs, passes[k].delivered_lufs);
+    let last = passes[passes.len() - 1];
+    assert!(last.load_db > gains.limiter_load_db, "{passes:?}");
+
+    // Rule 9: the chain built from the reported gains, through the export's
+    // own conversion and finalizer.
+    let mut built = export.clone();
+    built.advanced.gain_staging_resolved = Some(gains);
+    let ch = usize::from(pcm.channels);
+    let mut chain = crate::dsp::MasteringChain::new(pcm.sample_rate, ch, &built);
+    let mut rendered = pcm.samples.to_vec();
+    chain.process_interleaved(&mut rendered, ch);
+    chain.flush_render_tail(&mut rendered, ch);
+    let mut expected = if rate != pcm.sample_rate {
+        crate::sample_rate::convert_interleaved(&rendered, pcm.sample_rate, rate, pcm.channels)
+            .unwrap()
+    } else {
+        rendered
+    };
+    let measured = crate::output_protection::finalize(
+        &mut expected,
+        rate,
+        pcm.channels,
+        bits,
+        Some(target),
+        export.effective_ceiling_dbtp(),
+        None,
+    )
+    .unwrap();
+    assert_eq!(expected.len(), outcome.samples.len());
+    assert!(expected
+        .iter()
+        .zip(&outcome.samples)
+        .all(|(a, b)| a.to_bits() == b.to_bits()));
+    assert_eq!(measured.lufs, outcome.measured.lufs);
+
+    // Audition resolves the same pass.
+    let (path, mtime) = source("peak-check-best-pass");
+    let key = Key::new(&path, mtime, &settings).unwrap();
+    let live = resolve_cached(&key, &pcm, &settings, None, &AtomicBool::new(false))
+        .unwrap()
+        .expect("active");
+    assert_eq!(live.exact.gains, gains);
+    assert_eq!(live.exact.delivered_lufs, outcome.measured.lufs);
+}
+
+/// Slice 8: Reach target never produces an estimate. The worker sends no
+/// estimated message: its first message carries the exact resolution, and
+/// audition plays exactly that (until then the chain held its drive, pinned
+/// by the pending test above).
+#[test]
+fn reach_target_never_produces_an_estimate() {
+    let pcm = song();
+    let (path, mtime) = source("reach-no-estimate");
+    let settings = switched_on(-9.0, LoudnessPriority::ReachTarget);
+    let key = Key::new(&path, mtime, &settings).unwrap();
+    let cancel = AtomicBool::new(false);
+    assert!(!crate::gain_staging::has_estimate(&settings));
+    assert!(estimate(&key, &pcm, &settings, Some(analysis()), &cancel)
+        .unwrap()
+        .is_none());
+    let entry = DecodedCacheEntry {
+        canonical_path: path.clone(),
+        mtime,
+        pcm: pcm.clone(),
+    };
+    let (tx, rx) = mpsc::channel::<AudioCommand>();
+    let mut pending = settings.clone();
+    pending.advanced.gain_staging_resolved = Some(ResolvedGainStaging {
+        level_in_db: 1.0,
+        limiter_drive_db: 2.0,
+        ..Default::default()
+    });
+    assert!(try_spawn_lufs_preview_worker(
+        Some(&entry),
+        PreviewWorkRequest {
+            settings: pending,
+            generation: 7,
+            track_epoch: 2,
+            landing_enabled: false,
+            device_rate: 48_000,
+            gain_staging: Some(GainStagingWork {
+                key: key.clone(),
+                analysis: Some(analysis()),
+            }),
+        },
+        &tx,
+        &Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    ));
+    match rx
+        .recv_timeout(std::time::Duration::from_secs(120))
+        .unwrap()
+    {
+        AudioCommand::PreviewLandingReady {
+            settings: playing,
+            gain_staging: Some(GainStagingOutcome::Resolved(found)),
+            finished,
+            ..
+        } => {
+            assert!(finished);
+            assert_eq!(found.audition, found.exact.gains, "no estimate to keep");
+            assert_eq!(
+                playing.advanced.gain_staging_resolved,
+                Some(found.exact.gains)
+            );
+            assert_eq!(lookup(&key), Some(found));
+        }
+        _ => panic!("the exact result comes first, with no estimate before it"),
+    }
+}
+
+/// V2 research, opt-in: when the worker's messages arrive after a Clean
+/// switch-on on one file (`YES_MASTER_BENCH_FILE`; Universal 0.75, Custom,
+/// ceiling -1, around -9), with the preview level on and off and Volume
+/// Match on and off. Written so it also runs on the code before V2, for the
+/// before-and-after comparison. Each run uses its own settings, so no
+/// result or measurement is reused.
+#[test]
+#[ignore = "timing research; YES_MASTER_BENCH_FILE"]
+fn v2_worker_timeline() {
+    let path =
+        PathBuf::from(std::env::var_os("YES_MASTER_BENCH_FILE").expect("YES_MASTER_BENCH_FILE"));
+    let pcm: PlaybackPcm = crate::decode::decode_full(&path).unwrap().into();
+    let device_rate = 48_000;
+    let mut run = 0;
+    for (landing, volume_match) in [(true, false), (false, false), (false, true)] {
+        run += 1;
+        let mut s = settings_with_intensity(0.75);
+        s.advanced.compression_density = None;
+        s.advanced.lufs_offset_db = Some(-9.0 - 0.01 * run as f32);
+        s.advanced.ceiling_dbtp = Some(-1.0);
+        s.advanced.auto_gain_staging = Some(AutoGainStagingSettings {
+            enabled: true,
+            priority: LoudnessPriority::Clean,
+        });
+        s.volume_match = volume_match;
+        let settings = crate::audio::output_route::preview_settings(
+            &s,
+            device_rate,
+            ExportEncoding::default(),
+        );
+        let (key_path, mtime) = source(&format!("timeline-{run}-{}", std::process::id()));
+        let key = Key::new(&key_path, mtime, &settings).unwrap();
+        let entry = DecodedCacheEntry {
+            canonical_path: key_path.clone(),
+            mtime,
+            pcm: pcm.clone(),
+        };
+        let (tx, rx) = mpsc::channel::<AudioCommand>();
+        let mut pending = settings.clone();
+        pending.advanced.gain_staging_resolved = Some(ResolvedGainStaging::default());
+        let started = std::time::Instant::now();
+        assert!(try_spawn_lufs_preview_worker(
+            Some(&entry),
+            PreviewWorkRequest {
+                settings: pending,
+                generation: 1,
+                track_epoch: 1,
+                landing_enabled: landing,
+                device_rate,
+                gain_staging: Some(GainStagingWork {
+                    key: key.clone(),
+                    analysis: None,
+                }),
+            },
+            &tx,
+            &Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        ));
+        let mut line = Vec::new();
+        loop {
+            let AudioCommand::PreviewLandingReady {
+                gain,
+                finished,
+                gain_staging,
+                ..
+            } = rx
+                .recv_timeout(std::time::Duration::from_secs(600))
+                .unwrap()
+            else {
+                panic!("unexpected command");
+            };
+            let what = match (&gain_staging, gain.is_some(), finished) {
+                (Some(GainStagingOutcome::Estimated(..)), _, _) => "estimate playing",
+                (None, true, false) => "real level applied",
+                (Some(GainStagingOutcome::Resolved(..)), false, false) => "exact numbers",
+                (Some(GainStagingOutcome::Resolved(..)), _, true) => "settled",
+                _ => "other",
+            };
+            line.push(format!("{what} {:.2} s", started.elapsed().as_secs_f64()));
+            if finished {
+                break;
+            }
+        }
+        eprintln!(
+            "timeline, preview level {}, Volume Match {}: {}",
+            if landing { "on" } else { "off" },
+            if volume_match { "on" } else { "off" },
+            line.join(", ")
+        );
+    }
+}
