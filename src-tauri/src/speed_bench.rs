@@ -460,8 +460,9 @@ fn speed_chain_stages() {
 }
 
 /// Owner-option data only (nothing ships from this): how long LAME takes at
-/// 320 kbps CBR for each quality setting the app could use. The app encodes
-/// at `Quality::Best`; any other setting changes the MP3 bytes.
+/// 320 kbps CBR for each quality setting the app could use. The app encoded at
+/// `Quality::Best` through 0.9.4 and at `Quality::NearBest` (quality 2) from
+/// 0.9.5, by the owner's choice; any other setting changes the MP3 bytes.
 #[test]
 #[ignore = "opt-in real-audio timing; set YES_SPEED_FILES"]
 fn speed_lame_quality_options() {
@@ -478,8 +479,8 @@ fn speed_lame_quality_options() {
         let mut table = Table::new();
         for _ in 0..runs() {
             for (label, quality) in [
-                ("q0 Best (app today)", Quality::Best),
-                ("q2 NearBest", Quality::NearBest),
+                ("q0 Best (app to 0.9.4)", Quality::Best),
+                ("q2 NearBest (app now)", Quality::NearBest),
                 ("q3 VeryNice", Quality::VeryNice),
                 ("q5 Good", Quality::Good),
             ] {

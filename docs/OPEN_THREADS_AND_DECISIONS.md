@@ -1,5 +1,21 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-12-08 — MP3 export encodes at LAME quality 2 (owner's choice;
+> branch `claude/mp3-quality-2`, draft PR [#66](https://github.com/DanielKinsner/yes-master/pull/66), not merged).**
+> Asked "Which MP3 setting should 0.9.5 use?" with the options in the speed
+> hunt review, the owner answered "Quality 2". `mp3.rs` now encodes at LAME
+> quality 2 (LAME's `-h`) instead of quality 0; bitrate, constant bitrate,
+> the gapless tag and the receipt are unchanged, and only MP3 files change.
+> Release builds, office PC, alternating: MP3 320 export of "It's a coat"
+> 17.8 -> 11.3 s, Doors Open 15.6 -> 9.8 s (the LAME encode alone 2.5x
+> faster). Evidence: a new test reads the setting back from the delivered
+> file's LAME tag (failed at quality 0, passes at 2); export-identity harness
+> on `c1e10d7`: all 891 non-MP3 fields identical to the baseline, to 0.9.4
+> and to the speed-hunt head; the eight MP3 outputs keep their size and
+> length, loudness within 0.0005 LU, true peak within 0.062 dB; strict
+> clippy; fixture lane with Doors Open 764 passed, 0 failed. Not checked: by
+> ear, Mac. See [the evidence](reviews/evidence/2026-12-08-mp3-quality-2/README.md).
+
 > **2026-12-08 — Owner decision: the smart features go in the next
 > release.** Smart Match, auto gain staging and the Advanced layout have
 > been parked on three stacked branches since the 0.9.2 beta (top:
@@ -55,9 +71,9 @@
 > baseline and against 0.9.4, on `299f2bb` and again on the head `fe4a076`
 > (run by the release session, `export-fe4a076.json`); landing gains bit-identical on every timed
 > edit; iPhone (46) and Android (26, arm64 check) bridges; `npm test` 1,100; demo engine rebuilt (54). Small machines imitated by pinning to 4 and 8
-> logical cores. **Open for the owner:** MP3 speed (LAME quality 0 today,
-> 15.3 s of a 4-minute 320 kbps export; quality 2 is 6.7 s; changes MP3
-> files only), recommended (b) quality 2. **Next candidate:** export reuses
+> logical cores. **MP3 speed, decided 2026-12-08:** the owner chose (b)
+> quality 2 (LAME quality 0 took 15.3 s of a 4-minute 320 kbps export;
+> quality 2 takes 6.7 s; MP3 files only); see the entry above. **Next candidate:** export reuses
 > the audition's stored render and measurement (WAV export about 4 s -> 1 s
 > after listening). Not checked: first playback and switching in the window,
 > by ear, Mac, installed build. See the
@@ -71,8 +87,8 @@
 > passed. `87e4915` differs from `fe4a076` in docs only, so the
 > export-identity run on `fe4a076` covers the merged engine code. No
 > version change, tag, release or deployment: the public version stays
-> 0.9.4 and the speed-up waits for 0.9.5. Still open for the owner: the MP3
-> speed choice above, which would be its own change.
+> 0.9.4 and the speed-up waits for 0.9.5. The MP3 speed choice above was
+> then decided as its own change (entry above).
 >
 > **Owner decision, 2026-12-08: the Preview LUFS wait stays as it is.**
 > Told that about 4 s per edit is close to the floor while the level stays

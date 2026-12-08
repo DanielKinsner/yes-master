@@ -287,6 +287,10 @@ delivered MP3.
   LAME's own high-quality setting, and the plain measure shows no loss.
 - (c) Quality 3. About 12 s off every MP3 export.
 
+**Decided 2026-12-08: (b) quality 2.** Asked "Which MP3 setting should 0.9.5
+use?", the owner answered "Quality 2". The change and its evidence are
+recorded in [the MP3 quality 2 evidence](evidence/2026-12-08-mp3-quality-2/README.md).
+
 ## Not checked
 
 - **First playback and the Original/Mastered switch were not timed**, and

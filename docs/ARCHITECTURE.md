@@ -186,7 +186,8 @@ for matching resolved settings.
 
 Desktop render commands accept optional `mp3Bitrate` (128/192/256/320); absence
 keeps the existing WAV path. `mp3.rs` encodes final float PCM with embedded LAME
-and measures a fresh Symphonia gapless decode. Album staging remains lossless and
+(constant bitrate at LAME quality 2, its `-h` setting: the owner's choice of
+2026-12-08 over the slower quality 0) and measures a fresh Symphonia gapless decode. Album staging remains lossless and
 bounded on disk; the continuous file is encoded once. `mp3_bitrate_kbps` identifies
 lossy delivery in reports; `bit_depth` is 0 for MP3, where PCM bit depth does not
 apply. The legacy `album_wav_path` field carries either delivery extension for
