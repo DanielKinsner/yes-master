@@ -1,5 +1,188 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-12-07 — The 0.9.4 dependency update is ready on a branch; nothing
+> is merged, tagged or released.** Branch `claude/deps-094-rustsec`, draft
+> PR [#63](https://github.com/DanielKinsner/yes-master/pull/63), cut from
+> `main` at `15f4c4c`. It carries out the owner's 2026-12-02 decision (block
+> below): the Tauri and updater update ships in 0.9.4 after an install test.
+> The version is still 0.9.3. Merging, the version bump, the release run and
+> publication wait for the owner's word.
+>
+> - **The audit was re-run on `main` first** (cargo-audit 0.22.2, advisory
+>   database of 2026-12-07). The recorded counts were out of date: two
+>   `serde_json` advisories were published on 2026-12-06. Desktop lockfile:
+>   16 advisories (`zip` 6, `rustls` 4, `serde_json` 2, `rustls-webpki`,
+>   `webpki-root-certs`, `url`, `cookie`) and 2 denied unsound warnings
+>   (`rustix`, `tokio`). iPhone and Android lockfiles: 4 advisories each
+>   (`cookie`, `url`, `serde_json` 2) and the same 2 warnings.
+> - **What the branch changes (`116cfa1`): lockfiles only.** No manifest,
+>   source, workflow or test was edited and the gate in `ci.yml` is
+>   unchanged; no `--ignore` was added.
+>   - Desktop: `tauri-plugin-updater` 2.10.1 → 2.14.1, the first release on
+>     `zip` 9 (`zip` 4.6.1 → 9.9.0). That plugin requires Tauri 2.12, so
+>     `tauri` 2.11.1 → 2.12.7, `wry` 0.55.1 → 0.57.4, `tao` 0.35.2 → 0.37.3,
+>     `webview2-com` 0.38.2 → 0.39.1 and `minisign-verify` 0.2.5 → 0.3.0
+>     move with it. Then the patched releases of `rustls` (0.23.48),
+>     `rustls-webpki` (0.103.17), `webpki-root-certs` (1.0.12), `url`
+>     (2.5.9), `cookie` (0.18.3), `serde_json` (1.0.157), `tokio` (1.54.1)
+>     and `rustix` (1.1.6). In all 76 packages changed, 13 were added and 10
+>     removed (draft PR #58 moved about 135). The audio crates are at the
+>     same versions as on `main`: `symphonia`, `rubato`, `rustfft`,
+>     `realfft`, `ebur128`, `hound`, `rodio`, `cpal`.
+>   - iPhone and Android bridges: `cookie`, `url` (with `form_urlencoded`),
+>     `serde_json`, `tokio`, `rustix`; 6 packages each. Tauri is not moved in
+>     those two lockfiles (they were already on a different patch, 2.11.2).
+>   - `package-lock.json`: `@tauri-apps/api` 2.11.0 → 2.12.5 and
+>     `@tauri-apps/cli` 2.11.1 → 2.12.6, so the JavaScript side is on the same
+>     2.12 line as the crate. 13 entries; `package.json` is unchanged.
+> - **After: all three audit commands exit 0** on the office PC with the
+>   unchanged gate. What remains is warnings the gate allows: unmaintained
+>   crates, and two yanked versions that `main` has too (`async-executor`
+>   1.14.0, `pin-project-lite` 0.2.17).
+> - **Rendered audio is unchanged.** The export-identity harness
+>   (`src-tauri/tests/export_baseline.rs`) was run on `116cfa1` with the same
+>   encoder binary the recorded baseline used (`9a473b40…d86f`) and compared
+>   with `docs/reviews/evidence/2026-12-01-beta-fixes/export-baseline.json`:
+>   987 fields compared, 0 differences. That covers 89 outputs: three
+>   synthetic sources and the two private fixtures in nine export formats,
+>   and a three-song album; for each, the file checksum, the checksum of the
+>   decoded audio and the reported loudness and peak. The comparator's own
+>   controls pass (it fails on one changed checksum). The run is kept as
+>   `docs/reviews/evidence/2026-12-07-deps-094/export-116cfa1.json`.
+> - **Local lanes, office PC, Rust 1.100.0.** `cargo fmt --check` and
+>   `cargo clippy --all-targets -- -D warnings`: clean. `cargo test` with
+>   `AMS_RUN_REAL_FIXTURE=1`: 749 passed, 0 failed, 40 ignored in 48 test
+>   binaries; the four real-fixture tests ran on `Doors Open.wav` (48 kHz,
+>   209.52 s; seen with `--nocapture`). Android bridge: 26 passed, and
+>   `cargo ndk -t arm64-v8a --platform 29 check` passed. iPhone bridge: 46
+>   passed, 1 ignored. `npm test`: 99 files, 1,100 tests. `npm run build`
+>   passed. `npm run verify:headless`: passed (landing suite, 46 app checks).
+>   The counts equal the last recorded ones. The pinned `1.100.0` toolchain
+>   on this PC has no clippy or rustfmt; `stable` is the same compiler
+>   (commit `0ef1bc386`) and ran those two.
+> - **What the newer updater plugin does differently** (read in its
+>   changelog and source, 2.10.1 → 2.14.1; only the launch check below
+>   exercised it). It uses the Windows or macOS system proxy by default. A
+>   failed install on a Mac no longer deletes the installed app. It reports
+>   why the Windows installer failed to start. Its signature library rejects
+>   one malformed kind of signature the old one accepted. New rule: if a
+>   signature records the version it was made for, that version must equal
+>   the one `latest.json` announces. Signatures with no recorded version,
+>   such as 0.9.3's, still pass, because `requireSignedVersion` is off by
+>   default and is not set here.
+> - **The existing key and signature still verify.** A scratch program that
+>   calls `minisign-verify` 0.3.0 the way the plugin does accepted the public
+>   `YES.Master_0.9.3_x64-setup.exe` with the public key in
+>   `tauri.conf.json` and the `windows-x86_64-nsis` signature from the public
+>   `latest.json`, and rejected a copy with one byte changed. This tests the
+>   verifier only, not a download or an install.
+> - **Installer built from `116cfa1`** with `npm run build:windows` (Tauri
+>   CLI 2.12.6, which fetched NSIS 3.13 and `nsis_tauri_utils` 0.5.3 for
+>   itself). `YES Master_0.9.3_x64-setup.exe`: 14,693,774 bytes, SHA-256
+>   `3341226349c425e2e15098c9b1606d4e6543423e6424cad090872fb143896b15`.
+>   `YES Master_0.9.3_x64_en-US.msi`: 17,154,048 bytes, SHA-256
+>   `13b303dc98ed47fe6f213e07da959ff120d4aaca58b9e8737d9f228df4b672cb`. The
+>   app's build stamp is `116cfa1` with no dirty mark. The binary loads
+>   three more Windows system libraries than the public 0.9.3 binary
+>   (`combase.dll`, `imm32.dll`, `api-ms-win-core-winrt-error-l1-1-0.dll`)
+>   and, like it, needs no Visual C++ runtime DLL. These are local test
+>   builds with this PC's staged encoder and no updater signature; they are
+>   not release candidates. The `.msi` was built and not installed.
+> - **Installed check (office PC, Windows 11), without the screen.** The app
+>   was closed and `session.json` copied aside first. The branch installer
+>   ran silently (`/S`) over the public 0.9.3, exit code 0. The installed
+>   `yes-master.exe` differs from the build output in 3 bytes, the marker
+>   that records an NSIS install. Started once, the log read "YES Master
+>   0.9.3 (build 116cfa1 · 2026-12-07 08:58) starting (windows x86_64)" and,
+>   half a second later, "update check: up to date". The window title was
+>   "• Untitled — YES Master" (the restored session), its eight tracks were
+>   analysed, the run has no error or warning lines, and the app closed on
+>   request. So the app starts, restores a session, and its updater fetched
+>   and read the public `latest.json` over the new HTTPS packages. Two more
+>   starts gave the same lines.
+> - **Speed, same PC, back to back** (the PC was about 60% busy with other
+>   work): analysing the eight restored tracks took 11.8 s and 13.6 s on the
+>   public 0.9.3 and 10.9 s and 10.1 s on the branch build. No slowdown seen.
+> - **The PC is back on the public release.** The public
+>   `YES.Master_0.9.3_x64-setup.exe` (checked against `SHA256SUMS.txt`,
+>   `02bb4118…e3b6`) was installed again; the installed `yes-master.exe` has
+>   the same checksum as before the test (`513c2e74…6a9e`) and
+>   `session.json` was put back (`bbf6d9b2…2e89`).
+> - **CI on `116cfa1`** (run `47872795873`, on the pull request). When this
+>   was written: "Dependency advisories (npm + RustSec)" **passed**, for the
+>   first time since the gate went red; the Android lane, the headless web
+>   lane, the Windows snapshot diagnostics and the Mac encoder signing check
+>   also passed. GitHub never gave the Mac snapshot job a machine ("The job
+>   was not acquired by Runner of type hosted", with its macOS capacity
+>   notice, as on 2026-11-24). The three encoder jobs then passed and the
+>   Windows and macOS desktop lanes were running at 17:53 UTC. On the docs
+>   commit `55ee71a` (run `47877111385`) the advisory job passed again and
+>   the Android lane failed in 14 `UiSemanticsTest` tests because the runner
+>   could not download a test library (`MavenArtifactFetcher`, an
+>   `IOException` from the network); the same lane had passed on the same
+>   code an hour earlier. The final state is on PR #63.
+> - **Hand check through the screen, same day, on the owner's "Yes, go"**
+>   (the branch build installed again; driven by the agent, not by the
+>   owner; `session.json` copied aside and put back). The five-step basics
+>   test in the [review note](reviews/2026-12-01-beta-fixes.md):
+>   1. Passed. The restored session opened as "• Untitled — YES Master".
+>      Ctrl+S asked for a name; after saving `handcheck-deps094.ams.json`
+>      the title read "handcheck-deps094 — YES Master" with no dot.
+>   2. Passed. Intensity dragged from 50% to 85%: the dot appeared. Ctrl+Z:
+>      50% again and the dot went.
+>   3. Passed. With a change pending, Ctrl+O showed "Unsaved changes" before
+>      any file picker. Cancel changed nothing. Ctrl+O again, Save: the
+>      title lost its dot, then the Open picker appeared.
+>   4. Passed. With a change pending, Ctrl+N then Don't Save: the app was
+>      empty and the title read "YES Master".
+>   5. Passed. In Advanced, `0.4` typed into Adapt Strength without Enter,
+>      Ctrl+S (the project saved, the value committed), then `5` typed: the
+>      box read `0.45` and playback did not start. Space was not pressed.
+>
+>   Import and export: Import audio with `No Ceiling.wav` (analysed, 2:34,
+>   source -14.9 LUFS), then Create Master with the defaults. The app
+>   reported "Master created · -14.0 LUFS"; `ffprobe` reads the file as
+>   24-bit 44.1 kHz stereo, 154.92 s. **The file is byte-identical to the
+>   master the public 0.9.3 made from the same song with the same settings
+>   on 2026-12-03** (40,991,900 bytes, SHA-256 `cded18f0…cdedf`). The source
+>   file's size and date are unchanged. The run's 21 log lines hold no
+>   error or warning. Dialogs, file pickers, the Standard and Advanced
+>   layouts and the waveform drew normally in the screenshots. The PC was
+>   put back on the public 0.9.3 again afterwards, with the same two
+>   checksums as above.
+> - **Not checked.**
+>   - The Mac build. It cannot be built or installed on this PC; CI builds
+>     and tests it, and nobody has installed it.
+>   - A real in-app update. It needs a published release. Note which
+>     updater does what: the 0.9.3 → 0.9.4 update is performed by the old
+>     updater inside 0.9.3; the new one is first used for 0.9.4 → 0.9.5.
+>   - The installer's own screens and Windows' unknown-publisher warning
+>     (the installs were silent). No listening. The independent-FFmpeg
+>     format matrix did not run here (this PC's FFmpeg is older than 9); CI
+>     runs it.
+> - **Seen and left alone, listed.**
+>   - `serde_with` 3.20.0 (desktop and iPhone lockfiles) has a medium
+>     Dependabot alert, GHSA-7gcf-g7xr-8hxj, fixed in 3.21.0. It is not in
+>     the RustSec database, so the gate does not see it. It is a crash when
+>     serialising one specific map shape; here the crate is used only by
+>     Tauri's config code. Updating it to the current release (3.25.0)
+>     would add twelve more packages, so it was left out of this change.
+>   - `glib` 0.18.5 stays (the one ignored advisory; Linux only).
+>     `minimatch` has a low, development-only npm advisory; the npm step
+>     fails only on high.
+>   - `Cargo.toml` says `rust-version = "1.85"`, but the resolved packages
+>     now need Rust 1.90 (on `main` they already needed 1.88). Builds use
+>     the pinned 1.100.0, so nothing breaks; the line is out of date.
+>   - GitHub also lists `cookie`, `glib` and `serde_with` alerts against two
+>     archived lockfiles under
+>     `docs/reviews/evidence/2026-09-15-claude-audit/`. Nothing builds them.
+>   - Draft PR #58 and Dependabot PRs #56, #59, #60 and #61 are covered by
+>     this branch. Dependabot #37 (`tokio` 1.53.1) would not clear the
+>     `tokio` warning; the fix is in 1.53.3.
+> - **For 0.9.4, when the owner gives the word:** bump the version, merge,
+>   run the release workflow, install the Mac build on the MacBook, then
+>   prove the update from the public 0.9.3 on Windows and on a Mac.
+
 > **2026-12-03 — 0.9.3 is published and the site offers it.** On the owner's 2026-12-01 word
 > ("please if you can publish it, do so"), draft
 > `yes-master-v0.9.3-manual-11` (release id `465817033`) was published from
