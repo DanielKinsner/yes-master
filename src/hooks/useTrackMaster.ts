@@ -2233,7 +2233,12 @@ export function useTrackMaster() {
           return next;
         });
         if (options.reloadIfPlaying) setChangedSourceReload(changed.map((t) => t.id));
-        void rebuildWaveforms(changed, stillCurrent);
+        // Waveforms of the songs that could be read; the analysis-ready
+        // listener usually has drawn them already. Never held up for.
+        void rebuildWaveforms(
+          changed.filter((t) => refreshed.get(t.id)),
+          stillCurrent,
+        ).catch((err) => console.warn("Waveform of a changed file failed", err));
         return refreshed;
       };
       const next = sourceRefreshQueue.current.then(run, run);

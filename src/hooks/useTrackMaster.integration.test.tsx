@@ -8869,11 +8869,14 @@ describe("a new bounce over the same file is noticed (2026-12-08)", () => {
     mocks.save.mockResolvedValue("C:/out/master.wav");
     mocks.api.changedSources.mockResolvedValue([track.id]);
     mocks.api.analyzeTracks.mockRejectedValue("analyze failed for all tracks: decode error");
+    mocks.api.prepareWaveform.mockClear();
 
     await act(async () => {
       await harness.current().exportMaster();
     });
     expect(mocks.api.renderTrackMaster).not.toHaveBeenCalled();
+    // Nothing is drawn from a file that could not be read.
+    expect(mocks.api.prepareWaveform).not.toHaveBeenCalled();
     expect(harness.current().error).toContain("decode error");
     expect(harness.current().isExporting).toBe(false);
 
