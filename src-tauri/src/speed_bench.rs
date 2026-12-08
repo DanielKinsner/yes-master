@@ -516,3 +516,112 @@ fn speed_lame_quality_options() {
         table.print(&format!("LAME 320 kbps encode: {}", name(&path)));
     }
 }
+
+/// Owner-option data only: how close each LAME quality's decoded MP3 stays to
+/// the PCM it encoded (signal-to-error ratio over the aligned whole song).
+/// Nothing ships from this.
+#[test]
+#[ignore = "opt-in real-audio comparison; set YES_SPEED_FILES"]
+fn speed_lame_quality_accuracy() {
+    use mp3lame_encoder::{Bitrate, Builder, FlushGap, InterleavedPcm, Quality, VbrMode};
+    for path in files() {
+        let pcm = crate::decode::decode_full(Path::new(&path)).unwrap();
+        assert_eq!(pcm.channels, 2);
+        let source: Vec<f32> = if pcm.sample_rate == 48_000 {
+            pcm.samples.clone()
+        } else {
+            crate::sample_rate::convert_interleaved(&pcm.samples, pcm.sample_rate, 48_000, 2)
+                .unwrap()
+        }
+        .iter()
+        .map(|s| s * 0.5)
+        .collect();
+        let dir = tempfile::tempdir().unwrap();
+        let mut decoded = Vec::new();
+        for (label, quality) in [
+            ("q0", Quality::Best),
+            ("q2", Quality::NearBest),
+            ("q3", Quality::VeryNice),
+        ] {
+            let mut encoder = Builder::new()
+                .unwrap()
+                .with_num_channels(2)
+                .unwrap()
+                .with_sample_rate(48_000)
+                .unwrap()
+                .with_brate(Bitrate::Kbps320)
+                .unwrap()
+                .with_quality(quality)
+                .unwrap()
+                .with_vbr_mode(VbrMode::Off)
+                .unwrap()
+                .build()
+                .unwrap();
+            let mut out = Vec::new();
+            for chunk in source.chunks(8192) {
+                out.reserve(65_536);
+                encoder
+                    .encode_to_vec(InterleavedPcm(chunk), &mut out)
+                    .unwrap();
+            }
+            out.reserve(65_536);
+            encoder.flush_to_vec::<FlushGap>(&mut out).unwrap();
+            let file = dir.path().join(format!("{label}.mp3"));
+            std::fs::write(&file, &out).unwrap();
+            decoded.push((label, crate::decode::decode_full(&file).unwrap().samples));
+        }
+        // All three share LAME's encoder delay; find it once against the source.
+        let reference = &decoded[0].1;
+        let window = 48_000 * 2;
+        let start = source.len() / 3;
+        let best_lag = (0..4_000_usize)
+            .min_by(|&a, &b| {
+                let err = |lag: usize| -> f64 {
+                    (0..window)
+                        .map(|i| {
+                            let d = f64::from(reference[start + 2 * lag + i])
+                                - f64::from(source[start + i]);
+                            d * d
+                        })
+                        .sum()
+                };
+                err(a).partial_cmp(&err(b)).unwrap()
+            })
+            .unwrap();
+        let snr = |a: &[f32], lag: usize| -> f64 {
+            let n = source.len().min(a.len().saturating_sub(2 * lag));
+            let (mut signal, mut error) = (0.0_f64, 0.0_f64);
+            for i in 0..n {
+                let x = f64::from(source[i]);
+                let d = f64::from(a[2 * lag + i]) - x;
+                signal += x * x;
+                error += d * d;
+            }
+            10.0 * (signal / error).log10()
+        };
+        eprintln!(
+            "== LAME 320 kbps accuracy: {} (delay {best_lag} frames)",
+            name(&path)
+        );
+        for (label, samples) in &decoded {
+            eprintln!(
+                "   {label}: signal-to-error {:.2} dB",
+                snr(samples, best_lag)
+            );
+        }
+        let q0 = &decoded[0].1;
+        for (label, samples) in decoded.iter().skip(1) {
+            let n = q0.len().min(samples.len());
+            let (mut signal, mut diff) = (0.0_f64, 0.0_f64);
+            for i in 0..n {
+                signal += f64::from(q0[i]) * f64::from(q0[i]);
+                let d = f64::from(samples[i]) - f64::from(q0[i]);
+                diff += d * d;
+            }
+            eprintln!(
+                "   {label} vs q0: difference {:.2} dB below the music",
+                10.0 * (signal / diff).log10()
+            );
+        }
+    }
+}
