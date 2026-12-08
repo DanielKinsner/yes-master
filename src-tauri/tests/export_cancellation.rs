@@ -181,6 +181,138 @@ fn cancel_at_every_track_stage_leaves_the_folder_untouched_encoded_formats() {
     }
 }
 
+/// What raises the cancel flag in a gain staging export.
+#[derive(Clone, Copy, Debug)]
+enum CancelWhen {
+    Never,
+    Stage(RenderStage),
+    /// The first progress report at or past this fraction: inside the gain
+    /// staging render, between the Dsp and Write stages.
+    Progress(f32),
+}
+
+/// One export with auto gain staging switched on. Returns the job, the
+/// ordered events and whether the destination folder and source are exactly
+/// as before.
+fn gain_staged_export(when: CancelWhen) -> (yes_master_lib::types::RenderJob, Vec<String>, bool) {
+    let tmp = tempfile::tempdir().unwrap();
+    let source = tmp.path().join("source.wav");
+    write_tone(&source, 44_100, 6.0, 2);
+    let exports = tmp.path().join("exports");
+    std::fs::create_dir(&exports).unwrap();
+    std::fs::write(exports.join("earlier-master.wav"), b"earlier render").unwrap();
+    let chosen = exports.join("chosen.wav");
+    let before_exports = snapshot(&exports);
+    let before_source = std::fs::read(&source).unwrap();
+
+    let mut settings = common::default_master_settings();
+    settings.delivery_profile = yes_master_lib::types::DeliveryProfile::Custom;
+    settings.advanced.lufs_offset_db = Some(-9.0);
+    settings.advanced.ceiling_dbtp = Some(-1.0);
+    settings.advanced.target_sample_rate = Some(48_000);
+    settings.advanced.bit_depth = Some(24);
+    settings.advanced.auto_gain_staging = Some(yes_master_lib::types::AutoGainStagingSettings {
+        enabled: true,
+        priority: yes_master_lib::types::LoudnessPriority::Clean,
+    });
+    let cancel = AtomicBool::new(false);
+    let events: RefCell<Vec<String>> = RefCell::new(Vec::new());
+    let on_progress = |fraction: f32| {
+        events.borrow_mut().push(format!("progress {fraction}"));
+        if matches!(when, CancelWhen::Progress(at) if fraction >= at) {
+            cancel.store(true, Ordering::SeqCst);
+        }
+    };
+    let on_stage = |at: RenderStage| {
+        events.borrow_mut().push(format!("{at:?}"));
+        if matches!(when, CancelWhen::Stage(stage) if stage == at) {
+            cancel.store(true, Ordering::SeqCst);
+        }
+    };
+    let job = mastering_render_format_staged(
+        TrackId("staged".into()),
+        &source,
+        &settings,
+        &exports,
+        RenderKind::Master,
+        RenderJobOptions {
+            on_progress: Some(&on_progress),
+            output_path: Some(&chosen),
+            job_id: Some("job-staged"),
+            cancel_flag: Some(&cancel),
+        },
+        ExportEncoding::Wav,
+        &on_stage,
+    )
+    .unwrap_or_else(|e| panic!("{when:?}: a gain staging export must not error: {e}"));
+    let untouched =
+        snapshot(&exports) == before_exports && std::fs::read(&source).unwrap() == before_source;
+    (job, events.into_inner(), untouched)
+}
+
+/// Merge of the feature stack with the release line (2026-12-08): with auto
+/// gain staging on, the export takes the gain staging render in place of the
+/// three-lane chain render. Cancel must work on that path too: at each stage
+/// it passes, and in the middle of its own work.
+#[test]
+fn cancel_with_auto_gain_staging_on_leaves_the_folder_untouched() {
+    // Control: the same export, never cancelled, finishes, took the gain
+    // staging render (its receipt line, and none of the plain render's Tail,
+    // SampleRate or Verify stages) and reported progress on the way.
+    let (job, events, _) = gain_staged_export(CancelWhen::Never);
+    assert!(matches!(job.status, JobStatus::Done), "{events:?}");
+    let line = job
+        .measurements
+        .as_ref()
+        .and_then(|m| m.auto_gain_staging_digest.clone())
+        .expect("the gain staging receipt line");
+    assert!(line.starts_with("Auto gain staging: level in"), "{line}");
+    assert_eq!(events[0], "progress 0", "{events:?}");
+    assert_eq!(events[1], "Decode", "{events:?}");
+    for stage in ["Tail", "SampleRate", "Verify"] {
+        assert!(!events.iter().any(|e| e == stage), "{stage}: {events:?}");
+    }
+    let dsp = events.iter().position(|e| e == "Dsp").expect("Dsp stage");
+    let write = events
+        .iter()
+        .position(|e| e == "Write")
+        .expect("Write stage");
+    let mid_render = events[dsp..write]
+        .iter()
+        .filter_map(|e| e.strip_prefix("progress ")?.parse::<f32>().ok())
+        .any(|fraction| (0.2..1.0).contains(&fraction));
+    assert!(mid_render, "no progress inside the render: {events:?}");
+
+    for when in [
+        CancelWhen::Stage(RenderStage::Decode),
+        CancelWhen::Stage(RenderStage::Dsp),
+        CancelWhen::Progress(0.2),
+        CancelWhen::Stage(RenderStage::Write),
+    ] {
+        let (job, events, untouched) = gain_staged_export(when);
+        assert!(
+            matches!(job.status, JobStatus::Cancelled),
+            "{when:?}: {events:?}"
+        );
+        assert_eq!(job.job_id, "job-staged", "{when:?}");
+        assert!(job.output_paths.is_empty(), "{when:?}");
+        assert!(
+            untouched,
+            "{when:?}: the folder must be exactly as before (no output, no temp file,              nothing existing touched)"
+        );
+        if let CancelWhen::Progress(_) = when {
+            // Stopped inside the gain staging render, by its own cancel
+            // checks: it never reported finishing, and the write never began.
+            let furthest = events
+                .iter()
+                .filter_map(|e| e.strip_prefix("progress ")?.parse::<f32>().ok())
+                .fold(0.0_f32, f32::max);
+            assert!(furthest < 1.0, "the render ran to its end: {events:?}");
+            assert!(!events.iter().any(|e| e == "Write"), "{events:?}");
+        }
+    }
+}
+
 #[test]
 fn the_job_is_published_before_the_source_decode() {
     // The first progress event is what tells the interface which job Cancel
