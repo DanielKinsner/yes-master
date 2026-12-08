@@ -9,9 +9,9 @@ for 0.9.5; draft PR
 
 ## Bottom line
 
-On this PC, reopening the app with your eight saved songs now finishes
-analysing them in about **2 seconds instead of about 10**, and the first song
-is ready in a third of a second. Importing a 4-minute song analyses in **0.6 s
+On this PC, opening the app with your eight saved songs now has them all
+analysed **2.3 seconds after you start it instead of 7.5** (timed in the real
+app window), and the first song is ready in 0.7 s instead of 1.7 s. Importing a 4-minute song analyses in **0.6 s
 instead of 2.6 s**. A WAV export of a 4-minute song takes **4.3 s instead of
 6.0 s**, a three-song Album **19.8 s instead of 25.5 s**, and an MP3 export
 **22.8 s instead of 24.9 s**. The wait after each edit with Preview LUFS (and
@@ -34,8 +34,10 @@ same session. "4-minute song" is "It's a coat" (4:05, 44.1 kHz, delivered at
 
 | Wait | Before (0.9.4) | After | Faster |
 | --- | ---: | ---: | ---: |
-| Reopen the app with your 8 saved songs: all analysed | 10.0 s (8.4–10.7) | 2.2 s (1.9–2.5) | 4.6× |
-| … first song ready | 1.9 s (1.3–2.1) | 0.36 s (0.36–0.50) | 5.4× |
+| **Open the app (real window) with your 8 saved songs: all analysed** | 7.47 s (7.42–7.69) | 2.32 s (2.30–2.41) | 3.2× |
+| … first song ready, from launch | 1.74 s (1.73–2.03) | 0.70 s (0.69–0.80) | 2.5× |
+| Same session, the analysis alone (bench) | 10.0 s (8.4–10.7) | 2.2 s (1.9–2.5) | 4.6× |
+| … first song ready (bench) | 1.9 s (1.3–2.1) | 0.36 s (0.36–0.50) | 5.4× |
 | Import one 4-minute song: analysis | 2.6 s (2.1–2.8) | 0.59 s (0.53–0.70) | 4.3× |
 | One Preview LUFS edit, 4-minute song | 4.65 s (3.42–4.87) | 4.36 s (3.66–4.76) | 1.07× |
 | One Preview LUFS edit, Doors Open | 3.66 s (3.27–3.94) | 3.48 s (3.28–3.66) | 1.05× |
@@ -45,7 +47,12 @@ same session. "4-minute song" is "It's a coat" (4:05, 44.1 kHz, delivered at
 | Album, three of your songs (11 min) | 25.5 s (25.0–26.4) | 19.8 s (19.3–20.2) | 1.28× |
 
 Median of the per-round medians, with the fastest and slowest single run in
-brackets. The session restore is your real session (`No Ceiling`, three of
+brackets. The two launch rows are the app itself: release builds of 0.9.4
+(`e22a63f`) and of this branch with the same interface files, started four
+times each, alternating, timed from the start of the process to the app
+log's "analysis batch … finished" line. The bench rows below them call the same
+analysis function without the window; unpinned, they also caught the slower
+efficiency cores more often, hence the higher "before". The session restore is your real session (`No Ceiling`, three of
 its excerpts, `The Machine Restocks on Friday.mp3`, `All Mine`, "It's a coat",
 an ElevenLabs file); an earlier, quieter set of runs read 7.3–7.5 s before and
 2.0 s after. The Album songs are the three private fixtures (Doors Open, Lay the
@@ -54,7 +61,7 @@ Money on the Desk, So Ouch...).
 First Mastered playback and the Original/Mastered switch were already short
 and were not changed: playback starts from the decoded song (kept from the
 "prewarm" when the song is selected) and the loudness measurement runs in the
-background. Opening the app in its window was not timed (see "Not checked").
+background. They were not timed (see "Not checked").
 
 ## Where the time went
 
@@ -279,11 +286,13 @@ delivered MP3.
 
 ## Not checked
 
-- **Opening the app in its window, and first playback, were not timed.**
-  The PC was shared with the 0.9.4 release checks, which use the same
-  autosave file, so the app window was never started. The launch row above
-  is the restored session's analysis, which the app log showed taking 7–13 s
-  at launch; the bench calls the same function the app calls.
+- **First playback and the Original/Mastered switch were not timed**, and
+  nothing was clicked in the window: the launch runs only opened the app with
+  the saved session and closed it. The installed app (public 0.9.3) was not
+  touched; `session.json` was copied aside before each launch and put back
+  after (SHA-256 `4961593f…` before and after).
+- **Launch on a small machine** was not timed in the window: the app's thread
+  budget cannot be capped outside the test builds, by design.
 - **Nothing by ear.** The exactness tests and the export comparison show
   the output is unchanged, so no listening check applies to these changes.
   The MP3 option *would* change sound and has not been listened to.
@@ -313,6 +322,11 @@ delivered MP3.
   Python job using about one core); anything that looked off was re-run.
 - No leftover `cargo` or test processes were running during the final
   timing (checked before it started).
+- Launch: `src-tauri/target/release/yes-master.exe` built by `cargo build
+  --release` from this branch (`791dcd5`) and from a temporary checkout of
+  `e22a63f`, both embedding the same `npm run build` interface, started with
+  no other copy running, closed after the log's "finished" line; each run
+  wrote no warnings or errors to the log.
 - Small machines: the bench process pinned with a processor-affinity mask to
   logical processors 0–3 or 0–7 (P-core pairs on this i9-12900K) plus the
   test-only `YES_MASTER_LOGICAL_CORES` override, so the offline budget is 2

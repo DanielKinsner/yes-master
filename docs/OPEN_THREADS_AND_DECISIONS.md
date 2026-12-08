@@ -11,8 +11,10 @@
 > the dynamics stage skips the per-sample logarithm for a compressor band
 > provably below its knee, the per-frame saturation divisor and zero meter
 > updates. The web demo was rebuilt with a no-spare-threads stand-in.
-> Release builds, office PC, old and new alternating: reopening the 8-song
-> session 10.0 -> 2.2 s (first song ready 1.9 -> 0.36 s); importing a
+> Release builds, office PC, old and new alternating: opening the app (real
+> window) with the 8-song session, all analysed 7.47 -> 2.32 s from launch
+> (first song ready 1.74 -> 0.70 s); the same analysis on the bench 10.0 ->
+> 2.2 s; importing a
 > 4-minute song 2.6 -> 0.6 s; WAV export 6.0 -> 4.3 s (Doors Open 5.3 ->
 > 3.6 s); MP3 320 export 24.9 -> 22.8 s; a three-song Album 25.5 -> 19.8 s;
 > a Preview LUFS edit 4.65 -> 4.36 s. Pinned to 4 logical cores: session
@@ -27,7 +29,7 @@
 > 15.3 s of a 4-minute 320 kbps export; quality 2 is 6.7 s; changes MP3
 > files only), recommended (b) quality 2. **Next candidate:** export reuses
 > the audition's stored render and measurement (WAV export about 4 s -> 1 s
-> after listening). Not checked: the app window and launch, first playback,
+> after listening). Not checked: first playback and switching in the window,
 > by ear, Mac, installed build. See the
 > [review](reviews/2026-12-08-speed-hunt.md).
 
