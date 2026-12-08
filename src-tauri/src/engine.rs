@@ -1685,7 +1685,9 @@ pub(crate) fn render_chain_offline(
     );
     drop(workers);
     if !completed {
-        return Err((started.get().saturating_sub(1) as f32 / blocks as f32).min(1.0));
+        // `started` counts the blocks the stages finished before the check
+        // that stopped the render, as the old loop's `processed` fraction did.
+        return Err((started.get() as f32 / blocks as f32).min(1.0));
     }
     (progress.borrow_mut())(1.0);
     Ok(())
