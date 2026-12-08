@@ -160,7 +160,9 @@ Lanes on this branch (office PC, Rust 1.100.0 toolchain):
   differences against `docs/reviews/evidence/2026-12-01-beta-fixes/export-baseline.json`
   and against 0.9.4's run; the comparator's controls pass. Every Track
   format, the Album in WAV/FLAC/Ogg and the analysis results are covered. See
-  `docs/reviews/evidence/2026-12-08-speed-hunt/`.
+  `docs/reviews/evidence/2026-12-08-speed-hunt/`. That run (`299f2bb`) came
+  before the last engine fix; the release session re-ran the harness on the
+  head (`fe4a076`, `export-fe4a076.json`): 987 fields, 0 differences again.
 - Landing gains: every Preview LUFS edit timed for this review landed on the
   same file and device gain, bit for bit, in both builds (144 timed edits at
   24, 8 and 4 cores; each song and Intensity has exactly one file-gain and one

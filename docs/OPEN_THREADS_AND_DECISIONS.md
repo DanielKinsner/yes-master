@@ -23,7 +23,8 @@
 > Evidence: new exactness regressions against verbatim copies of the old
 > code; fmt and strict clippy; fixture lane with Doors Open (763 passed, 0
 > failed); export-identity harness 987 fields, 0 differences against the
-> baseline and against 0.9.4; landing gains bit-identical on every timed
+> baseline and against 0.9.4, on `299f2bb` and again on the head `fe4a076`
+> (run by the release session, `export-fe4a076.json`); landing gains bit-identical on every timed
 > edit; iPhone (46) and Android (26, arm64 check) bridges; `npm test` 1,100; demo engine rebuilt (54). Small machines imitated by pinning to 4 and 8
 > logical cores. **Open for the owner:** MP3 speed (LAME quality 0 today,
 > 15.3 s of a 4-minute 320 kbps export; quality 2 is 6.7 s; changes MP3
