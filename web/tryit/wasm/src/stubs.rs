@@ -4,6 +4,8 @@
 //! this crate does not use — the worker hands the already-decoded PCM to the
 //! per-stage `analyze_*` functions instead. `mp3::delivery_rate` is reachable
 //! only from `ExportEncoding::delivery_rate`, which the browser never calls.
+//! `peak_meter::lease_offline_workers` is likewise reached only from that
+//! path-based entry point; the browser has no spare threads to lend.
 pub mod decode {
     use crate::types::{CommandError, CommandResult};
     use std::path::Path;
@@ -35,5 +37,17 @@ pub mod mp3 {
         } else {
             48_000
         }
+    }
+}
+pub mod peak_meter {
+    /// The browser analyses on one thread: no spare offline workers.
+    pub struct OfflineWorkers;
+    impl OfflineWorkers {
+        pub fn extra(&self) -> usize {
+            0
+        }
+    }
+    pub fn lease_offline_workers(_wanted: usize) -> OfflineWorkers {
+        OfflineWorkers
     }
 }

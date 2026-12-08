@@ -440,6 +440,13 @@ fn measure_with_cache(
 #[path = "preparation_bench.rs"]
 mod bench;
 
+/// The preparation bench's settings (Universal, Streaming Universal
+/// delivery) for the speed benches in `crate::speed_bench`.
+#[cfg(test)]
+pub(crate) fn bench_settings_for_speed(intensity: f32) -> MasteringSettings {
+    bench::bench_settings(intensity, None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

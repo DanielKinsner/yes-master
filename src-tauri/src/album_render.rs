@@ -900,28 +900,29 @@ pub fn render_album_plan_staged(
             let channels_usize = source_channel_count as usize;
             let mut chain =
                 crate::dsp::MasteringChain::new(pcm.sample_rate, channels_usize, &shadowed);
-            const CHUNK_FRAMES: usize = 4096;
-            let chunk_samples = CHUNK_FRAMES * channels_usize;
-            let track_total = samples.len();
-            let mut processed = 0;
             let t_chain = std::time::Instant::now();
-            while processed < track_total {
-                if render_cancelled(cancel_flag) {
-                    return Err(CommandError::Other("album render cancelled".to_string()));
-                }
-                let end = (processed + chunk_samples).min(track_total);
-                chain.process_interleaved(&mut samples[processed..end], channels_usize);
-                processed = end;
-                if let Some(cb) = on_progress {
-                    let within_track = processed as f32 / track_total.max(1) as f32;
-                    let overall = ((i as f32 + within_track) / total_tracks.max(1) as f32).min(1.0);
-                    // ≥1% throttle (F9) — the final 1.0 is emitted once after
-                    // pass 2, so no terminal event is lost to the threshold.
-                    if overall - last_emitted_overall >= 0.01 {
-                        last_emitted_overall = overall;
-                        cb(overall);
+            // Speed hunt 2026-12-08: the threaded offline render Track export
+            // and the Preview LUFS render use; bit-identical to one thread.
+            let rendered = crate::engine::render_chain_offline(
+                &mut chain,
+                &mut samples,
+                channels_usize,
+                cancel_flag,
+                |within_track| {
+                    if let Some(cb) = on_progress {
+                        let overall =
+                            ((i as f32 + within_track) / total_tracks.max(1) as f32).min(1.0);
+                        // ≥1% throttle (F9) — the final 1.0 is emitted once after
+                        // pass 2, so no terminal event is lost to the threshold.
+                        if overall - last_emitted_overall >= 0.01 {
+                            last_emitted_overall = overall;
+                            cb(overall);
+                        }
                     }
-                }
+                },
+            );
+            if rendered.is_err() {
+                return Err(CommandError::Other("album render cancelled".to_string()));
             }
             // RS-09 fix (2026-07-03): drain the limiter's lookahead so each
             // album track keeps its final ~3 ms and stays sample-aligned —

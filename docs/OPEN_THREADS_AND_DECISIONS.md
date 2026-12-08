@@ -1,5 +1,39 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-12-08 — Speed hunt for 0.9.5: analysis, export, Album and the
+> dynamics stage are faster; every sample and number unchanged (branch
+> `claude/quizzical-bhaskara-475d02`, draft PR [#65](https://github.com/DanielKinsner/yes-master/pull/65), not merged).** Owner
+> request after trying 0.9.4: make things faster. Measured first: the
+> waits, stage by stage, on release builds. Three exact changes: analysis
+> runs the whole-song FFT once for both tonal readings (it ran twice) and its
+> independent measurements side by side on spare threads; Track and Album
+> export render the chain on the three-lane render Preview LUFS already used;
+> the dynamics stage skips the per-sample logarithm for a compressor band
+> provably below its knee, the per-frame saturation divisor and zero meter
+> updates. The web demo was rebuilt with a no-spare-threads stand-in.
+> Release builds, office PC, old and new alternating: opening the app (real
+> window) with the 8-song session, all analysed 7.47 -> 2.32 s from launch
+> (first song ready 1.74 -> 0.70 s); the same analysis on the bench 10.0 ->
+> 2.2 s; importing a
+> 4-minute song 2.6 -> 0.6 s; WAV export 6.0 -> 4.3 s (Doors Open 5.3 ->
+> 3.6 s); MP3 320 export 24.9 -> 22.8 s; a three-song Album 25.5 -> 19.8 s;
+> a Preview LUFS edit 4.65 -> 4.36 s. Pinned to 4 logical cores: session
+> 7.1 -> 4.0 s, WAV export 7.5 -> 6.8 s, Album 36.7 -> 34.8 s, Preview LUFS
+> unchanged within noise (bounded by the true-peak measurement).
+> Evidence: new exactness regressions against verbatim copies of the old
+> code; fmt and strict clippy; fixture lane with Doors Open (763 passed, 0
+> failed); export-identity harness 987 fields, 0 differences against the
+> baseline and against 0.9.4, on `299f2bb` and again on the head `fe4a076`
+> (run by the release session, `export-fe4a076.json`); landing gains bit-identical on every timed
+> edit; iPhone (46) and Android (26, arm64 check) bridges; `npm test` 1,100; demo engine rebuilt (54). Small machines imitated by pinning to 4 and 8
+> logical cores. **Open for the owner:** MP3 speed (LAME quality 0 today,
+> 15.3 s of a 4-minute 320 kbps export; quality 2 is 6.7 s; changes MP3
+> files only), recommended (b) quality 2. **Next candidate:** export reuses
+> the audition's stored render and measurement (WAV export about 4 s -> 1 s
+> after listening). Not checked: first playback and switching in the window,
+> by ear, Mac, installed build. See the
+> [review](reviews/2026-12-08-speed-hunt.md).
+
 > **2026-12-08 — The website offers 0.9.4.** On the owner's word ("Yes,
 > update site", 2026-12-07), `RELEASE_TAG` and `RELEASE_METADATA` in
 > `src/landing/release-config.ts` now describe the published

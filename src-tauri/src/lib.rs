@@ -30,6 +30,8 @@ pub mod settings;
 pub mod sources;
 pub mod spectrum;
 #[cfg(test)]
+mod speed_bench;
+#[cfg(test)]
 mod test_allocations;
 pub mod types;
 pub mod wav_writer;
