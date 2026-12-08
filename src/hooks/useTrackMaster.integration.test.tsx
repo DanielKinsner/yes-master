@@ -6410,6 +6410,125 @@ describe("Smart Match (plan Slice 7)", () => {
     });
   });
 
+  // Merge of the release line (2026-12-08): a pick also belongs to the project
+  // it started in (repair R3's project identity). Two saved copies of one
+  // project share their song IDs, so the per-song request number and "the ID
+  // exists" are not enough to keep an old project's pick out of the new one.
+  describe("a pick stays in the project it started in", () => {
+    async function openCopy(
+      harness: Awaited<ReturnType<typeof importWithProfile>>,
+      track: ImportedTrack,
+    ) {
+      mocks.open.mockResolvedValueOnce("C:/projects/copy.ams.json");
+      mocks.api.loadProject.mockResolvedValueOnce(makeProjectState(track));
+      await act(async () => {
+        await harness.current().openProjectFromDisk();
+      });
+      await waitFor(() => {
+        expect(harness.current().projectFile).toBe("C:/projects/copy.ams.json");
+        expect(harness.current().selectedTrackId).toBe(track.id);
+        expect(harness.current().selectedAnalysis).not.toBeNull();
+      });
+    }
+
+    it("drops a measured pick when another project with the same song ID was opened meanwhile", async () => {
+      answerReadouts();
+      const harness = await importWithProfile("sm-shared");
+      const track = harness.current().tracks[0];
+      const measurement = deferred<SmartMatchReferenceMeasurement>();
+      mocks.open.mockResolvedValueOnce("C:/refs/Reference A.wav");
+      mocks.api.measureSmartMatchReference.mockReturnValueOnce(measurement.promise);
+      let pick: Promise<void> | undefined;
+      await act(async () => {
+        pick = harness.current().chooseSmartMatchReference();
+      });
+      await waitFor(() => expect(harness.current().smartMatch.measuring).toBe(true));
+
+      await openCopy(harness, track);
+      // The new project is not measuring anything, though its song has the ID
+      // of the one the old pick was started on.
+      expect(harness.current().smartMatch.measuring).toBe(false);
+      expect(harness.current().smartMatch.state).toBe("no_reference");
+
+      await act(async () => {
+        measurement.resolve(measured(REF_A));
+        await pick;
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(harness.current().selectedSettings.advanced.smart_match).toBeUndefined();
+      expect(harness.current().smartMatch.state).toBe("no_reference");
+      expect(harness.current().smartMatch.measuring).toBe(false);
+      // Nothing was written into the opened project: it still reads as saved,
+      // and there is no edit to undo.
+      expect(harness.current().isUnsaved).toBe(false);
+      expect(harness.current().canUndo).toBe(false);
+      await act(async () => harness.root.unmount());
+    });
+
+    it("shows no refusal from the old project's pick in the new project", async () => {
+      answerReadouts();
+      const harness = await importWithProfile("sm-shared-refused");
+      const track = harness.current().tracks[0];
+      const measurement = deferred<SmartMatchReferenceMeasurement>();
+      mocks.open.mockResolvedValueOnce("C:/refs/short.wav");
+      mocks.api.measureSmartMatchReference.mockReturnValueOnce(measurement.promise);
+      let pick: Promise<void> | undefined;
+      await act(async () => {
+        pick = harness.current().chooseSmartMatchReference();
+      });
+      await waitFor(() => expect(harness.current().smartMatch.measuring).toBe(true));
+
+      await openCopy(harness, track);
+      await act(async () => {
+        measurement.resolve({ status: "refused", reason: "too_short" });
+        await pick;
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(harness.current().smartMatch.state).toBe("no_reference");
+      expect(harness.current().smartMatch.line).toBe(
+        "Pick a song you want this track to sit next to.",
+      );
+      expect(harness.current().selectedSettings.advanced.smart_match).toBeUndefined();
+      await act(async () => harness.root.unmount());
+    });
+
+    it("measures nothing when the project was replaced while the file dialog was open", async () => {
+      answerReadouts();
+      const harness = await importWithProfile("sm-shared-dialog");
+      const track = harness.current().tracks[0];
+      const dialog = deferred<string | null>();
+      mocks.open.mockReturnValueOnce(dialog.promise);
+      let pick: Promise<void> | undefined;
+      await act(async () => {
+        pick = harness.current().chooseSmartMatchReference();
+      });
+
+      await openCopy(harness, track);
+      await act(async () => {
+        dialog.resolve("C:/refs/Reference A.wav");
+        await pick;
+      });
+      expect(mocks.api.measureSmartMatchReference).not.toHaveBeenCalled();
+      expect(harness.current().smartMatch.measuring).toBe(false);
+      expect(harness.current().selectedSettings.advanced.smart_match).toBeUndefined();
+      await act(async () => harness.root.unmount());
+    });
+
+    it("still lands a pick made in the project that is open", async () => {
+      answerReadouts();
+      const harness = await importWithProfile("sm-shared-after");
+      const track = harness.current().tracks[0];
+      await openCopy(harness, track);
+      await pickReference(harness, REF_B);
+      expect(harness.current().selectedSettings.advanced.smart_match?.reference).toEqual(REF_B);
+      await act(async () => harness.root.unmount());
+    });
+  });
+
   it("keeps the previous reference when a pick is refused, and says why", async () => {
     answerReadouts();
     const harness = await importWithProfile("sm-refuse");

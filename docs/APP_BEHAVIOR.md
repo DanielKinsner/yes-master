@@ -256,7 +256,11 @@ picks a reference song) replaces it. What it is and its limits are in
   measured; a pick on another song does not. A pick belongs to the song it
   was started for: it lands in that song's own Track settings even if Album
   is showing by then (never in the Album settings), and is dropped if the
-  song was removed meanwhile. A refused or
+  song was removed meanwhile. A pick also belongs to the project it was
+  started in: if another project is opened, or a new one started, while
+  the file is being chosen or measured, nothing is measured or applied
+  there, even when the other project has a song with the same ID (two
+  saved copies of one project). A refused or
   unreadable file keeps the previous reference, and the line says why
   ("That file can't be used as a reference: …") until the next pick, switch
   or removal.

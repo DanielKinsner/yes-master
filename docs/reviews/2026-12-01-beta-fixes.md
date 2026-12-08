@@ -1432,6 +1432,8 @@ adoption). Line numbers are at the sweep commit.
 | 53 | 3431 | openProjectFromDisk | open dialog | "Open project canceled." | none needed (claims no request; the note is the user's answer) |
 | 54 | 3455 | openProjectFromDisk | project read | adoption or error | R (R3, R8) |
 | 55 | 3471 | openProjectFromDisk | adoption | feedback | A (`recovery.superseded`) |
+| 56 | (merge) | chooseSmartMatchReference | reference file dialog | the measurement dispatch, "measuring" mark, error | **fixed at the merge: C** |
+| 57 | (merge) | chooseSmartMatchReference | reference measurement | the song's Smart Match reference (a settings edit), refusal line | **fixed at the merge: C** (the per-song request number and "the song id exists" passed for a reused id) |
 | App 1 | 126 | audio outputs: refresh | device list | device list (app-wide) | none needed |
 | App 2 to 7 | 142 to 198 | audio outputs: apply, choose | device set and list | device list, messages (app-wide) | none needed |
 | App 8 | 771 | Back to Standard: Save as preset | preset save | **resets the selected track's settings, switches view** | **fixed: C** (via the hook's exposed `captureProject`) |
@@ -1459,8 +1461,25 @@ takes `captureProject()` at the click and goes ahead only if the save
 succeeded and that project is still the one open. Counts now: 55 in the
 hook, 13 in App (the pin is updated). `newProject` waits on nothing.
 
+**Feature stack merge update (2026-12-08, rows 56 and 57).** Merging Smart
+Match, auto gain staging and the Advanced layout brought one new async
+action into the hook, `chooseSmartMatchReference`, with two waits. It
+checked only a per-song request number and that the song id still existed,
+so a pick started in one project could land in another project sharing the
+id (two saved copies of one project). It now takes `captureProject()` when
+the pick starts and checks it after each wait: a pick whose project was
+replaced measures nothing and writes nothing. Adoption also drops the old
+project's Smart Match marks and readouts (the "measuring" mark, a refusal
+line, the last Smart Match and auto gain staging readouts), which are kept
+by song id. Tests: four in `useTrackMaster.integration.test.tsx` ("a pick
+stays in the project it started in"), three of them failing before the
+guard. Counts now: 57 in the hook, 13 in App (the pin is updated). The
+auto gain staging and Smart Match readouts are promise callbacks under an
+effect's `active` flag (E), like the existing readout fetches.
+
 **Totals.** Waits listed: 67 (`await`: 55 in the hook, 12 in App) plus the
-promise callbacks above. Already guarded: 28 in the hook. Fixed: 19 in the
+promise callbacks above (at the sweep commit; 70 after the two updates
+above and the merge). Already guarded: 28 in the hook. Fixed: 19 in the
 hook (5 in the case commit, 14 in the sweep), 1 in App, and 1 promise
 callback (the live chain). Needing none: 8 in the hook, 11 in App.
 

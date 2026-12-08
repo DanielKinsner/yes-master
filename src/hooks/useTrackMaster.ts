@@ -1298,6 +1298,17 @@ export function useTrackMaster() {
       setCompressionPlan(null);
       setAlbumPlanPreview(null);
       setError(null);
+      // Smart Match and auto gain staging keep their per-song state by song
+      // ID alone, and two saved copies of one project share their IDs: none
+      // of it belongs to the project being adopted. A reference pick still
+      // being measured is dropped by its own project check (see
+      // `chooseSmartMatchReference`); here its "measuring" mark, a refusal
+      // line and the last readouts go with the old project.
+      smartMatchPickBySong.current.clear();
+      setSmartMatchMeasuring(new Set());
+      setSmartMatchRefusal(null);
+      setLastSmartMatchReadout(null);
+      setAutoGainStagingReadout(null);
       // The backend's per-track source profiles: a repeated track id must not
       // inherit the old one. Synchronous commands, awaited so they land before
       // the new project's analysis can store fresh profiles.
@@ -1929,10 +1940,14 @@ export function useTrackMaster() {
   // measured; a pick on another song does not (V8). A refused or failed pick
   // leaves the previous reference in place. A pick lands in the song's own
   // Track settings whatever mode shows by then, never the Album settings,
-  // and is dropped if the song was removed meanwhile (V8).
+  // and is dropped if the song was removed meanwhile (V8). A pick also
+  // belongs to the project it started in (repair R3): the song ID alone
+  // cannot tell two saved copies of one project apart, so a pick whose
+  // project was replaced measures nothing and lands nowhere.
   const chooseSmartMatchReference = useCallback(async () => {
     const trackId = selectedTrackId;
     if (!trackId || mode === "album") return;
+    const inItsProject = captureProject();
     let path: string | null;
     try {
       const selected = await open({
@@ -1942,10 +1957,10 @@ export function useTrackMaster() {
       });
       path = Array.isArray(selected) ? selected[0] ?? null : selected;
     } catch (err) {
-      setError(messageOf(err));
+      if (inItsProject()) setError(messageOf(err));
       return;
     }
-    if (!path) return;
+    if (!path || !inItsProject()) return;
     const req = ++smartMatchPickSeq.current;
     smartMatchPickBySong.current.set(trackId, req);
     setSmartMatchRefusal(null);
@@ -1956,6 +1971,10 @@ export function useTrackMaster() {
     } catch {
       result = { status: "refused", reason: "unreadable" };
     }
+    // The project was replaced while the reference was measured: adoption
+    // already cleared this pick's marks, and nothing of it reaches the new
+    // project, even a song there with the same ID.
+    if (!inItsProject()) return;
     if (smartMatchPickBySong.current.get(trackId) !== req) return;
     smartMatchPickBySong.current.delete(trackId);
     setSmartMatchMeasuring((prev) => withoutTrack(prev, trackId));
@@ -1970,7 +1989,7 @@ export function useTrackMaster() {
     } else {
       setSmartMatchRefusal({ trackId, reason: result.reason });
     }
-  }, [selectedTrackId, mode]);
+  }, [selectedTrackId, mode, captureProject]);
 
   // Auto gain staging (Beta): the switch and the Loudness priority are
   // Advanced settings; Album renders keep the feature inert.
