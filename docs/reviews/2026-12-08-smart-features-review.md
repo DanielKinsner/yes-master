@@ -58,6 +58,12 @@ evidence unless it says "measured".
 
 ## 1. Fix before release
 
+**Done 2026-12-08** (owner: "go with A but lets follow up immediately with
+everything else"): `dsp-2` and both copy lines below, with the re-bounce fix.
+The step was measured (1.2 to 1.3 dB on two real songs, 2.7 to 3.6 dB on a
+quiet synthetic one) and is now 0.00 dB. See
+[2026-12-08-smart-features-fix-set.md](2026-12-08-smart-features-fix-set.md).
+
 | ID | What you'd notice | Why | Fix |
 | --- | --- | --- | --- |
 | `dsp-2` | The first switch-on of Auto gain staging on a song: the sound jumps louder (mix with headroom) or quieter (hot mix) for about a second, or many seconds on `Reach target` or a long, quiet song, then settles. That is exactly the A/B moment. Audition only; exports are untouched. | While no measured answer exists, the app applies the song's "level in" at once but keeps the old limiter drive and drops any boost from the preview level (`gain_staging_live.rs:290-316`, `audio.rs:2011-2013`). On "It's a coat", level in is exactly 0 by design, so the test `the_reference_song_switches_on_without_a_level_step` cannot see it. No other song is tested. Size is estimated from the formula (roughly 1.5 to 4 dB) and not measured. | Small. Hold the previous gains, level in included, until the fast estimate arrives, then apply level in and drive together. Add a regression on a song whose level in is not 0, and measure the step once before and after. |

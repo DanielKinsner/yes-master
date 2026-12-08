@@ -91,7 +91,7 @@ characters and available in full on hover or focus.
 
 | State | Controls shown | Line shown |
 | --- | --- | --- |
-| No reference | `Choose reference…` | `Pick a song you want this track to sit next to.` |
+| No reference | `Choose reference…` | `Pick a song you want this track to sit next to.` In Standard, on a second line (added 2026-12-08, owner-approved as worded, the review's `product-2`): `Matches tone. Loudness stays at your Loudness choice.` |
 | Measuring the reference | (busy) | `Listening to your reference…` |
 | On, track analysis not ready | name, switch, `Change…`, remove | `Listening to your track…` |
 | On, correction applied | same | `Matching "<name>": cleared 1.2 dB of mud, added 0.8 dB of air.` |

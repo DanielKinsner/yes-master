@@ -236,6 +236,12 @@ picks a reference song) replaces it. What it is and its limits are in
 (`docs/plans/2026-11-24-smart-match-execution-plan.md`).
 
 - **Where.** Standard shows one row in the right column under Loudness.
+  Under the invitation ("Pick a song you want this track to sit next to.")
+  Standard adds, on its own line, "Matches tone. Loudness stays at your
+  Loudness choice." (2026-12-08, owner-approved wording): the row sits in
+  the Loudness step, and it matches tone only. The two lines are the row's
+  existing two-line budget; after a pick the line names the tone moves
+  itself and the note is not shown.
   Advanced keeps it out of the right rail (advanced layout plan, 2026-11-30):
   a header control in the Equalizer header, between the `EQUALIZER` label
   and the reset button, opens a popover that holds the same row, the six-band strip,
@@ -369,6 +375,18 @@ plan's locked copy
   number share one header row, the number a size smaller, to make that line's
   room. Where the Equalizer has width to spare beyond a 280 px plot, the
   block widens to 240 px. Standard shows nothing new.
+- **The compare-by-ear hint** (2026-12-08, owner-approved wording). While the
+  switch is working (measuring, refining or a settled line) and
+  `Preview LUFS` is off, a second line under the status line reads "To
+  compare by ear, turn on Preview LUFS." (with it off, the switch-off
+  version plays louder). It never takes a line the status line needs and
+  never grows the deck: it is drawn when a whole line is left over, counted
+  against a two-line status so it does not appear while measuring and then
+  vanish. Measured: drawn at 1440x900, 1680x971, 1920x1020 and taller, and
+  2560x1361; not at 1360x740, 1600x860, 1760x990, or 1920x1001 and shorter.
+  Where it is not drawn it is in the row's tooltip, which then opens on
+  pointing at or focusing the switch, and it describes the switch for
+  assistive technology.
 - **The line.** It is built from the backend's readout:
   - off: "Sets the level for this song automatically, so it is limited only
     as much as your loudness needs.";
@@ -396,9 +414,14 @@ plan's locked copy
     Master, not Album renders."
 
   Numbers have one decimal place and a real minus sign.
-- **Audition.** After a settings change, level in applies at once (from the
-  analysis) and the limiter drive holds; it never rises on a value left over
-  from different settings.
+- **Audition.** After a settings change, and when the switch is turned on,
+  the chain keeps the gains it applies now, level in and limiter drive alike,
+  until a verified result arrives; level in and the drive then change
+  together (2026-12-08; before, level in applied at once, which stepped the
+  level on the first switch-on of every song whose level in is not 0).
+  Nothing rises on a value left over from different settings. The chain that
+  plays while pending is the chain that was playing, so its preview level
+  and Volume Match stay exactly as they were.
   - **Clean:** the preview worker then plays a fast estimate of the gains for
     these settings (Slice 8: the export's search on parallel chunks, with
     its final check emulated from the lowpass half of the qualified peak

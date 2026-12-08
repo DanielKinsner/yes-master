@@ -33,3 +33,22 @@ the same file checksum, decoded-audio checksum and reported measurements
 after the re-bounce fix as before it and as on `main`. The harness renders
 through the engine directly and replaces no file, so it does not exercise
 the fix itself; `src-tauri/tests/source_rebounce.rs` does.
+
+## `export-c64292c.json`
+
+The same harness, command, encoder and fixtures on the same branch at
+`c64292c` (build stamp `c64292c`, no `+`): the whole 0.9.5 fix set, that is
+the re-bounce fix, the first switch-on fix (which changes the key of the
+audition caches and what plays while a measurement is pending) and the two
+copy lines. Engine source unchanged after `7d74032`; nothing but documents
+and one test file changed after `c64292c`. 1 passed, 611 seconds.
+
+Compared from `../2026-12-01-beta-fixes/` with `compare_baseline.py`
+against `export-bbf2d82.json`, `export-f27cdd6.json`, `main`'s
+`export-fe4a076.json` and `export-baseline.json`: `compared 987 fields; 0
+differences`, exit 0, for all four; `check_comparator.py` passed its four
+controls in the same session.
+
+Evidence for `docs/reviews/2026-12-08-smart-features-fix-set.md`. As above,
+the harness has both features off and exercises neither fix; it shows that
+nothing else moved.

@@ -1,48 +1,79 @@
 # YES Master — Open Threads & Owner Decisions
 
-> **2026-12-08 — A mix bounced over the same file is now noticed. On the
-> smart-features branch, owner-approved for 0.9.5; not merged to `main`.**
-> Asked "Fix the re-bounce level mismatch before 0.9.5 goes public?", the
-> owner answered **"Yes, fix it first"**
-> ([note and hand test](reviews/2026-12-08-rebounce-fix.md)). No version
-> change, release or deployment.
+> **2026-12-08 — The 0.9.5 fix set on the smart features is on the branch:
+> the re-bounce fix, the first switch-on level step and two copy lines. Not
+> merged to `main`.** Owner decisions, both 2026-12-08. Asked "Fix the
+> re-bounce level mismatch before 0.9.5 goes public?": **"Yes, fix it
+> first"**. On the scope of 0.9.5, after reading the read-only review:
+> **"go with A but lets follow up immediately with everything else."**
+> Option A is the merge, the re-bounce fix including the Smart Match side,
+> the level-jump fix and the two wording lines
+> ([fix set note, hand test and the order for the rest](reviews/2026-12-08-smart-features-fix-set.md);
+> [re-bounce note](reviews/2026-12-08-rebounce-fix.md)). No version change,
+> release or deployment.
 >
-> - **What was wrong.** An analysis was filed under the song's ID only;
->   nothing recorded which version of the file it had measured. After a
->   bounce over the same name, the old mix's loudness, peak and tone profile
+> - **A mix bounced over the same file** (`440efdb` engine; `b0c19e5`,
+>   `987160f`, `bbf2d82` app). An analysis was filed under the song's ID
+>   only; nothing recorded which version of the file it had measured. After
+>   a bounce over the same name the old mix's loudness, peak and tone profile
 >   kept being applied until a manual Re-analyze: Auto gain staging's level
->   in during playback (and, for a song first analysed while silent, "not
->   enough audio", the review bot's lead on pull request #67), Smart Match's
+>   in during playback (and "not enough audio" for a song first analysed
+>   while silent, the review bot's lead on pull request #67), Smart Match's
 >   and Adapt's tone moves in playback **and in the export** (the review's
->   `dsp-1`), and a paused song resumed the old audio.
-> - **The fix** (`440efdb` engine; `b0c19e5`, `987160f`, `bbf2d82` app).
->   Each analysis is stamped with the file version it measured (path and
->   modification time). The app asks the engine which songs changed when
->   the window becomes active again, before a play and before an export,
->   and analyses those again as Re-analyze does. The engine holds a second
->   lock: Auto gain staging never applies an analysed level to another
->   version of the file, and a Track render of a changed file analyses it
->   again for that render. No saved-project format changed.
-> - **Proof.** Seventeen new regressions (six engine, on real files written
->   over on disk; eleven app), fifteen of them failing with the check
->   switched off and two pinning what must not change. `cargo fmt`, strict
->   clippy, both fixture lanes (928 passed, 0 failed, in each), `npm test`
->   (1,275), `npm run verify:headless`. Export identity with both features
->   off at `bbf2d82`: 987 fields, 0 differences against this branch's
->   earlier record, `main`'s and the beta-fixes baseline.
-> - **Branch.** `claude/loving-raman-8a1bf0` now also holds the release
->   branch (`435dbaa`, merged in at `c7c3261`; it could not fast-forward,
->   because it also carries the review note `8486e83`). An unsigned Windows
+>   `dsp-1`), and a paused song resumed the old audio. Now each analysis is
+>   stamped with the file version it measured; the app asks the engine which
+>   songs changed when the window becomes active, before a play and before
+>   an export, and analyses those again; and the engine never applies an
+>   analysed level, or at export a tone profile, to another version. No
+>   saved-project format changed.
+> - **The first switch-on of Auto gain staging** (`7d74032`, the review's
+>   `dsp-2`). It stepped the level before anything was measured, on every
+>   song whose level in is not 0: level in applied at once with no drive,
+>   and the audition caches missed for a chain that had not changed, which
+>   dropped the preview-level boost that was playing. Measured: +1.23 dB on
+>   "Doors Open", −1.27 dB on `funk.wav`, 0.00 on the reference song (whose
+>   level in is 0, so its tests could not see it). Now 0.00: while pending
+>   the chain keeps the gains it plays, and level in and the drive arrive
+>   together with a verified result. **Contract rule 8 is amended** (plan
+>   deviation 70).
+> - **Two copy lines, approved as worded** (`c64292c`). Standard's Smart
+>   Match adds "Matches tone. Loudness stays at your Loudness choice." under
+>   the invitation. Advanced's Auto gain staging adds "To compare by ear,
+>   turn on Preview LUFS." under the numbers while the switch is on and
+>   `Preview LUFS` is off.
+> - **Owner choice, open.** The gain staging block has a fixed height. The
+>   hint is drawn where a whole line is free (1440×900, 1680×971, 1920×1020
+>   and taller) and is in the row's tooltip in shorter windows, which
+>   includes a maximised window on a 1080p screen (about 1920×1000). Kept as
+>   built unless the owner picks otherwise: (A, recommended) as built; (B)
+>   always draw it and let the numbers shorten to one line there; (C) move
+>   it beside the `Preview LUFS` checkbox, with its own layout pass.
+> - **Proof.** New regressions: seven engine tests on re-bounced files and
+>   two on the first switch-on, eleven app tests on the re-bounce and the
+>   copy-line tests; each fix removed in turn fails its tests. `cargo fmt`,
+>   strict clippy, both fixture lanes (930 passed, 0 failed, in each), `npm
+>   test` (1,279), `npm run verify:headless`. Export identity with both
+>   features off at `c64292c`: 987 fields, 0 differences against this
+>   branch's earlier records and `main`'s.
+> - **Branch.** `claude/loving-raman-8a1bf0` also holds the release branch
+>   (`435dbaa`, merged in at `c7c3261`; it could not fast-forward, because
+>   it also carries the review note `8486e83`). An unsigned Windows
 >   installer is built from the branch head for the hand test; the release
 >   session installs it.
-> - **Open.** The owner's hand test of this fix (steps in the note). CI has
->   not run on it (no pull request while #67 is in flight). Not watched in
->   the installed window: that the app hears "the window is active again";
->   Play and Export check for themselves. Not part of this change: the
->   review's `dsp-2` (the level step on the first switch-on) and its two
->   copy lines. Listed, not fixed: a bounce of a different length keeps the
->   old length in the list and on the time ruler (as after reopening a
->   project, in 0.9.4 too).
+> - **Open.** The owner's hand test of the three parts (steps in the fix
+>   set note). CI has not run on this fix set (no pull request while #67 is
+>   in flight). Not watched in the installed window: that the app hears
+>   "the window is active again" (Play and Export check for themselves).
+>   Listed, not fixed: a bounce of a different length keeps the old length
+>   in the list and on the time ruler; on `Reach target` with `Preview
+>   LUFS` on the exact result still plays for a few seconds before its own
+>   preview level is measured.
+> - **Next, not started (owner: "follow up immediately with everything
+>   else").** The rest of the review as separate changes after this set, in
+>   the order recommended in the fix set note: the bit-identical speed set,
+>   its re-timing, three small truth fixes, wording and product items, the
+>   two features, the sound questions (evidence first; nothing that changes
+>   the sound ships without the owner's decision) and housekeeping.
 
 > **2026-12-08 — Read-only review of the smart features: speed, DSP math,
 > bloat and the feature itself** ([review](reviews/2026-12-08-smart-features-review.md)),

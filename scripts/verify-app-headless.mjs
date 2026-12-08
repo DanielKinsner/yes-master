@@ -162,6 +162,13 @@ const AGS_MEASURING_LINE = "Measuring this song…";
 const AGS_ALBUM_LINE = "Auto gain staging applies to Track Master, not Album renders.";
 const SMART_MATCH_ALBUM_LINE = "Smart Match applies to Track Master, not Album renders.";
 const SMART_MATCH_NONE_LINE = "Pick a song you want this track to sit next to.";
+// Owner-approved copy, 2026-12-08. Standard adds the note on its own line
+// under the invitation (a <br> inside the same paragraph, so its text
+// content follows the invitation with nothing between).
+const SMART_MATCH_STANDARD_NOTE = "Matches tone. Loudness stays at your Loudness choice.";
+// Under the gain staging status line while the switch works and
+// `Preview LUFS` is off.
+const AGS_COMPARE_HINT = "To compare by ear, turn on Preview LUFS.";
 
 // Advanced layout plan gates R1 to R3: main's numbers, measured by
 // scripts/measure-advanced-layout.mjs from main 5a18eaf at the same sizes.
@@ -1186,7 +1193,9 @@ async function smartMatchStandardInteractions(page, report) {
   await page.waitForTimeout(150);
   if ((await page.locator('.std-smart-match button.smart-match-choose').count()) !== 1) report('Remove reference did not bring back Choose reference');
   const prompt = await line();
-  if (prompt !== 'Pick a song you want this track to sit next to.') report(`after Remove the line reads "${prompt}"`);
+  if (prompt !== `${SMART_MATCH_NONE_LINE}${SMART_MATCH_STANDARD_NOTE}`) report(`after Remove the line reads "${prompt}", expected the invitation and Standard's note`);
+  const note = await page.locator('.std-smart-match .smart-match-note').first().textContent().catch(() => null);
+  if (note !== SMART_MATCH_STANDARD_NOTE) report(`Standard's Smart Match note reads "${note}"`);
 }
 
 /**
@@ -1389,6 +1398,20 @@ function agsDeckCheck({ on, line }) {
         text: (lineEl?.textContent ?? "").trim(),
         lineVisible: !!lineEl && visible(lineEl),
         lineClamp: lineEl ? Number(getComputedStyle(lineEl).webkitLineClamp) : null,
+        lineCut: lineEl ? lineEl.scrollHeight > lineEl.clientHeight + 1 : null,
+        hint: (() => {
+          const el = row.querySelector(".ags-hint");
+          return el ? { text: (el.textContent ?? "").trim(), drawn: !("clampedAway" in el.dataset) } : null;
+        })(),
+        // The track header's toggle: a button with aria-pressed.
+        previewLufs: (() => {
+          const toggle = [...document.querySelectorAll("button.toolbar-toggle")].find(
+            (el) => (el.textContent ?? "").trim() === "Preview LUFS",
+          );
+          return toggle ? toggle.getAttribute("aria-pressed") === "true" : null;
+        })(),
+        truncatedMark: "truncated" in row.dataset,
+        tip: (row.querySelector(".ags-tip")?.textContent ?? "").trim(),
         radios: group ? [...group.querySelectorAll('[role="radio"]')].map((el) => `${el.textContent}:${el.getAttribute("aria-checked")}`) : [],
         groupName: name ? (name.textContent ?? "").trim() : null,
         groupNameVisible: name ? visible(name) : null,
@@ -1413,6 +1436,21 @@ function agsDeckCheck({ on, line }) {
       if (state.groupName !== "Loudness priority") report(`the tabs are named "${state.groupName}", expected Loudness priority`);
       if (state.groupNameVisible) report("L4: Loudness priority is visible text");
       if (state.radios.length !== 2) report(`the tabs read ${JSON.stringify(state.radios)}`);
+      // The compare-by-ear hint (2026-12-08): present while `Preview LUFS` is
+      // off, never at the cost of a line the status line needs, and in the
+      // tooltip wherever no whole line is left for it.
+      if (state.previewLufs === false) {
+        if (!state.hint) report("the compare-by-ear hint is missing while the switch is on and Preview LUFS is off");
+        else {
+          if (state.hint.text !== AGS_COMPARE_HINT) report(`the compare-by-ear hint reads "${state.hint.text}"`);
+          if (state.hint.drawn && state.lineCut) report("the compare-by-ear hint is drawn while the gain staging status line is cut short");
+          if (!state.hint.drawn && !(state.truncatedMark && state.tip.endsWith(AGS_COMPARE_HINT))) report("the compare-by-ear hint is neither drawn nor in the row's tooltip");
+        }
+      } else if (state.previewLufs === true && state.hint) {
+        report("the compare-by-ear hint shows while Preview LUFS is on");
+      } else if (state.previewLufs === null) {
+        report("the Preview LUFS checkbox was not found, so the compare-by-ear hint was not checked");
+      }
     } else {
       if (state.on !== "false") report(`the gain staging switch is aria-checked=${state.on}, expected false`);
       if (state.lineVisible) report("L3: the off sentence is visible text");

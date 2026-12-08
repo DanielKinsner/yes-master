@@ -112,6 +112,13 @@ Numbers use one decimal place and a real minus sign. The priority control is
 labelled `Loudness priority`, with choices `Clean` and `Reach target`, and is
 shown only while the switch is on.
 
+Added 2026-12-08, owner-approved as worded (the review's `product-3`): while
+the switch is working (measuring, refining or a settled line) and
+`Preview LUFS` is off, a second line under the status line reads
+`To compare by ear, turn on Preview LUFS.` It follows the advanced layout
+plan's L5: it is drawn when a whole line is left over and is otherwise in the
+row's tooltip.
+
 Export receipt line: `Auto gain staging: off`, or
 `Auto gain staging: level in −3.3 dB · limiter drive 0.0 dB · limiting 0.0 dB`,
 with ` · stopped at the clean limit` appended when that applies.
@@ -149,6 +156,13 @@ Tests must pin each rule.
    applies at once (it comes from analysis), and the limiter drive may hold or
    fall but never rises on an unverified value. A pending result is never
    labelled settled.
+
+   *Amended 2026-12-08 (owner: "go with A", the review's `dsp-2`; deviation
+   70).* Level in no longer applies at once. While pending, the chain keeps
+   the gains it applies now, level in and drive alike, so nothing is heard
+   to change; a verified result (the fast estimate under Slice 8, or the
+   exact resolution) applies both together. Nothing rises on an unverified
+   value, and a pending result is never labelled settled, as before.
 9. **Truth.** The readout and receipt report the gains and the limiter load the
    chain used.
 10. **Unchanged stages.** The limiter, saturation, compressor, loudness landing
@@ -1499,3 +1513,25 @@ the owner's hand test. Approved on the planning session's recommendation:
     By song: 66 of 75 within 0.1 dB in every case; only Funkorama is more
     than 0.5 dB loud before the real level lands (up to 1.71 dB); Komiku
     (0.43 dB) and Titus 12 (0.34 dB) are the other two above 0.3 dB.
+70. **Rule 8 amended, and the audition caches keyed by the chain that plays
+    (2026-12-08; the 2026-12-08 review's `dsp-2`, owner: "go with A but lets
+    follow up immediately with everything else").** The first switch-on
+    stepped the level before anything was measured, on every song whose
+    level in is not 0: rule 8 applied level in at once with no drive, and
+    the landing, device and Volume Match caches, keyed by the raw settings
+    hash, missed for a chain that had not changed, so the "never carry a
+    boost into unmeasured settings" rule dropped the landing boost that was
+    playing. Measured on the office PC (Universal 0.75, Custom, ceiling -1,
+    at -9 and -14): +1.23 dB on "Doors Open" (level in +2.16 dB), -1.27 dB
+    on `funk.wav` (level in -1.96 dB), 0.00 on the reference song (level in
+    0, which is why its tests could not see it), and +2.70 dB (`Preview
+    LUFS` on) or +3.60 dB (off) on a quiet synthetic song. Now 0.00 in every
+    case: the pending chain is, to the coefficient, the chain that was
+    playing, with the measurements already made for it. Level in and the
+    drive arrive together with the fast estimate (Clean) or the exact
+    result (Reach target). Unchanged and still as documented: on Reach
+    target with `Preview LUFS` on, the exact result plays for a few seconds
+    with only the attenuating part of the old landing until its own landing
+    is measured. Tests:
+    `the_first_switch_on_changes_nothing_until_a_verified_result` and, in
+    the fixture lane, `a_real_song_switches_on_without_a_level_step`.

@@ -158,9 +158,14 @@ Volume Match and landing measurements, with the export's own resolution
 resolutions in a bounded cache keyed by file, modification time and the
 settings without resolved gains; the audio command thread only `try_lock`s
 it, so it never waits on a worker. While a resolution is pending, the chain
-plays level in from the analysis (stored in the profile store) and holds the
-limiter drive it already applies (contract rule 8). A superseded resolution
-is cancelled and never stored. With priority Clean, the worker first plays
+holds the gains it already applies, level in and limiter drive alike
+(contract rule 8 as amended 2026-12-08); the analysis in the profile store
+decides only whether the song has a usable loudness, and only for the file
+version it measured. The per-song landing, device and Volume Match caches
+are keyed by the chain that plays (`played_chain_hash`: the landing hash
+with auto gain staging reduced to the gains the chain applies), so a
+pending plan that holds gains of zero finds the switch-off chain's
+measurements. A superseded resolution is cancelled and never stored. With priority Clean, the worker first plays
 a fast estimate (Slice 8, `gain_staging::estimate_preview`: the same search
 on parallel chunks on the shared peak-measurement thread budget, its final
 check emulated from the lowpass half of the qualified peak meter), then the

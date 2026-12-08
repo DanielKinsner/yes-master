@@ -84,6 +84,12 @@ projects open as before.
 
 ## What was run
 
+Added with the fix set (`2026-12-08-smart-features-fix-set.md`, which lists
+the proof path by path): a seventh engine test,
+`an_export_with_smart_match_matches_the_new_mix_not_the_old_one`, for the
+export's side of Smart Match. The table below is the run made for the
+re-bounce fix alone.
+
 Office Windows PC, Rust 1.100.0. Engine source unchanged after `440efdb`,
 app source unchanged after `bbf2d82`.
 
@@ -135,6 +141,10 @@ bridges do not call the new code.
   step on the *first* switch-on of Auto gain staging for a song.
 
 ## Hand test, on the installed app
+
+This is part C of the fix set's hand test
+([2026-12-08-smart-features-fix-set.md](2026-12-08-smart-features-fix-set.md)),
+which also covers the first switch-on and the two copy lines.
 
 You need one song and a second, clearly different file to put in its
 place. A real bounce from your DAW over the same file is the best test.

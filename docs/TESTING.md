@@ -1005,8 +1005,11 @@ cargo run --release --example auto_gain_staging_research -- --library "<free-cc 
   (`analyze_tracks_into_store`) and writes a different mix over it: the
   change is found, the old level and a silent file's "no usable loudness"
   are not applied to the new file, a render never applies the old mix's tone
-  profile (`analysis_store_for_render`), and a half-written file is tried
-  again only when it next changes. The audition side is
+  profile (`analysis_store_for_render`), the Smart Match moves an export
+  applies are exactly the new mix's
+  (`an_export_with_smart_match_matches_the_new_mix_not_the_old_one`), and a
+  half-written file is tried again only when it next changes. The audition
+  side is
   `the_analysed_level_is_not_applied_to_a_new_bounce_of_the_file`. Both run
   in the normal suite, with no private fixture. App side: `npm test`, the
   hook's "a new bounce over the same file is noticed" tests (focus, play,
@@ -1014,6 +1017,17 @@ cargo run --release --example auto_gain_staging_research -- --library "<free-cc 
   `profile_store.rs`, to `analyze_tracks`, to gain staging's use of the
   analysed level in `audio.rs`, or to the hook's `refreshChangedSources`
   runs these; a new wait in the hook also needs its sweep-table row.
+- **The two copy lines (2026-12-08):** `npm test` pins the gain staging
+  hint in the view (`auto-gain-staging.test.ts`: only while the switch works
+  and `Preview LUFS` is off) and in the row (`AutoGainStagingRow.test.tsx`:
+  its place, the tooltip, what describes the switch), and Standard's Smart
+  Match note (`SmartMatchRow.test.tsx`, `StandardView.test.tsx`: only beside
+  the invitation). `npm run verify:headless` checks them in the page: the
+  Standard pick scenario reads the invitation with its note and keeps the
+  line inside its card and the window, and `agsDeckCheck` holds the hint to
+  its rules at every console size (never drawn while the status line is cut
+  short; in the tooltip wherever it is not drawn; absent with `Preview
+  LUFS` on).
 - **Cancel:** an export with the switch on takes the gain staging render in
   place of the three-lane chain render.
   `tests/export_cancellation.rs::cancel_with_auto_gain_staging_on_leaves_the_folder_untouched`
@@ -1022,8 +1036,15 @@ cargo run --release --example auto_gain_staging_research -- --library "<free-cc 
   source are exactly as before, and a mid-render cancel stops the render by
   its own checks.
 - **Audition (Slice 5), in the normal suite:**
-  - `audio::gain_staging_live::tests` cover the inert states, rule 8 (level
-    in at once, the drive held, never settled while pending), audition
+  - `audio::gain_staging_live::tests` cover the inert states, rule 8 as
+    amended 2026-12-08 (while pending the gains that play are held, level in
+    and drive alike, never settled), the first switch-on
+    (`the_first_switch_on_changes_nothing_until_a_verified_result`: on a
+    song whose level in is not 0 the pending chain is, to the coefficient,
+    the chain that was playing, with its measured landing, device correction
+    and Volume Match, boost included; in the fixture lane
+    `a_real_song_switches_on_without_a_level_step` prints the measured step
+    on the song `AMS_REAL_FIXTURE_PATH` names), audition
     resolving bit-identically to the export, the worker resolving before
     Volume Match and landing (Volume Match within 1 LU of the source), and a
     superseded resolution being cancelled, never stored and never shown;

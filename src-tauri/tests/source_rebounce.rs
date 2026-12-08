@@ -18,8 +18,14 @@ use yes_master_lib::engine::{
     AnalyzeRequest,
 };
 use yes_master_lib::gain_staging::level_in_for;
-use yes_master_lib::profile_store::{SourceProfileStore, SourceStamp};
-use yes_master_lib::types::{SourceProfile, TrackId};
+use yes_master_lib::profile_store::{apply_resolved_profile, SourceProfileStore, SourceStamp};
+use yes_master_lib::smart_match::decide_for_settings;
+use yes_master_lib::types::{
+    SmartMatchReference, SmartMatchSettings, SourceProfile, SpectralBalance6, TrackId,
+};
+
+mod common;
+use common::default_master_settings;
 
 const RATE: u32 = 48_000;
 const SECONDS: usize = 6;
@@ -200,6 +206,73 @@ fn a_render_never_applies_the_old_mix_tone_profile() {
     // are brought up to date too.
     assert_eq!(store.get(&id), Some(dark));
     assert!(store.source_changed(&id, &path));
+}
+
+/// The review's `dsp-1`, on the export's side of Smart Match: the moves an
+/// export applies are computed from the file it renders. `render_track_master`
+/// resolves its analysis through `analysis_store_for_render` and hands the
+/// profile to the chain, where Smart Match reads it (`decide_for_settings`
+/// is the decision the chain build uses). Before the fix the export read the
+/// shared store, so after a bounce over the same file it applied the moves
+/// the old mix needed.
+#[test]
+fn an_export_with_smart_match_matches_the_new_mix_not_the_old_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.wav");
+    let id = TrackId("song".into());
+    let store = Arc::new(SourceProfileStore::default());
+
+    // A song with a Smart Match reference, switched on at half strength.
+    let mut settings = default_master_settings();
+    settings.advanced.smart_match = Some(SmartMatchSettings {
+        reference: Some(SmartMatchReference {
+            name: "Reference".into(),
+            spectral_6: SpectralBalance6 {
+                sub: 0.05,
+                low: 0.2,
+                low_mid: 0.25,
+                mid: 0.25,
+                presence: 0.15,
+                air: 0.1,
+            },
+        }),
+        enabled: true,
+        amount: 0.5,
+    });
+    // What the export command does with the store it was given.
+    let moves = |from: &SourceProfileStore| {
+        let mut s = settings.clone();
+        apply_resolved_profile(&mut s, from.get(&id), false);
+        decide_for_settings(&s)
+    };
+
+    // The old mix: dark. Analysed while the project is open.
+    write_mix(&path, 0.4, 0.004);
+    age(&path);
+    analyse(&store, &id, &path);
+    let for_the_old_mix = moves(&store);
+    assert!(
+        for_the_old_mix.changes_anything(),
+        "the old mix needs moves"
+    );
+
+    // The fixed mix, bright, bounced over the same file.
+    write_mix(&path, 0.004, 0.4);
+    let fresh = SourceProfileStore::default();
+    let results = analyze_tracks_core_with_progress_sync(request(&id, &path), |_, _| {}).unwrap();
+    yes_master_lib::engine::populate_profile_store(&fresh, &results);
+    let for_the_new_mix = moves(&fresh);
+    assert_ne!(
+        for_the_new_mix.correction_db, for_the_old_mix.correction_db,
+        "the two mixes need different moves"
+    );
+
+    // The shared store still holds the old mix's analysis: reading it, as
+    // the export did before the fix, gives the old mix's moves.
+    assert_eq!(moves(&store), for_the_old_mix);
+    // The store the export now reads gives the new mix's, exactly.
+    let for_render = analysis_store_for_render(&store, &id, &path).unwrap();
+    assert_eq!(moves(&for_render), for_the_new_mix);
 }
 
 /// A bounce still being written cannot be decoded. The attempt is remembered,

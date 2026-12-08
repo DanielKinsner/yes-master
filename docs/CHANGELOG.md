@@ -12,11 +12,11 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
-## 2026-12-08 — A mix bounced over the same file is noticed (branch)
+## 2026-12-08 — The 0.9.5 fix set on the smart features (branch)
 
 Internal entry, not a release. On `claude/loving-raman-8a1bf0`; not merged
 to `main`, no version change. Owner-approved for 0.9.5 ("Yes, fix it
-first").
+first"; "go with A but lets follow up immediately with everything else").
 
 - A fixed mix bounced over the same file while its project is open is read
   again by itself: when the window becomes active, before a play and before
@@ -28,8 +28,19 @@ first").
 - The engine stamps each analysis with the file version it measured and
   never applies an analysed level, or at export a tone profile, to another
   version.
-- New regressions: six in the engine (real files written over on disk),
-  eleven in the app.
+- The first switch-on of Auto gain staging no longer steps the level
+  before anything is measured (it did on every song whose level in is not
+  0: +1.23 dB on "Doors Open", −1.27 dB on `funk.wav`). While measuring, the
+  chain keeps exactly what it plays; level in and the limiter drive then
+  change together. Contract rule 8 is amended.
+- Two approved copy lines: "Matches tone. Loudness stays at your Loudness
+  choice." under Standard's Smart Match invitation, and "To compare by ear,
+  turn on Preview LUFS." under Auto gain staging's numbers while the switch
+  is on and `Preview LUFS` is off (drawn where the block has a free line,
+  otherwise in the row's tooltip).
+- New regressions: nine in the engine (seven on real files written over on
+  disk, two on the first switch-on), eleven in the app for the re-bounce,
+  and the copy-line tests.
 
 ## 2026-12-08 — Smart features brought up to date with `main` (branch)
 
