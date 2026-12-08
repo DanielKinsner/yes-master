@@ -147,7 +147,16 @@ if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1])))
   } finally {
     await browser.close().catch(() => {});
   }
-  const payload = { label, baseUrl, measuredAt: new Date().toISOString(), runtime: runtimeStamp(browser), results };
+  // `platform`: content-driven heights follow the platform's fonts, so the
+  // verifier only asks for equal heights where this matches (R1).
+  const payload = {
+    label,
+    baseUrl,
+    measuredAt: new Date().toISOString(),
+    platform: process.platform,
+    runtime: runtimeStamp(browser),
+    results,
+  };
   if (out) {
     await mkdir(path.dirname(out), { recursive: true });
     await writeFile(out, JSON.stringify(payload, null, 2) + "\n");

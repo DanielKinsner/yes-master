@@ -168,6 +168,22 @@ const SMART_MATCH_NONE_LINE = "Pick a song you want this track to sit next to.";
 const MAIN_LAYOUT_BASELINE = JSON.parse(
   await readFile("docs/reviews/evidence/2026-11-30-advanced-layout/main-5a18eaf.json", "utf8"),
 );
+// Where the rail scrolls, its scroll height is its content's height, and that
+// follows the platform's fonts: the same sentence wraps at a different word.
+// So "equals main's within 1 px" (R1) can only be asked on the platform the
+// baseline was measured on. The 2026-11-30 record was measured on Windows
+// and predates the `platform` field measure-advanced-layout.mjs now writes.
+// Seen 2026-12-08, the first time this suite ran on Linux CI: ten state/size
+// pairs were 15 to 32 px (one or two text lines) shorter than Windows main,
+// none taller, while the same commit passed on Windows.
+const MAIN_LAYOUT_BASELINE_PLATFORM = MAIN_LAYOUT_BASELINE.platform ?? "win32";
+const LAYOUT_BASELINE_IS_THIS_PLATFORM = process.platform === MAIN_LAYOUT_BASELINE_PLATFORM;
+if (!LAYOUT_BASELINE_IS_THIS_PLATFORM) {
+  console.log(
+    `[advanced-layout] main's layout numbers were measured on ${MAIN_LAYOUT_BASELINE_PLATFORM}; ` +
+      `on ${process.platform} R1 checks that the rail is not taller than main's, not that it is equal.`,
+  );
+}
 const LAYOUT_VIEWPORTS = [MIN_DESKTOP, LAPTOP, OWNER_DESK, OWNER_SCREENSHOT, CONSOLE_SHORT, CONSOLE_SHORT_WIDE];
 // Every state the plan names, each measured at every layout viewport.
 const EXPECTED_LAYOUT_STATES = [
@@ -1778,7 +1794,12 @@ async function measureLayoutState(page, report, { state, mode, viewportLabel, wi
     return { state, measured: m };
   }
   if (m.railFeatureElements !== 0) say("R1", `the rail holds ${m.railFeatureElements} Smart Match / gain staging element(s)`);
-  if (Math.abs(m.rail.scrollHeight - main.rail.scrollHeight) > 1) {
+  // On the baseline's platform: equal within 1 px, as the plan says. On any
+  // other, the rail may be shorter (its text wraps differently) but a rail
+  // taller than main's still fails, which is what catches something being
+  // put back into it.
+  const railGrowth = m.rail.scrollHeight - main.rail.scrollHeight;
+  if (LAYOUT_BASELINE_IS_THIS_PLATFORM ? Math.abs(railGrowth) > 1 : railGrowth > 1) {
     say("R1", `rail scroll height ${m.rail.scrollHeight}, main ${main.rail.scrollHeight}`);
   }
   if (m.rail.overflow > main.rail.overflow + 1) say("R2", `the rail scrolls ${m.rail.overflow} px, main ${main.rail.overflow}`);
