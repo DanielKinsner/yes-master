@@ -1,5 +1,92 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-12-07, evening — 0.9.4 is on `main`: the Preview LUFS speed-up and
+> the version bump. Not tagged, not published.** Branch
+> `claude/release-0.9.4` (`54a1248`) holds the speed-up branch
+> `claude/preview-lufs-speed` at `96c171b` (PR
+> [#64](https://github.com/DanielKinsner/yes-master/pull/64)), the bump
+> `f2f506a` and the re-taken captures `54a1248`.
+>
+> - **The owner's words, same day.** On the order: "Yes, release first". On
+>   `main` and publication: "if its ready for the live release please do
+>   that. im good with it on main. then make sure you kick off the next
+>   task". On the website: "Yes, update site".
+> - **What "ready" means before publication** (told to the owner before the
+>   merge): this export comparison passes; CI is green on the release commit
+>   on `main`, the Mac lanes included; the release run and its audit pass;
+>   the Windows installer from that run installs on the office PC and passes
+>   the hand check. The Mac build will be built and tested by CI and not
+>   opened by a person, as for 0.9.2 and 0.9.3; the owner was told this and
+>   that he can hold the publication. The public 0.9.3 Mac disk image had 5
+>   downloads when this was written.
+> - **Merged with the pull request's CI unfinished, on the owner's word.**
+>   PR #64's run on `96c171b` (`47954921379`) stood at 8 passed, 0 failed.
+>   "Dependency advisories (npm + RustSec)" passed there. GitHub gave the two
+>   Mac encoder jobs no machine ("The job was not acquired by Runner of type
+>   hosted"), so neither desktop lane had started. **The macOS desktop lane
+>   has never run on the speed-up code.** CI on `main` has to be green before
+>   anything is published.
+> - **Version bump (`f2f506a`):** the nine files the 0.9.3 bump touched.
+>   **Captures (`54a1248`):** the bump changes a capture input, so the
+>   freshness gate failed until `npm run capture:landing` was run again
+>   (office PC, Playwright's pinned Chromium). Old against new, pixel by
+>   pixel: 319 pixels differ in the Standard capture and 21 in the Album
+>   capture, none visible at 3× in side-by-side crops; the Advanced capture
+>   is byte-identical.
+> - **Local checks on `54a1248`, office PC, Rust 1.100.0.**
+>   `npm run verify:landing-assets`: passed. `npm test`: 99 files, 1,100
+>   tests. `npm run verify:headless`: passed (landing suite, 46 app checks).
+>   `cargo metadata --locked`: exit 0 for the desktop, iPhone and Android
+>   lockfiles. `cargo test --lib`: 537 passed, 0 failed, 24 ignored. Before
+>   the bump, on `96c171b` built against Tauri 2.12.7, the five exactness
+>   regressions of the speed-up passed.
+> - **Rendered audio is unchanged.** The export-identity harness
+>   (`src-tauri/tests/export_baseline.rs`) was run on `54a1248` with the
+>   encoder the recorded baseline used (`9a473b40…d86f`) and both private
+>   fixtures: 987 fields compared, 0 differences, against
+>   `docs/reviews/evidence/2026-12-01-beta-fixes/export-baseline.json` and
+>   against the dependency update's run `export-116cfa1.json`. The
+>   comparator's four controls passed the same hour. This is the first
+>   export comparison that includes the speed-up's limiter scan, which
+>   export shares. The run is kept as
+>   `docs/reviews/evidence/2026-12-07-release-094/export-54a1248.json`.
+> - **Not run again on the combined code:** `cargo fmt --check`, strict
+>   clippy and the private-fixture `cargo test` lane. They passed on the
+>   speed-up before the dependency merge (755 tests) and on the dependency
+>   update alone (749 tests); CI runs fmt, clippy and the public lanes.
+> - **Not checked:** anything on a Mac, by ear, an installed build, and
+>   machines with fewer than 24 logical cores.
+> - **Next:** the release run from `main`, CI on `main`, the Windows
+>   installed check, publication if all of that is green, then the website.
+
+> **2026-12-07 — Preview LUFS wait after each edit: about 1.7× shorter, results
+> bit-identical (branch `claude/preview-lufs-speed`, not merged).** Owner report:
+> with Preview LUFS ticked, every adjustment took a long time to reach playback.
+> Each cold edit renders and measures the whole song, as an export does. Four
+> exact fixes: the limiter's lookahead envelope scan (whose cost grew with the
+> square of the sample rate) now tests eight queued frames at once; the
+> background render runs EQ, dynamics and limiter on budgeted helper threads; a
+> device at the delivery rate shares the delivery's prepared facts instead of
+> re-measuring a copy; and the two final verifications overlap (sources within
+> 192 MiB). Release builds, office PC, one Intensity edit with fresh caches,
+> median of 12: No Ceiling 4.0 → 2.3 s, Doors Open 5.5 → 3.2 s, It's a coat
+> (4:05, 44.1 kHz) 6.9 → 4.0 s, a 4:05 96 kHz file 19.1 → 6.8 s. The muted
+> native player agrees (edit to emitted output 6.7 → 4.1 s and 19.2 → 6.9 s).
+> Every landing gain is bit-identical before and after; live playback is no
+> slower. New exactness regressions, strict Clippy, the fixture lane
+> (Doors Open: 755 passed, 0 failed), the iPhone (46) and Android (26, arm64
+> check) bridge lanes and the rebuilt demo engine's stamp (54) pass.
+> **Owner decision, 2026-12-07: (a) keep exact-only** ("i like keeping it
+> exact"), after trying build `633bb7f` in the window on the office PC ("its
+> definitely faster"; untimed). (b) a provisional level first and (c)
+> measuring only after a pause in editing are not being built. The work
+> needs no particular machine: it uses the offline budget the released app
+> already has (logical cores minus two, at most 16) and falls back to one
+> thread; only the 24-core office PC was timed. Not checked: by ear, Mac,
+> installed build, smaller machines. A draft pull request carries the
+> branch through CI; not merged. See the
+> [review](reviews/2026-12-07-preview-lufs-wait.md).
+
 > **2026-12-07, later — The 0.9.4 dependency update is merged into `main`;
 > nothing is tagged or released.** Branch `claude/deps-094-rustsec` at
 > `74b276d` (PR [#63](https://github.com/DanielKinsner/yes-master/pull/63))

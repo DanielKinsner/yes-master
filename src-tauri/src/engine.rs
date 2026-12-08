@@ -413,6 +413,31 @@ impl PreparedPreviewAudio {
         &self.samples
     }
 
+    /// The delivery-rate response itself, for consumers that need the same
+    /// immutable samples rather than a copy.
+    pub(crate) fn raw_shared(&self) -> Arc<Vec<f32>> {
+        Arc::clone(&self.samples)
+    }
+
+    pub(crate) fn delivery_rate(&self) -> u32 {
+        self.file_rate
+    }
+
+    pub(crate) fn measurements(&self) -> &crate::output_protection::PreparedMeasurements {
+        &self.measurements
+    }
+
+    /// The gain `finish` applies and reports, decided before its whole-file
+    /// verification. `finish` recomputes it from the same immutable facts.
+    pub(crate) fn planned_gain(&self, settings: &MasteringSettings) -> CommandResult<f32> {
+        crate::output_protection::planned_prepared_gain(
+            &self.measurements,
+            settings.effective_bit_depth(),
+            settings.effective_target_lufs(),
+            settings.effective_ceiling_dbtp(),
+        )
+    }
+
     pub(crate) fn pcm_bytes(&self) -> usize {
         let source_bytes = if Arc::ptr_eq(&self.samples, &self.source_samples) {
             0
@@ -665,13 +690,22 @@ fn render_preview_source(
     let channels_usize = channels.max(1) as usize;
     // A quiet middle window cannot bound peaks or loudness elsewhere. This
     // runs on the landing worker; mirror export's processing and tail flush.
-    let mut rendered = Vec::with_capacity(samples.len());
+    // The offline render may run chain stages on budgeted helper threads; its
+    // output is bit-identical to `process_interleaved` (dsp.rs tests).
+    let mut rendered = samples.to_vec();
     let mut chain = crate::dsp::MasteringChain::new(sample_rate, channels_usize, settings);
-    for block in samples.chunks(8192 * channels_usize) {
-        check_preview_cancel(cancel)?;
-        let start = rendered.len();
-        rendered.extend_from_slice(block);
-        chain.process_interleaved(&mut rendered[start..], channels_usize);
+    let cancelled = || cancel.is_some_and(|flag| flag.load(Ordering::Relaxed));
+    // Up to two spare threads from the shared offline budget, held for the
+    // render: the dynamics stages and the limiter run beside the EQ.
+    let workers = crate::peak_meter::lease_offline_workers(2);
+    if !chain.process_interleaved_offline(
+        &mut rendered,
+        channels_usize,
+        8192,
+        &cancelled,
+        workers.extra(),
+    ) {
+        return Err(CommandError::Render("preview measurement cancelled".into()));
     }
     check_preview_cancel(cancel)?;
     chain.flush_render_tail(&mut rendered, channels_usize);

@@ -24,6 +24,8 @@ pub struct ProtectedPcm {
 /// Facts about one immutable post-chain, final-rate float buffer. The preview
 /// cache owns the buffer together with these facts; neither is independently
 /// replaceable. No delivery target or integer quantizer is baked in here.
+#[derive(Clone)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) struct PreparedMeasurements {
     peak: PreparedPeak,
     raw_lufs: f32,
@@ -32,12 +34,16 @@ pub(crate) struct PreparedMeasurements {
     channels: u16,
 }
 
+#[derive(Clone)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 struct PreparedChannelPeak {
     lower: f64,
     upper: f64,
     sample_peak: f64,
 }
 
+#[derive(Clone)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 struct PreparedPeak {
     channels: Vec<PreparedChannelPeak>,
 }
@@ -279,34 +285,35 @@ pub(crate) fn finalize_prepared_device_gain(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn finalize_prepared_impl(
-    samples: &mut [f32],
+/// The delivery gain `finalize_prepared` will apply, decided from the prepared
+/// facts alone: loudness landing bounded by the qualified peak, the format's
+/// numeric reserve and the sample cap. Verification of the delivered PCM
+/// follows separately and never changes this value; callers may use it to
+/// start dependent work while that verification runs.
+pub(crate) fn planned_prepared_gain(
+    measurements: &PreparedMeasurements,
+    bits: u16,
+    target_lufs: Option<f32>,
+    ceiling_dbtp: f32,
+) -> CommandResult<f32> {
+    plan_gain(measurements, bits, target_lufs, ceiling_dbtp, None, 1)
+}
+
+fn plan_gain(
     measurements: &PreparedMeasurements,
     bits: u16,
     target_lufs: Option<f32>,
     ceiling_dbtp: f32,
     desired_override: Option<f32>,
     float_products: u32,
-    cancel: Option<&AtomicBool>,
-) -> CommandResult<ProtectedPcm> {
-    let rate = measurements.rate;
-    let channels = measurements.channels;
-    let count = usize::from(channels);
-    if count == 0
-        || rate == 0
-        || samples.len() % count != 0
-        || samples.len() / count != measurements.frames
-        || !matches!(bits, 16 | 24 | 32)
-    {
+) -> CommandResult<f32> {
+    if !matches!(bits, 16 | 24 | 32) {
         return Err(error("invalid delivery PCM format"));
     }
     let ceiling = 10_f64.powf(f64::from(ceiling_dbtp) / 20.);
     if !ceiling.is_finite() || ceiling <= 0. || !ceiling_dbtp.is_finite() {
         return Err(error("invalid peak ceiling"));
     }
-    let cancelled = || cancel.is_some_and(|flag| flag.load(Ordering::Relaxed));
-    check_cancel(cancel)?;
     let prepared = &measurements.peak;
     let raw_lufs = measurements.raw_lufs;
     let delta = crate::engine::ceiling_bounded_landing_delta_db(
@@ -322,7 +329,7 @@ fn finalize_prepared_impl(
             10_f32.powf(delta / 20.)
         }
     });
-    let frames = samples.len() / count;
+    let frames = measurements.frames;
     let norm = peak_meter::reconstruction_error_gain(frames);
     let lsb = match bits {
         16 => 1. / 32768.,
@@ -372,6 +379,48 @@ fn finalize_prepared_impl(
     if f64::from(gain) > candidate && gain > 0. {
         gain = f32::from_bits(gain.to_bits() - 1);
     }
+    Ok(gain)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finalize_prepared_impl(
+    samples: &mut [f32],
+    measurements: &PreparedMeasurements,
+    bits: u16,
+    target_lufs: Option<f32>,
+    ceiling_dbtp: f32,
+    desired_override: Option<f32>,
+    float_products: u32,
+    cancel: Option<&AtomicBool>,
+) -> CommandResult<ProtectedPcm> {
+    let rate = measurements.rate;
+    let channels = measurements.channels;
+    let count = usize::from(channels);
+    if count == 0
+        || rate == 0
+        || samples.len() % count != 0
+        || samples.len() / count != measurements.frames
+        || !matches!(bits, 16 | 24 | 32)
+    {
+        return Err(error("invalid delivery PCM format"));
+    }
+    let ceiling = 10_f64.powf(f64::from(ceiling_dbtp) / 20.);
+    if !ceiling.is_finite() || ceiling <= 0. || !ceiling_dbtp.is_finite() {
+        return Err(error("invalid peak ceiling"));
+    }
+    let cancelled = || cancel.is_some_and(|flag| flag.load(Ordering::Relaxed));
+    check_cancel(cancel)?;
+    let prepared = &measurements.peak;
+    let gain = plan_gain(
+        measurements,
+        bits,
+        target_lufs,
+        ceiling_dbtp,
+        desired_override,
+        float_products,
+    )?;
+    let frames = samples.len() / count;
+    let norm = peak_meter::reconstruction_error_gain(frames);
     let mut gain_errors = vec![0_f64; count];
     for chunk in samples.chunks_mut(4096 * count) {
         check_cancel(cancel)?;
@@ -519,6 +568,61 @@ mod tests {
             )
             .is_err());
         }
+    }
+
+    /// 2026-12-07: preview starts its device check from the planned gain while
+    /// the delivery verification runs. The plan must be exactly the gain the
+    /// verified delivery applies, for every format, target, ceiling and the
+    /// short/silent/hot/quiet edge shapes, and it fails where delivery fails.
+    #[test]
+    fn planned_gain_is_exactly_the_gain_delivery_applies() {
+        for bits in [16, 24, 32] {
+            for target in [None, Some(-23.), Some(-14.), Some(-8.)] {
+                for ceiling in [-1., -0.1, -6.] {
+                    for kind in 0..4 {
+                        let frames = if kind == 0 { 17 } else { 24_001 };
+                        let source: Vec<f32> = (0..frames * 2)
+                            .map(|i| match kind {
+                                0 => {
+                                    if i % 2 == 0 {
+                                        1.4
+                                    } else {
+                                        -1.2
+                                    }
+                                }
+                                1 => 0.,
+                                2 => ((i / 2) as f32 * std::f32::consts::TAU * 0.49).sin() * 0.95,
+                                _ => {
+                                    ((i / 2) as f32 * std::f32::consts::TAU * 997. / 48000.).sin()
+                                        * 0.08
+                                }
+                            })
+                            .collect();
+                        let prepared = prepare(&source, 48_000, 2, None).unwrap();
+                        let planned = planned_prepared_gain(&prepared, bits, target, ceiling);
+                        let mut samples = source;
+                        let delivered =
+                            finalize_prepared(&mut samples, &prepared, bits, target, ceiling, None);
+                        match (planned, delivered) {
+                            (Ok(planned), Ok(delivered)) => assert_eq!(
+                                planned.to_bits(),
+                                delivered.gain_lin.to_bits(),
+                                "bits={bits} target={target:?} ceiling={ceiling} kind={kind}"
+                            ),
+                            (Err(_), Err(_)) => {}
+                            (planned, delivered) => panic!(
+                                "plan {:?} versus delivery {:?}",
+                                planned.map(f32::to_bits),
+                                delivered.map(|d| d.gain_lin.to_bits())
+                            ),
+                        }
+                    }
+                }
+            }
+        }
+        let silent = prepare(&[0.; 34], 48_000, 2, None).unwrap();
+        assert!(planned_prepared_gain(&silent, 20, Some(-14.), -1.).is_err());
+        assert!(planned_prepared_gain(&silent, 24, Some(-14.), f32::NAN).is_err());
     }
 
     #[test]

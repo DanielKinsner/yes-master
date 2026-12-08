@@ -166,6 +166,26 @@ impl Drop for WorkerLease<'_> {
     }
 }
 
+/// Extra offline threads borrowed from the same process-wide budget as the
+/// block passes below, so a preview render and a concurrent measurement (an
+/// export, say) never claim more than that budget between them. Released on
+/// drop; acquiring never waits and may grant fewer than wanted, or none.
+pub(crate) struct OfflineWorkers(WorkerLease<'static>);
+
+impl OfflineWorkers {
+    pub(crate) fn extra(&self) -> usize {
+        self.0.extra
+    }
+}
+
+pub(crate) fn lease_offline_workers(wanted: usize) -> OfflineWorkers {
+    OfflineWorkers(WorkerLease::acquire_from(
+        &EXTRA_WORKERS_IN_USE,
+        wanted,
+        worker_budget(),
+    ))
+}
+
 /// Run `work` over consecutive ranges of `blocks` independent blocks and return
 /// the results in block order. The first range runs on the calling thread with
 /// `source`; the others run on scoped threads with their own readers. Callers

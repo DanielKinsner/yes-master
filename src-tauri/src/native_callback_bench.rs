@@ -747,3 +747,85 @@ fn callback_bench(streaming_src: bool, gain_edits: bool) {
     // invariant test failure or silently claiming the requested block was granted.
     println!("native callback report: {}", out.display());
 }
+
+/// Owner report, 2026-12-07: with Preview LUFS on, every adjustment took a
+/// long time to reach playback. Muted actual `AudioPlayer` and output device,
+/// the owner's usual delivery (Streaming Universal, Universal preset): play
+/// with the landing requested, then make Intensity edits and record when the
+/// whole-song measurement settles and when the emitted output carries it.
+/// Application output timing, not DAC latency or a listening check.
+#[test]
+#[ignore = "muted Preview LUFS edit wait; YES_MASTER_BENCH_MUTE, YES_MASTER_BENCH_FILE, YES_MASTER_LANDING_WAIT_REPORT"]
+fn mastering_quality_preview_lufs_edit_wait() {
+    use sha2::Digest;
+    assert!(std::env::var_os("YES_MASTER_BENCH_MUTE").is_some());
+    let source = PathBuf::from(std::env::var("YES_MASTER_BENCH_FILE").unwrap());
+    let output = PathBuf::from(std::env::var("YES_MASTER_LANDING_WAIT_REPORT").unwrap());
+    assert!(!output.exists());
+    let player = AudioPlayer::new();
+    let track = TrackId("native-preview-lufs-wait".into());
+    let wait = |check: &dyn Fn(&PlaybackSnapshot) -> bool, seconds| {
+        let start = Instant::now();
+        loop {
+            let snapshot = player.snapshot().unwrap();
+            assert!(
+                snapshot.playback_error.is_none() && !snapshot.device_lost,
+                "{snapshot:?}"
+            );
+            if check(&snapshot) {
+                return snapshot;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(seconds),
+                "{snapshot:?}"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let mut settings = tests::settings_with_intensity(0.5);
+    settings.advanced.compression_density = None;
+    settings.delivery_profile = DeliveryProfile::StreamingUniversal;
+    let mut rows = Vec::new();
+    let start = Instant::now();
+    player
+        .play_master(track.clone(), &source, settings.clone(), 20., true, false)
+        .unwrap();
+    wait(&|s| s.is_playing && s.position_sec > 20.03, 10);
+    wait(&|s| !s.landing_pending && s.is_playing, 300);
+    let settled = start.elapsed().as_secs_f64();
+    let applied = wait(
+        &|s| {
+            !s.landing_pending
+                && s.requested_output_revision != 0
+                && s.applied_output_revision == s.requested_output_revision
+        },
+        3,
+    );
+    rows.push(json!({"event":"first_landing","intensity":settings.intensity,"settled_snapshot_s":settled,
+        "output_applied_s":start.elapsed().as_secs_f64(),"revision":applied.applied_output_revision}));
+    for edit in 1..=4 {
+        settings.intensity = 0.5 + 0.05 * edit as f32;
+        let before = player.snapshot().unwrap();
+        let start = Instant::now();
+        player.update_chain(settings.clone(), true, false).unwrap();
+        wait(&|s| s.landing_pending, 3);
+        wait(&|s| !s.landing_pending && s.is_playing, 300);
+        let settled = start.elapsed().as_secs_f64();
+        let applied = wait(
+            &|s| {
+                !s.landing_pending
+                    && s.requested_output_revision > before.requested_output_revision
+                    && s.applied_output_revision == s.requested_output_revision
+            },
+            3,
+        );
+        rows.push(json!({"event":"intensity_edit","intensity":settings.intensity,"settled_snapshot_s":settled,
+            "output_applied_s":start.elapsed().as_secs_f64(),"revision":applied.applied_output_revision,
+            "position_s":applied.position_sec}));
+    }
+    player.stop();
+    wait(&|s| !s.is_loaded, 3);
+    std::fs::write(output,serde_json::to_vec_pretty(&json!({"status":"complete",
+        "scope":"muted actual Mastered playback with Preview LUFS; intensity edits under the owner's usual delivery; measurement-settled and emitted-output revision times; application output, not DAC latency; no UI, installed or listening claim",
+        "source_sha256":format!("{:x}",sha2::Sha256::digest(std::fs::read(source).unwrap())),"rows":rows})).unwrap()).unwrap();
+}
