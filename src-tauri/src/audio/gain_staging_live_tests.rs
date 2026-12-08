@@ -1400,15 +1400,19 @@ fn the_estimate_lands_near_the_exact_drive() {
 /// The once-verified reading (research only, never in a release build) has
 /// two outcomes at -9, and neither is a fast estimate. It checks its
 /// stopping pass once with the qualified reading, against a 0.05 LU
-/// tolerance. On Windows that check passes, so the reading keeps its lowpass
-/// search and misses with it. On the macOS arm64 runner (the first run of
-/// this test there, 2026-12-08) its drive equalled the exact one while the
-/// lowpass reading still missed, which only happens when that check fails
-/// and the reading searches again with the qualified reading on every pass,
-/// at the qualified reading's cost. Why the check lands differently there
-/// was not traced (the likely cause is last-digit arithmetic on a value at
-/// the tolerance's edge). The test holds the reading to whichever it did:
-/// wrong, or not cheap.
+/// tolerance. Which way that check goes depends on the thread budget, not
+/// on the platform (traced 2026-12-08, after the first macOS arm64 run of
+/// this test failed). The estimate splits its passes into chunks across the
+/// budget. With four or more logical cores the lowpass search stops 1.75 dB
+/// short and the check passes there, so the reading keeps its lowpass search
+/// and misses with it. With two or three logical cores (one worker, as on
+/// that runner) the lowpass search stops at another pass, 12.4 dB short,
+/// where the check fails, so the reading searches again with the qualified
+/// reading on every pass, at the qualified reading's cost, and equals the
+/// exact result. `YES_MASTER_LOGICAL_CORES=3` gives the runner's result on
+/// any machine. This is the known F09 (the estimate depends on the thread
+/// budget). Until that is fixed the test holds the reading to whichever it
+/// did: wrong, or not cheap.
 #[test]
 fn reach_target_on_bright_material_has_no_estimate() {
     use crate::gain_staging::{
@@ -1470,8 +1474,8 @@ fn reach_target_on_bright_material_has_no_estimate() {
             // Once-verified: either it kept its lowpass search and misses
             // with it, or it paid for the qualified search and follows the
             // exact result as the qualified reading does. Which one depends
-            // on its 0.05 LU check, which lands differently by platform on
-            // this signal (see the note above the test).
+            // on its 0.05 LU check, which lands differently by thread budget
+            // on this signal (see the note above the test).
             let (gap, searched_again) = drive(EstimatePeak::Verified);
             if searched_again {
                 assert!(
