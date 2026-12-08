@@ -36,6 +36,7 @@ const OFF: AutoGainStagingView = {
   pending: false,
   disabled: false,
   showPriority: false,
+  hint: null,
 };
 
 const LIMITING = "Level in +2.1 dB · limiter drive +4.5 dB · limiting up to 3.1 dB.";
@@ -94,6 +95,41 @@ describe("AutoGainStagingRow", () => {
     expect(onPriority).toHaveBeenCalledWith("reach_target");
   });
 
+  // Owner-approved 2026-12-08: under the status line while the switch is on
+  // and `Preview LUFS` is off.
+  it("shows the compare-by-ear hint under the status line, and describes the switch with it", () => {
+    const HINT = "To compare by ear, turn on Preview LUFS.";
+    const { host } = render({
+      ...OFF,
+      state: "limiting",
+      enabled: true,
+      line: LIMITING,
+      showPriority: true,
+      hint: HINT,
+    });
+    const status = host.querySelector('[role="status"]')!;
+    const hint = host.querySelector(".ags-hint")!;
+    expect(hint.textContent).toBe(HINT);
+    // The numbers line is its own element, unchanged.
+    expect(status.textContent).toBe(LIMITING);
+    // Order in the row: head, status line, hint, tabs.
+    const order = Array.from(host.querySelector(".ags-row")!.children).map((el) => el.className.split(" ")[0]);
+    expect(order).toEqual(["ags-head", "ags-line", "ags-hint", "ags-priority", "ags-tip"]);
+    // The switch is described by both, and the tooltip carries both, so the
+    // hint is never lost where no whole line is left for it.
+    const toggle = host.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    expect(toggle.getAttribute("aria-describedby")).toBe(`${status.id} ${hint.id}`);
+    expect(host.querySelector(".ags-tip")!.textContent).toBe(`${LIMITING} ${HINT}`);
+  });
+
+  it("draws no hint element without one", () => {
+    const { host } = render({ ...OFF, state: "limiting", enabled: true, line: LIMITING, showPriority: true });
+    expect(host.querySelector(".ags-hint")).toBeNull();
+    expect(host.querySelector(".ags-tip")!.textContent).toBe(LIMITING);
+    const toggle = host.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    expect(toggle.getAttribute("aria-describedby")).toBe("ags-line");
+  });
+
   it("marks a pending line busy", () => {
     const { host } = render({
       ...OFF,
@@ -147,6 +183,7 @@ describe("Loudness priority radio group keys (V5)", () => {
     pending: false,
     disabled: false,
     showPriority: true,
+    hint: null,
   };
 
   // A row whose view follows its own choices, as the app's does.

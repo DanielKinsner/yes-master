@@ -42,6 +42,7 @@ import { formatDuration } from "../lib/time-format";
 // pulse and entering Advanced can finish the guide — but the chip no longer
 // renders inline in the rails (it used to push their layout).
 import type { FirstRunGuide } from "../hooks/useFirstRunGuide";
+import { SMART_MATCH_COPY } from "../lib/smart-match";
 import { SmartMatchRow } from "./SmartMatchRow";
 
 type TM = ReturnType<typeof useTrackMaster>;
@@ -782,6 +783,7 @@ export function StandardView({
               onChoose={() => void tm.chooseSmartMatchReference()}
               onToggle={tm.toggleSmartMatch}
               onRemove={tm.removeSmartMatchReference}
+              note={SMART_MATCH_COPY.standardNote}
             />
           </div>
           </div>

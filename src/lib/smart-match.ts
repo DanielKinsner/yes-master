@@ -69,6 +69,9 @@ export const SMART_MATCH_COPY = {
   change: "Change…",
   remove: "Remove reference",
   noReference: "Pick a song you want this track to sit next to.",
+  /// Standard only, under the invitation (owner-approved 2026-12-08, review
+  /// `product-2`): the row sits in the Loudness step, and it matches tone.
+  standardNote: "Matches tone. Loudness stays at your Loudness choice.",
   measuring: "Listening to your reference…",
   trackNotReady: "Listening to your track…",
   noProfile: "Not enough audio to analyze this track.",

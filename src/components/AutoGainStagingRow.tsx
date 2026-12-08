@@ -9,13 +9,16 @@ import {
 // Auto gain staging (plan Slice 6), placed in the deck's Loudness Target block
 // by the advanced layout plan (2026-11-30, L2 to L5, L12): a head row with the
 // label, the Beta tag and the switch; the status line while the switch is on;
-// the Clean / Reach target tabs while it is on.
+// the Clean / Reach target tabs while it is on. Since 2026-12-08 a hint may
+// follow the status line (how to compare by ear, while `Preview LUFS` is off).
 //
 // The deck never grows for this row. Off and in Album the line is not shown
 // (it stays the live status for assistive technology and is the head row's
 // hover and focus tooltip); on, the line shows as many whole lines as the
 // block has room for and ends in an ellipsis, with the full text in the same
-// tooltip.
+// tooltip. The hint comes second: it is drawn only when a whole line is left
+// over once the status line has what it needs, and is otherwise in the
+// tooltip and read by assistive technology, like any text that does not fit.
 
 export interface AutoGainStagingActions {
   onToggle: () => void;
@@ -42,6 +45,7 @@ export function AutoGainStagingRow({
 }: AutoGainStagingActions & { view: AutoGainStagingView }) {
   const rowRef = useRef<HTMLDivElement | null>(null);
   const lineRef = useRef<HTMLParagraphElement | null>(null);
+  const hintRef = useRef<HTMLParagraphElement | null>(null);
 
   // V5 (since-beta verification): the Loudness priority radios are a radio
   // group. Left/Up and Right/Down choose the previous or next radio, wrapping,
@@ -79,10 +83,12 @@ export function AutoGainStagingRow({
     // Presentation state lives in data attributes React never writes, so a
     // re-render cannot wipe it between two fits.
     const fit = () => {
+      const hint = hintRef.current;
       if (!lineShown || row.clientHeight === 0) {
         line.style.removeProperty("--ags-line-clamp");
         delete line.dataset.clampedAway;
         delete row.dataset.truncated;
+        if (hint) delete hint.dataset.clampedAway;
         return;
       }
       const style = getComputedStyle(row);
@@ -90,7 +96,7 @@ export function AutoGainStagingRow({
       let others = 0;
       let count = 0;
       for (const child of Array.from(row.children) as HTMLElement[]) {
-        if (child === line) continue;
+        if (child === line || child === hint) continue;
         const position = getComputedStyle(child).position;
         if (position === "absolute" || position === "fixed") continue;
         others += child.offsetHeight;
@@ -103,8 +109,21 @@ export function AutoGainStagingRow({
       line.style.setProperty("--ags-line-clamp", String(Math.max(1, lines)));
       if (lines === 0) line.dataset.clampedAway = "";
       else delete line.dataset.clampedAway;
-      // The tooltip shows the full line only when some of it is hidden.
-      const truncated = lines === 0 || line.scrollHeight > line.clientHeight + 1;
+      // The hint takes a whole line only when one is left over beside the
+      // status line. The status line is counted at two lines even while it
+      // is shorter (`Measuring this song…` is one line, the numbers two), so
+      // the hint does not appear for the measuring seconds and then vanish:
+      // at one window size it is either always drawn or never.
+      let hintHidden = false;
+      if (hint) {
+        delete hint.dataset.clampedAway;
+        const status = Math.max(line.offsetHeight, Math.min(lines, 2) * lineHeight);
+        hintHidden = lines === 0 || status + gap + hint.offsetHeight > available + 0.5;
+        if (hintHidden) hint.dataset.clampedAway = "";
+      }
+      // The tooltip shows the full text only when some of it is hidden.
+      const truncated =
+        lines === 0 || line.scrollHeight > line.clientHeight + 1 || hintHidden;
       if (truncated) row.dataset.truncated = "";
       else delete row.dataset.truncated;
     };
@@ -113,7 +132,7 @@ export function AutoGainStagingRow({
     const observer = new ResizeObserver(fit);
     observer.observe(row);
     return () => observer.disconnect();
-  }, [lineShown, view.line, view.showPriority, view.pending]);
+  }, [lineShown, view.line, view.hint, view.showPriority, view.pending]);
 
   return (
     <div
@@ -140,7 +159,7 @@ export function AutoGainStagingRow({
           className="ags-switch"
           aria-checked={view.enabled && !view.disabled}
           aria-labelledby="ags-label"
-          aria-describedby="ags-line"
+          aria-describedby={view.hint ? "ags-line ags-hint" : "ags-line"}
           disabled={view.disabled}
           onClick={onToggle}
         >
@@ -160,6 +179,11 @@ export function AutoGainStagingRow({
       >
         {view.line}
       </p>
+      {view.hint && (
+        <p ref={hintRef} id="ags-hint" className="ags-hint">
+          {view.hint}
+        </p>
+      )}
       {view.showPriority && (
         <div className="ags-priority">
           {/* L4: the radiogroup's name, not visible text. */}
@@ -196,7 +220,7 @@ export function AutoGainStagingRow({
           already carries it for assistive technology, so this copy is hidden
           from it. */}
       <span className="ags-tip" aria-hidden="true">
-        {view.line}
+        {view.hint ? `${view.line} ${view.hint}` : view.line}
       </span>
     </div>
   );

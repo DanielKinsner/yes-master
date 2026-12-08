@@ -71,12 +71,13 @@ function settled(
   };
 }
 
-function line(settings: MasteringSettings, readout: AutoGainStagingReadout | null, opts: { album?: boolean; measuring?: boolean } = {}) {
+function line(settings: MasteringSettings, readout: AutoGainStagingReadout | null, opts: { album?: boolean; measuring?: boolean; previewLufs?: boolean } = {}) {
   return autoGainStagingView({
     settings,
     readout,
     album: opts.album ?? false,
     measuring: opts.measuring ?? false,
+    previewLufs: opts.previewLufs ?? false,
   });
 }
 
@@ -178,6 +179,32 @@ describe("auto gain staging copy (plan locked copy table)", () => {
       expect(view.showPriority).toBe(false);
     }
     expect(line(ON, { state: "album" }).state).toBe("album_disabled");
+  });
+
+  // Owner-approved 2026-12-08 (review `product-3`).
+  it("says how to compare by ear while the switch works and Preview LUFS is off", () => {
+    const HINT = "To compare by ear, turn on Preview LUFS.";
+    const limiting = settled({ level_in_db: 2.1, limiter_drive_db: 4.5, limiter_load_db: 3.1 });
+    const stopped = settled({ limiter_load_db: 6, stopped_at_clean_limit: true, delivered_lufs: -11.2 });
+    // Measuring, refining and every settled line.
+    expect(line(ON, null).hint).toBe(HINT);
+    expect(
+      line(ON, { ...(limiting as AutoGainStagingGains), state: "estimated" } as AutoGainStagingReadout).hint,
+    ).toBe(HINT);
+    expect(line(ON, limiting).hint).toBe(HINT);
+    expect(line(ON, settled()).hint).toBe(HINT);
+    expect(line(ON, stopped).hint).toBe(HINT);
+    // The numbers line itself is unchanged.
+    expect(line(ON, limiting).line).toBe("Level in +2.1 dB · limiter drive +4.5 dB · limiting up to 3.1 dB.");
+    // Preview LUFS is already on: nothing to say.
+    for (const readout of [null, limiting, stopped]) {
+      expect(line(ON, readout, { previewLufs: true }).hint).toBeNull();
+    }
+    // Off, idle and inert states have nothing to compare.
+    expect(line(BASE, limiting).hint).toBeNull();
+    expect(line(ON, { state: "no_target" }).hint).toBeNull();
+    expect(line(ON, { state: "unusable" }).hint).toBeNull();
+    expect(line(ON, limiting, { album: true }).hint).toBeNull();
   });
 
   it("labels the priority choices as locked", () => {

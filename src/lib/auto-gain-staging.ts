@@ -23,6 +23,9 @@ export const AUTO_GAIN_STAGING_COPY = {
   album: "Auto gain staging applies to Track Master, not Album renders.",
   priority: "Loudness priority",
   refining: " · refining…",
+  /// Owner-approved 2026-12-08 (review `product-3`): with `Preview LUFS` off
+  /// the switch-off version plays louder, so a flip by ear is not level-fair.
+  compareHint: "To compare by ear, turn on Preview LUFS.",
   clean: "Clean",
   reachTarget: "Reach target",
 } as const;
@@ -80,6 +83,9 @@ export interface AutoGainStagingView {
   disabled: boolean;
   /// The priority control shows only while the switch is on.
   showPriority: boolean;
+  /// A second line under the status line: how to compare by ear, while the
+  /// switch is working and `Preview LUFS` is off. `null` otherwise.
+  hint: string | null;
 }
 
 export function autoGainStagingSettings(s: MasteringSettings): AutoGainStagingSettings {
@@ -119,11 +125,24 @@ export interface AutoGainStagingViewInput {
   album: boolean;
   /// A resolution for the current settings is in flight.
   measuring: boolean;
+  /// `Preview LUFS` lands audition on the export loudness (the track
+  /// header's checkbox, or Standard's forced preview).
+  previewLufs: boolean;
 }
 
 export function autoGainStagingView(input: AutoGainStagingViewInput): AutoGainStagingView {
   const { enabled, priority } = autoGainStagingSettings(input.settings);
-  const base = { enabled, priority, pending: false, disabled: false, showPriority: enabled };
+  const base = {
+    enabled,
+    priority,
+    pending: false,
+    disabled: false,
+    showPriority: enabled,
+    hint: null as string | null,
+  };
+  // Shown only where there is something to compare: measuring, refining and
+  // the settled lines, never an idle or inert state.
+  const hint = input.previewLufs ? null : AUTO_GAIN_STAGING_COPY.compareHint;
   if (input.album) {
     return {
       ...base,
@@ -150,7 +169,13 @@ export function autoGainStagingView(input: AutoGainStagingViewInput): AutoGainSt
     };
   }
   if (input.measuring || !readout || readout.state === "measuring") {
-    return { ...base, state: "measuring", line: AUTO_GAIN_STAGING_COPY.measuring, pending: true };
+    return {
+      ...base,
+      state: "measuring",
+      line: AUTO_GAIN_STAGING_COPY.measuring,
+      pending: true,
+      hint,
+    };
   }
   if (readout.state === "estimated") {
     // Slice 8: audition plays the fast estimate while the exact result is
@@ -161,12 +186,13 @@ export function autoGainStagingView(input: AutoGainStagingViewInput): AutoGainSt
       state: "refining",
       line: `${line}${AUTO_GAIN_STAGING_COPY.refining}`,
       pending: true,
+      hint,
     };
   }
   if (readout.state === "unusable") {
     return { ...base, state: "unusable", line: AUTO_GAIN_STAGING_COPY.unusable };
   }
-  return { ...base, ...settledLine(readout) };
+  return { ...base, ...settledLine(readout), hint };
 }
 
 /// The settings after the switch is flipped. The priority is kept, so turning

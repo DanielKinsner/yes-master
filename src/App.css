@@ -8709,6 +8709,9 @@ button.chain-stage:hover .chain-stage-label { color: var(--text-0); }
 .std-smart-match .smart-match-row { gap: 0.15rem; }
 .std-smart-match .smart-match-head { min-height: 24px; }
 .std-smart-match .smart-match-line { line-height: 1.25; }
+/* Standard's note under the invitation ("Matches tone..."): a second
+   sentence on its own line, inside the same two-line budget. */
+.smart-match-note { color: var(--text-2); }
 
 .smart-match-row,
 .ags-row { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
@@ -9124,6 +9127,26 @@ button.chain-stage:hover .chain-stage-label { color: var(--text-0); }
    leaves the layout but stays the live status for assistive technology,
    like .sr-only, and its text is the tooltip. */
 .ags-line[data-clamped-away] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+/* The hint under the status line (how to compare by ear): the same type,
+   one step quieter. It never takes a line the status line needs; when no
+   whole line is left it leaves the layout like a clamped-away status line. */
+.ags-hint {
+  margin: 0;
+  font-size: 0.66rem;
+  line-height: 1.3;
+  color: var(--text-2);
+  text-align: left;
+  flex: none;
+}
+.ags-hint[data-clamped-away] {
   position: absolute;
   width: 1px;
   height: 1px;

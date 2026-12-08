@@ -799,8 +799,14 @@ describe("Smart Match row in Standard (plan Slice 7)", () => {
     expect(row).not.toBeNull();
     // Loudness first, then Smart Match.
     expect(side?.lastElementChild?.classList.contains("std-smart-match")).toBe(true);
+    // The invitation, then Standard's note on its own line (owner-approved
+    // 2026-12-08): the row sits in the Loudness step, and it matches tone.
     expect(row?.querySelector('[role="status"]')?.textContent).toBe(
-      "Pick a song you want this track to sit next to.",
+      "Pick a song you want this track to sit next to." +
+        "Matches tone. Loudness stays at your Loudness choice.",
+    );
+    expect(row?.querySelector(".smart-match-note")?.textContent).toBe(
+      "Matches tone. Loudness stays at your Loudness choice.",
     );
     await act(async () => {
       row?.querySelector<HTMLButtonElement>(".smart-match-choose")?.click();

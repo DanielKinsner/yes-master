@@ -26,9 +26,13 @@ export function SmartMatchRow({
   onRemove,
   className = "",
   live = true,
+  note,
 }: SmartMatchActions & {
   view: SmartMatchView;
   className?: string;
+  /// A second sentence under the invitation, while no reference is chosen
+  /// (Standard: what the match does and does not touch).
+  note?: string;
   /// False when another element already carries the line as the live status
   /// (the Advanced pill), so a change is announced once.
   live?: boolean;
@@ -36,6 +40,8 @@ export function SmartMatchRow({
   const album = view.state === "album_disabled";
   const hasReference = view.name !== null && !album;
   const busy = view.measuring;
+  // Only beside the invitation: a refusal shares the state but not the line.
+  const shownNote = note && view.line === SMART_MATCH_COPY.noReference ? note : null;
   return (
     <div
       className={`smart-match-row ${className}`.trim()}
@@ -109,9 +115,15 @@ export function SmartMatchRow({
         }
         role={live ? "status" : undefined}
         aria-live={live ? "polite" : undefined}
-        title={view.line}
+        title={shownNote ? `${view.line} ${shownNote}` : view.line}
       >
         {view.line}
+        {shownNote && (
+          <>
+            <br />
+            <span className="smart-match-note">{shownNote}</span>
+          </>
+        )}
       </p>
     </div>
   );

@@ -4217,6 +4217,7 @@ export function useTrackMaster() {
     measuring: liveGainStaging
       ? liveGainStaging.state === "measuring"
       : autoGainStagingMeasuring,
+    previewLufs: transport.exportLufsPreview || (forceWysiwyg && !transport.volumeMatch),
   });
 
   return {

@@ -91,6 +91,38 @@ describe("SmartMatchRow", () => {
     await act(async () => root.unmount());
   });
 
+  // Owner-approved 2026-12-08 (review `product-2`): Standard passes the note.
+  it("adds the note under the invitation only", async () => {
+    const NOTE = "Matches tone. Loudness stays at your Loudness choice.";
+    const INVITE = "Pick a song you want this track to sit next to.";
+    const invitation = makeView({ state: "no_reference", name: null, bands: null, line: INVITE });
+    const shown = await render(<SmartMatchRow view={invitation} {...actions()} note={NOTE} />);
+    const status = shown.container.querySelector('[role="status"]')!;
+    expect(shown.container.querySelector(".smart-match-note")?.textContent).toBe(NOTE);
+    // One paragraph, two sentences on two lines: the two-line budget holds.
+    expect(status.querySelector("br")).not.toBeNull();
+    expect(status.textContent).toBe(`${INVITE}${NOTE}`);
+    expect(status.getAttribute("title")).toBe(`${INVITE} ${NOTE}`);
+    await act(async () => shown.root.unmount());
+
+    // Without the prop (Advanced, which has its own caption): no note.
+    const bare = await render(<SmartMatchRow view={invitation} {...actions()} />);
+    expect(bare.container.querySelector(".smart-match-note")).toBeNull();
+    await act(async () => bare.root.unmount());
+
+    // Not beside a result, a refusal or any other line.
+    for (const view of [
+      makeView(),
+      makeView({ state: "measuring", measuring: true, line: "Listening to your reference…" }),
+      makeView({ state: "no_reference", name: null, bands: null, line: "That file can't be used as a reference: it is silent." }),
+    ]) {
+      const other = await render(<SmartMatchRow view={view} {...actions()} note={NOTE} />);
+      expect(other.container.querySelector(".smart-match-note")).toBeNull();
+      expect(other.container.querySelector('[role="status"]')?.textContent).toBe(view.line);
+      await act(async () => other.root.unmount());
+    }
+  });
+
   it("offers Choose reference without a reference", async () => {
     const a = actions();
     const { container, root } = await render(
