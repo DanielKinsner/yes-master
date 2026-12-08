@@ -65,8 +65,11 @@ describe("every wait in the hook is followed by a guarded write (repair R9 sweep
   // Feature stack merge (2026-12-08): hook rows 56 and 57 are the Smart Match
   // reference pick's file dialog and measurement, guarded by the project
   // captured when the pick starts.
-  it("the number of waits matches the sweep table (57 in the hook, 13 in App)", () => {
-    expect(countWaits(HOOK)).toBe(57);
+  // Re-bounce fix (2026-12-08): hook rows 58 to 65 are the "which files
+  // changed on disk" check and the re-analysis behind it, and one wait on
+  // that check before each play, preview render and export.
+  it("the number of waits matches the sweep table (65 in the hook, 13 in App)", () => {
+    expect(countWaits(HOOK)).toBe(65);
     expect(countWaits(APP)).toBe(13);
   });
 });

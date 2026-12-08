@@ -45,6 +45,8 @@ const mocks = vi.hoisted(() => {
   const api = {
     importTracks: vi.fn(),
     analyzeTracks: vi.fn(),
+    changedSources: vi.fn(),
+    onWindowFocus: vi.fn(),
     renderTrackPreview: vi.fn(),
     prepareDemoTrack: vi.fn(),
     renderTrackMaster: vi.fn(),
@@ -8599,5 +8601,343 @@ describe("project basics: unsaved changes and New project", () => {
     } finally {
       await clean(h);
     }
+  });
+});
+
+// A fixed mix bounced over the same file while the project is open
+// (owner-approved fix, 2026-12-08). The engine records which version of the
+// file each analysis measured and answers `changedSources`; the hook asks
+// when the window becomes active again and before it plays or exports, and
+// analyses a changed song again without the user doing anything.
+describe("a new bounce over the same file is noticed (2026-12-08)", () => {
+  type Tick = {
+    track_id: string | null;
+    position_sec: number;
+    is_playing: boolean;
+    is_loaded: boolean;
+    peak_dbfs: number;
+    gr_low_db: number;
+    gr_mid_db: number;
+    gr_high_db: number;
+    lufs_momentary: number;
+    lufs_integrated: number;
+    spectrum_db: number[];
+  };
+
+  function tickFor(trackId: string, positionSec: number, isPlaying: boolean): Tick {
+    return {
+      track_id: trackId,
+      position_sec: positionSec,
+      is_playing: isPlaying,
+      is_loaded: true,
+      peak_dbfs: -120,
+      gr_low_db: -120,
+      gr_mid_db: -120,
+      gr_high_db: -120,
+      lufs_momentary: -120,
+      lufs_integrated: -120,
+      spectrum_db: [],
+    };
+  }
+
+  /** The old mix analyses at -14 LUFS; the bounce over it at -9. */
+  function bounced(trackId: string): AnalysisResult {
+    return { ...makeAnalysis(trackId), lufs_integrated: -9 };
+  }
+
+  async function importOne(id: string) {
+    let tick: ((tick: Tick) => void) | undefined;
+    mocks.onPlaybackTick.mockImplementation((handler) => {
+      tick = handler;
+      return Promise.resolve(() => {});
+    });
+    const track = { ...makeTrack(id, `C:/audio/${id}.wav`), duration_seconds: 120 };
+    mocks.api.importTracks.mockResolvedValue([track]);
+    mocks.api.changedSources.mockResolvedValue([]);
+    const harness = await renderHookHarness();
+    await act(async () => {
+      await harness.current().importFiles([track.path]);
+    });
+    await waitFor(() => {
+      expect(harness.current().selectedTrackId).toBe(track.id);
+      expect(harness.current().isAnalyzing).toBe(false);
+      expect(harness.current().selectedAnalysis?.lufs_integrated).toBe(-14);
+    });
+    mocks.api.analyzeTracks.mockClear();
+    return { harness, track, tick: (value: Tick) => act(async () => tick?.(value)) };
+  }
+
+  /** From now on the file on disk is the new bounce. */
+  function bounceOver(track: ImportedTrack) {
+    mocks.api.changedSources.mockResolvedValueOnce([track.id]);
+    mocks.api.analyzeTracks.mockResolvedValueOnce([bounced(track.id)]);
+  }
+
+  async function windowBecomesActive() {
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+  }
+
+  it("analyses the song again when the window becomes active, with nothing clicked", async () => {
+    const { harness, track } = await importOne("rebounce-focus");
+    bounceOver(track);
+    await windowBecomesActive();
+
+    await waitFor(() => {
+      expect(harness.current().selectedAnalysis?.lufs_integrated).toBe(-9);
+    });
+    expect(mocks.api.changedSources).toHaveBeenCalledWith([{ id: track.id, path: track.path }]);
+    expect(mocks.api.analyzeTracks).toHaveBeenCalledTimes(1);
+    expect(mocks.api.analyzeTracks.mock.calls[0][0]).toEqual([{ id: track.id, path: track.path }]);
+    expect(harness.current().error).toBeNull();
+
+    // Active again with nothing changed: asked, and nothing is analysed.
+    await windowBecomesActive();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(mocks.api.analyzeTracks).toHaveBeenCalledTimes(1);
+    await act(async () => harness.root.unmount());
+  });
+
+  it("analyses nothing when the window becomes active and no file changed", async () => {
+    const { harness } = await importOne("rebounce-unchanged");
+    await windowBecomesActive();
+    await waitFor(() => expect(mocks.api.changedSources).toHaveBeenCalled());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(mocks.api.analyzeTracks).not.toHaveBeenCalled();
+    expect(harness.current().selectedAnalysis?.lufs_integrated).toBe(-14);
+    await act(async () => harness.root.unmount());
+  });
+
+  it("loads the new file on Play and does not resume the old mix", async () => {
+    const { harness, track, tick } = await importOne("rebounce-play");
+    await act(async () => {
+      await harness.current().togglePlay();
+    });
+    await waitFor(() => expect(mocks.api.playTrack).toHaveBeenCalledWith(track.id, track.path, 0));
+    await tick(tickFor(track.id, 42, false));
+
+    // Bounced over while paused, and the window never lost focus: the Play
+    // click itself asks.
+    bounceOver(track);
+    mocks.api.playTrack.mockClear();
+    await act(async () => {
+      await harness.current().togglePlay();
+    });
+
+    expect(mocks.api.resumePlayback).not.toHaveBeenCalled();
+    expect(mocks.api.analyzeTracks).toHaveBeenCalledTimes(1);
+    expect(mocks.api.playTrack).toHaveBeenCalledTimes(1);
+    expect(mocks.api.playTrack).toHaveBeenCalledWith(track.id, track.path, 42);
+    expect(mocks.api.analyzeTracks.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.api.playTrack.mock.invocationCallOrder[0],
+    );
+    expect(harness.current().selectedAnalysis?.lufs_integrated).toBe(-9);
+    await act(async () => harness.root.unmount());
+  });
+
+  it("still resumes when the file is the one that is loaded", async () => {
+    const { harness, track, tick } = await importOne("rebounce-resume");
+    await act(async () => {
+      await harness.current().togglePlay();
+    });
+    await waitFor(() => expect(mocks.api.playTrack).toHaveBeenCalled());
+    await tick(tickFor(track.id, 42, false));
+    mocks.api.playTrack.mockClear();
+    await act(async () => {
+      await harness.current().togglePlay();
+    });
+    expect(mocks.api.resumePlayback).toHaveBeenCalledTimes(1);
+    expect(mocks.api.playTrack).not.toHaveBeenCalled();
+    expect(mocks.api.analyzeTracks).not.toHaveBeenCalled();
+    await act(async () => harness.root.unmount());
+  });
+
+  it("a paused song found changed on focus is loaded again by the next Play", async () => {
+    const { harness, track, tick } = await importOne("rebounce-focus-paused");
+    await act(async () => {
+      await harness.current().togglePlay();
+    });
+    await waitFor(() => expect(mocks.api.playTrack).toHaveBeenCalled());
+    await tick(tickFor(track.id, 42, false));
+
+    bounceOver(track);
+    await windowBecomesActive();
+    await waitFor(() => {
+      expect(harness.current().selectedAnalysis?.lufs_integrated).toBe(-9);
+    });
+    // Paused stays paused: the focus check starts nothing.
+    mocks.api.playTrack.mockClear();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(mocks.api.playTrack).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await harness.current().togglePlay();
+    });
+    expect(mocks.api.resumePlayback).not.toHaveBeenCalled();
+    expect(mocks.api.playTrack).toHaveBeenCalledWith(track.id, track.path, 42);
+    await act(async () => harness.root.unmount());
+  });
+
+  it("a song playing its old file switches to the new one at the same spot", async () => {
+    const { harness, track, tick } = await importOne("rebounce-focus-playing");
+    await act(async () => {
+      await harness.current().togglePlay();
+    });
+    await waitFor(() => expect(mocks.api.playTrack).toHaveBeenCalled());
+    await tick(tickFor(track.id, 42, true));
+    expect(harness.current().transport.isPlaying).toBe(true);
+
+    bounceOver(track);
+    mocks.api.playTrack.mockClear();
+    await windowBecomesActive();
+
+    await waitFor(() => expect(mocks.api.playTrack).toHaveBeenCalledTimes(1));
+    const [id, path, position] = mocks.api.playTrack.mock.calls[0];
+    expect([id, path]).toEqual([track.id, track.path]);
+    expect(position).toBeGreaterThanOrEqual(42);
+    expect(position).toBeLessThan(45);
+    expect(mocks.api.analyzeTracks.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.api.playTrack.mock.invocationCallOrder[0],
+    );
+    await act(async () => harness.root.unmount());
+  });
+
+  it("Mastered playback of a bounced-over song starts from its fresh analysis", async () => {
+    const { harness, track, tick } = await importOne("rebounce-master");
+    await act(async () => {
+      harness.current().setVolumeMatch(true);
+    });
+    await act(async () => {
+      await harness.current().setPlaybackKind("master");
+    });
+    await act(async () => {
+      await harness.current().togglePlay();
+    });
+    await waitFor(() => expect(mocks.api.playMaster).toHaveBeenCalledTimes(1));
+    expect(mocks.api.playMaster.mock.calls[0][2].source_lufs_integrated).toBe(-14);
+    await tick(tickFor(track.id, 42, false));
+
+    bounceOver(track);
+    await act(async () => {
+      await harness.current().togglePlay();
+    });
+    expect(mocks.api.resumePlayback).not.toHaveBeenCalled();
+    expect(mocks.api.playMaster).toHaveBeenCalledTimes(2);
+    const [id, path, settings, position] = mocks.api.playMaster.mock.calls[1];
+    expect([id, path, position]).toEqual([track.id, track.path, 42]);
+    // Volume Match's "match the source" level is the new mix's, in the very
+    // call that loads it.
+    expect(settings.source_lufs_integrated).toBe(-9);
+    await act(async () => harness.root.unmount());
+  });
+
+  it("an export analyses the new file first and reports against it", async () => {
+    const { harness, track } = await importOne("rebounce-export");
+    mocks.save.mockResolvedValue("C:/out/master.wav");
+    mocks.api.renderTrackMaster.mockResolvedValue(makeRenderJob("C:/out/master.wav"));
+    mocks.api.runExportChecks.mockResolvedValue([]);
+
+    bounceOver(track);
+    await act(async () => {
+      await harness.current().exportMaster();
+    });
+
+    expect(mocks.api.analyzeTracks).toHaveBeenCalledTimes(1);
+    expect(mocks.api.renderTrackMaster).toHaveBeenCalledTimes(1);
+    expect(mocks.api.analyzeTracks.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.api.renderTrackMaster.mock.invocationCallOrder[0],
+    );
+    // The check comes after the save dialog, which can stay open a long time.
+    expect(mocks.save.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.api.changedSources.mock.invocationCallOrder.at(-1)!,
+    );
+    expect(mocks.api.runExportChecks.mock.calls[0][1].lufs_integrated).toBe(-9);
+    expect(harness.current().lastExportReceipt?.analysis.lufs_integrated).toBe(-9);
+    expect(harness.current().selectedAnalysis?.lufs_integrated).toBe(-9);
+    await act(async () => harness.root.unmount());
+  });
+
+  it("a file that cannot be analysed (a bounce still being written) is not exported or played as Mastered", async () => {
+    const { harness, track } = await importOne("rebounce-unreadable");
+    mocks.save.mockResolvedValue("C:/out/master.wav");
+    mocks.api.changedSources.mockResolvedValue([track.id]);
+    mocks.api.analyzeTracks.mockRejectedValue("analyze failed for all tracks: decode error");
+
+    await act(async () => {
+      await harness.current().exportMaster();
+    });
+    expect(mocks.api.renderTrackMaster).not.toHaveBeenCalled();
+    expect(harness.current().error).toContain("decode error");
+    expect(harness.current().isExporting).toBe(false);
+
+    await act(async () => {
+      await harness.current().setPlaybackKind("master");
+    });
+    await act(async () => {
+      await harness.current().togglePlay();
+    });
+    expect(mocks.api.playMaster).not.toHaveBeenCalled();
+    await act(async () => harness.root.unmount());
+  });
+
+  it("an album is planned from the fresh analysis of a bounced-over song", async () => {
+    const { harness, track } = await importOne("rebounce-album");
+    mocks.open.mockResolvedValue("C:/out/album");
+    mocks.api.planAlbum.mockResolvedValue(makeAlbumPlan([track.id]));
+    mocks.api.renderAlbumPlan.mockResolvedValue({
+      job_id: "album-1",
+      status: { status: "done" },
+      tracks: [],
+    });
+    await act(async () => {
+      harness.current().setMode("album");
+    });
+
+    bounceOver(track);
+    await act(async () => {
+      await harness.current().exportAlbumPlan();
+    });
+
+    expect(mocks.api.planAlbum).toHaveBeenCalledTimes(1);
+    expect(mocks.api.planAlbum.mock.calls[0][1].map((a: AnalysisResult) => a.lufs_integrated)).toEqual([-9]);
+    expect(mocks.api.analyzeTracks.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.api.planAlbum.mock.invocationCallOrder[0],
+    );
+    await act(async () => harness.root.unmount());
+  });
+
+  it("a check answered after another project was opened changes nothing there", async () => {
+    const { harness, track } = await importOne("rebounce-shared");
+    const answer = deferred<TrackId[]>();
+    mocks.api.changedSources.mockReturnValueOnce(answer.promise);
+    await windowBecomesActive();
+    await waitFor(() => expect(mocks.api.changedSources).toHaveBeenCalled());
+
+    // A copy of the project (the same song ID) is opened meanwhile.
+    mocks.open.mockResolvedValueOnce("C:/projects/copy.ams.json");
+    mocks.api.loadProject.mockResolvedValueOnce(makeProjectState(track));
+    await act(async () => {
+      await harness.current().openProjectFromDisk();
+    });
+    await waitFor(() => {
+      expect(harness.current().projectFile).toBe("C:/projects/copy.ams.json");
+      expect(harness.current().isAnalyzing).toBe(false);
+    });
+    mocks.api.analyzeTracks.mockClear();
+
+    await act(async () => {
+      answer.resolve([track.id]);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(mocks.api.analyzeTracks).not.toHaveBeenCalled();
+    expect(harness.current().isUnsaved).toBe(false);
+    await act(async () => harness.root.unmount());
   });
 });

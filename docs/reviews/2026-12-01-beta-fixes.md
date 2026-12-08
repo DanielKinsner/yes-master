@@ -1434,6 +1434,14 @@ adoption). Line numbers are at the sweep commit.
 | 55 | 3471 | openProjectFromDisk | adoption | feedback | A (`recovery.superseded`) |
 | 56 | (merge) | chooseSmartMatchReference | reference file dialog | the measurement dispatch, "measuring" mark, error | **fixed at the merge: C** |
 | 57 | (merge) | chooseSmartMatchReference | reference measurement | the song's Smart Match reference (a settings edit), refusal line | **fixed at the merge: C** (the per-song request number and "the song id exists" passed for a reused id) |
+| 58 | (re-bounce) | refreshChangedSources | the engine's "which files changed" answer | (the re-analysis dispatch), stale marks | **C** (taken when the check is asked, before it queues) |
+| 59 | (re-bounce) | refreshChangedSources | re-analysis of the changed songs | analysis map (inside analyzeKnownTracks: C + T), gap or error note, the songs' loaded kind, the reload request, waveforms | **C** |
+| 60 | (re-bounce) | exportAlbumPlan | refreshChangedSources | the album plan's analyses (local), then the render | C (the action's own) |
+| 61 | (re-bounce) | updatePreview | refreshChangedSources | the rendering flag, then the render | C (the action's own) |
+| 62 | (re-bounce) | runExport | refreshChangedSources | the exporting flag, the receipt's source analysis (local), then the render | C (the action's own) |
+| 63 | (re-bounce) | playWithKind | refreshChangedSources | (the play dispatch) | C (the action's own) |
+| 64 | (re-bounce) | togglePlay | refreshChangedSources | (the resume or the load) | C (the action's own) |
+| 65 | (re-bounce) | togglePlay | playWithKind (load the new file) | nothing after it | C (playWithKind's own) |
 | App 1 | 126 | audio outputs: refresh | device list | device list (app-wide) | none needed |
 | App 2 to 7 | 142 to 198 | audio outputs: apply, choose | device set and list | device list, messages (app-wide) | none needed |
 | App 8 | 771 | Back to Standard: Save as preset | preset save | **resets the selected track's settings, switches view** | **fixed: C** (via the hook's exposed `captureProject`) |
@@ -1477,9 +1485,24 @@ guard. Counts now: 57 in the hook, 13 in App (the pin is updated). The
 auto gain staging and Smart Match readouts are promise callbacks under an
 effect's `active` flag (E), like the existing readout fetches.
 
+**Re-bounce fix update (2026-12-08, rows 58 to 65).** The fix for a mix
+bounced over the same file (`docs/reviews/2026-12-08-rebounce-fix.md`) adds
+one helper to the hook, `refreshChangedSources`, with two waits, and one
+wait on it in each of `exportAlbumPlan`, `updatePreview`, `runExport`,
+`playWithKind` and `togglePlay` (which also waits on the load of the new
+file). The helper is not an `async` action in the pin's sense (it returns
+the queued promise), but it takes `captureProject()` when it is asked,
+before it queues behind an earlier check, and checks it after each wait: a
+check answered after a project replacement analyses nothing and writes
+nothing. The five callers already held their own capture and check it right
+after the wait. The window-focus listener and the reload effect wait on
+nothing themselves. Test: "a check answered after another project was
+opened changes nothing there". Counts now: 65 in the hook, 13 in App (the
+pin is updated).
+
 **Totals.** Waits listed: 67 (`await`: 55 in the hook, 12 in App) plus the
 promise callbacks above (at the sweep commit; 70 after the two updates
-above and the merge). Already guarded: 28 in the hook. Fixed: 19 in the
+above and the merge; 78 after the re-bounce fix). Already guarded: 28 in the hook. Fixed: 19 in the
 hook (5 in the case commit, 14 in the sweep), 1 in App, and 1 promise
 callback (the live chain). Needing none: 8 in the hook, 11 in App.
 

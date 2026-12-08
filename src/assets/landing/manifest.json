@@ -1,6 +1,6 @@
 {
-  "sourceCommit": "f27cdd659342086e3e02125da0b8a2e689c7d37f",
-  "captureInputDigest": "669b28eab1f2f1a1e4b025efe655797739fa1857615c0c5d1ba4d184b9590284",
+  "sourceCommit": "c7c3261ffb7a0bce4e91dd96482a9147b977721e",
+  "captureInputDigest": "529fe12db6fabba2e8e666a915ab8d933ec4f6eea564b20c937e686cebe0e49f",
   "browser": {
     "runtime": "playwright-bundled-chromium",
     "version": "149.0.7827.55"
@@ -22,7 +22,7 @@
         "height": 1000
       },
       "bytes": 531214,
-      "sha256": "295dbf0bf30eb7eb7a1c129e0f5c9052269e3b5b1e0752f0cc98b9ecc4826823",
+      "sha256": "623fe8a60142a512e123d80319de814dc57f9cdcac3e3012d34d92a21da84802",
       "loading": "lazy",
       "alt": "YES Master Standard view"
     },
@@ -57,8 +57,8 @@
         "width": 1440,
         "height": 1000
       },
-      "bytes": 633230,
-      "sha256": "b1bbbd9008b1a93b3c448978e84b6b9e1a4694386854a42e3e28b709a0007313",
+      "bytes": 633232,
+      "sha256": "08b2d9cadca2bcf69d0118c947260b3e367f35efd9c596563f574d4dbff7fb83",
       "loading": "lazy",
       "alt": "YES Master Album Master view with four tracks"
     }

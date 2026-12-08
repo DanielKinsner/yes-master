@@ -856,6 +856,10 @@ export async function mockInvoke<T>(
       // Backend cache eviction; the preview holds no profile cache.
       return null as unknown as T;
 
+    case "changed_sources":
+      // The preview's songs are not files on disk; none is ever bounced over.
+      return [] as unknown as T;
+
     case "clear_device_lost":
       // The preview never loses a device (playback:device-lost is a no-op),
       // so clearing the latch is a genuine no-op rather than a stub.

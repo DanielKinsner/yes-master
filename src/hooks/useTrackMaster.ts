@@ -541,6 +541,10 @@ export function useTrackMaster() {
   } | null>(null);
   const [autoGainStagingMeasuring, setAutoGainStagingMeasuring] = useState(false);
   const [loadedKindByTrack, setLoadedKindByTrack] = useState<Record<TrackId, PlaybackKindUI>>({});
+  // Songs just found bounced over and analysed again by the window-focus
+  // check; one of them may be playing its old file right now (see
+  // `refreshChangedSources`).
+  const [changedSourceReload, setChangedSourceReload] = useState<TrackId[] | null>(null);
   const [playbackDeviceLost, setPlaybackDeviceLost] = useState<PlaybackDeviceLost | null>(null);
   const [regionByTrack, setRegionByTrack] = useState<Record<TrackId, LoopRegion | null>>({});
   // Phase 12.1 render progress: backend emits "render:progress" with a 0-1
@@ -803,12 +807,14 @@ export function useTrackMaster() {
     [mode],
   );
 
+  // `fresh`: an analysis made a moment ago in this same call (a file found
+  // bounced over), which this render's `analysisMap` does not hold yet.
   const withSourceLufs = useCallback(
-    (id: TrackId | null, settings: MasteringSettings): MasteringSettings =>
+    (id: TrackId | null, settings: MasteringSettings, fresh?: AnalysisResult): MasteringSettings =>
       applyChainDispatchOverrides(
         auditionSettingsFor(settings),
         id,
-        analysisMap,
+        id && fresh ? { ...analysisMap, [id]: fresh } : analysisMap,
         volumeMatchRef.current,
       ),
     [analysisMap, auditionSettingsFor],
@@ -2157,6 +2163,115 @@ export function useTrackMaster() {
     await reanalyzeTracks(tracks);
   }, [tracks, reanalyzeTracks]);
 
+  // A song's file changed on disk: a new bounce written over the same name
+  // while the project is open. Everything read from the old file is then out
+  // of date (its loudness, peak and tone profile in the engine, the numbers
+  // and waveform on screen, and the audio loaded for playback). The engine
+  // knows which file version each analysis measured; this asks it which of
+  // `targets` changed and analyses those again, as the Re-analyze button
+  // does. It runs when the window becomes active again and before a play or
+  // an export, so the user never has to do it by hand.
+  //
+  // Resolves to the changed songs: each with its fresh analysis, or `null`
+  // when it could not be analysed (the error is already shown). Empty when
+  // nothing changed, when the check itself failed (play and export then go
+  // on as they did before the check existed) and when the project was
+  // replaced meanwhile.
+  //
+  // The engine's loaded audio is the old file's, so a changed song's loaded
+  // kind is forgotten: the next Play loads the new file at the playhead and
+  // does not resume the old one. `reloadIfPlaying` (the focus check) also
+  // restarts the song if it is playing at that moment.
+  //
+  // One check at a time: a second caller waits for the first and then finds
+  // nothing left to do.
+  const sourceRefreshQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const refreshChangedSources = useCallback(
+    (
+      targets: ImportedTrack[],
+      options: { reloadIfPlaying?: boolean } = {},
+    ): Promise<Map<TrackId, AnalysisResult | null>> => {
+      const nothing = () => new Map<TrackId, AnalysisResult | null>();
+      const changedSources = api.changedSources;
+      if (!changedSources || targets.length === 0) return Promise.resolve(nothing());
+      // Repair R9: the check belongs to the project open when it was asked.
+      const stillCurrent = captureProject();
+      const run = async () => {
+        if (!stillCurrent()) return nothing();
+        let changedIds: TrackId[] | null;
+        try {
+          changedIds = await changedSources(targets.map((t) => ({ id: t.id, path: t.path })));
+        } catch {
+          return nothing();
+        }
+        if (!stillCurrent() || !Array.isArray(changedIds) || changedIds.length === 0) {
+          return nothing();
+        }
+        const ids = new Set(changedIds);
+        const changed = targets.filter(
+          (t) => ids.has(t.id) && tracksRef.current.some((open) => open.id === t.id),
+        );
+        if (changed.length === 0) return nothing();
+        const refreshed = nothing();
+        for (const track of changed) {
+          refreshed.set(track.id, null);
+          markStale(track.id);
+        }
+        try {
+          const results = await analyzeKnownTracks(changed, stillCurrent);
+          if (!stillCurrent()) return nothing();
+          for (const result of results) refreshed.set(result.track_id, result);
+          const missing = missingAnalysisTracks(changed, results);
+          if (missing.length > 0) setError(`${analysisGapSummary(missing)}.`);
+        } catch (err) {
+          if (!stillCurrent()) return nothing();
+          setError(messageOf(err));
+        }
+        setLoadedKindByTrack((prev) => {
+          const next = { ...prev };
+          for (const track of changed) delete next[track.id];
+          return next;
+        });
+        if (options.reloadIfPlaying) setChangedSourceReload(changed.map((t) => t.id));
+        void rebuildWaveforms(changed, stillCurrent);
+        return refreshed;
+      };
+      const next = sourceRefreshQueue.current.then(run, run);
+      sourceRefreshQueue.current = next.catch(() => {});
+      return next;
+    },
+    [captureProject, markStale, analyzeKnownTracks, rebuildWaveforms],
+  );
+  const refreshChangedSourcesRef = useRef(refreshChangedSources);
+  refreshChangedSourcesRef.current = refreshChangedSources;
+
+  // Back from the DAW: the window is active again. Three signals for the one
+  // moment (the desktop shell's own event, and the page's focus and
+  // visibility events, which is all a browser has); the checks run one after
+  // another and the later ones find nothing left to do.
+  useEffect(() => {
+    const check = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void refreshChangedSourcesRef.current(tracksRef.current, { reloadIfPlaying: true });
+    };
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void Promise.resolve(api.onWindowFocus?.(check))
+      .then((fn) => {
+        if (active) unlisten = fn ?? undefined;
+        else fn?.();
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+      unlisten?.();
+    };
+  }, []);
+
   // Pass 4 (2026-08-19): the empty state's "Try a demo track" — the engine
   // synthesises the loop once into app-data and we import it like any file.
   const importDemoTrack = useCallback(async () => {
@@ -2694,6 +2809,14 @@ export function useTrackMaster() {
       const durations = tracks.map((t) => t.duration_seconds ?? 0);
       const outputDir = await chooseAlbumExportFolder();
       if (!outputDir || !stillCurrent()) return;
+      // A song bounced over since its analysis is analysed first, so the
+      // album is planned from the files on disk now.
+      const refreshed = await refreshChangedSources(tracks);
+      if (!stillCurrent()) return;
+      if ([...refreshed.values()].some((fresh) => fresh === null)) return;
+      for (const [index, track] of tracks.entries()) {
+        analyses[index] = refreshed.get(track.id) ?? analyses[index];
+      }
       // A receipt describes the previous attempt. Keep it if the picker is
       // dismissed, but never show its cancelled/success state during a new job.
       setAlbumExportReport(null);
@@ -2772,6 +2895,7 @@ export function useTrackMaster() {
     clearIncompleteRenderProgress,
     beginRenderCommand,
     settleRenderCommand,
+    refreshChangedSources,
   ]);
 
   /// Phase A3 — pick a delivery profile. Replaces lufs_offset_db /
@@ -2835,8 +2959,11 @@ export function useTrackMaster() {
     }
     // Repair R9 (sweep): this preview belongs to the project open now.
     const stillCurrent = captureProject();
-    setIsRendering(true);
     setError(null);
+    // A new bounce over the same file is analysed before it is rendered.
+    const refreshed = await refreshChangedSources([selectedTrack]);
+    if (!stillCurrent() || refreshed.get(selectedTrackId) === null) return;
+    setIsRendering(true);
     setRenderFeedback(null);
     setCancelRequestedJobId(null);
     beginRenderCommand("preview");
@@ -2883,6 +3010,7 @@ export function useTrackMaster() {
     settleRenderCommand,
     noteRenderReturned,
     captureProject,
+    refreshChangedSources,
   ]);
 
   const runExport = useCallback(
@@ -2923,6 +3051,14 @@ export function useTrackMaster() {
         if (!chosenPath || !stillCurrent()) return;
         const chosenOutputPath = ensureExportExtension(chosenPath, exportFormat);
         rememberExportDirectory(store, "track", chosenOutputPath);
+        // A new bounce over the same file since its analysis: analyse it
+        // first, so the master and its report are of the file on disk now.
+        // (The engine holds the same lock for the master itself.)
+        const refreshed = await refreshChangedSources([selectedTrack]);
+        if (!stillCurrent()) return;
+        const freshAnalysis = refreshed.get(selectedTrackId);
+        if (freshAnalysis === null) return;
+        const sourceAnalysis = freshAnalysis ?? selectedAnalysis;
         setIsExporting(true);
         setRenderFeedback(null);
         setCancelRequestedJobId(null);
@@ -2965,11 +3101,11 @@ export function useTrackMaster() {
           trackId: selectedTrackId,
           outputPath,
           job,
-          sourceAnalysis: selectedAnalysis,
+          sourceAnalysis,
           sourceFormat: selectedTrack?.source_format ?? "unknown",
           exportSettings,
         });
-        const checks = await api.runExportChecks(report, selectedAnalysis, exportSettings);
+        const checks = await api.runExportChecks(report, sourceAnalysis, exportSettings);
         if (!stillCurrent()) return;
         setLastExportReceipt({
           trackId: selectedTrackId,
@@ -2981,7 +3117,7 @@ export function useTrackMaster() {
           // Beta-fix S4: this call's own values, as they were at submission.
           settings: exportSettings,
           track: selectedTrack,
-          analysis: selectedAnalysis,
+          analysis: sourceAnalysis,
         });
       } catch (err) {
         if (stillCurrent()) setError(messageOf(err));
@@ -2994,7 +3130,7 @@ export function useTrackMaster() {
         releaseExport(owner);
       }
     },
-    [selectedTrackId, selectedAnalysis, selectedTrack, clearIncompleteRenderProgress, beginRenderCommand, settleRenderCommand,exportFormat,mp3Bitrate,aacBitrate,vorbisQuality,captureProject,noteRenderReturned,claimExport,releaseExport,markRenderFinishing],
+    [selectedTrackId, selectedAnalysis, selectedTrack, clearIncompleteRenderProgress, beginRenderCommand, settleRenderCommand,exportFormat,mp3Bitrate,aacBitrate,vorbisQuality,captureProject,noteRenderReturned,claimExport,releaseExport,markRenderFinishing,refreshChangedSources],
   );
 
   const exportMaster = useCallback(
@@ -3031,13 +3167,26 @@ export function useTrackMaster() {
   }, [renderProgress?.job_id, renderProgress?.finishing, cancelRequestedJobId, captureProject]);
 
   const playWithKind = useCallback(
-    async (kind: PlaybackKindUI, positionSec: number) => {
+    async (
+      kind: PlaybackKindUI,
+      positionSec: number,
+      // A caller that has just asked `refreshChangedSources` passes its answer.
+      refreshedByCaller?: Map<TrackId, AnalysisResult | null>,
+    ) => {
       if (!selectedTrack || !selectedTrackId) return;
       const stillCurrent = captureProject();
+      // Every load of a song goes through here. A new bounce over the same
+      // file is analysed before it plays, so what plays is the new file with
+      // its own level and tone profile.
+      const refreshed = refreshedByCaller ?? (await refreshChangedSources([selectedTrack]));
+      if (!stillCurrent()) return;
+      const freshAnalysis = refreshed.get(selectedTrackId);
       if (kind === "source") {
         await api.playTrack(selectedTrackId, selectedTrack.path, positionSec);
       } else {
-        if (!selectedAnalysis) {
+        // The new file could not be analysed: the error is already shown.
+        if (freshAnalysis === null) return;
+        if (!selectedAnalysis && !freshAnalysis) {
           throw new Error(MASTERED_REQUIRES_ANALYSIS_MESSAGE);
         }
         // Phase 5: mastered playback streams the source through the live DSP
@@ -3051,7 +3200,7 @@ export function useTrackMaster() {
           await api.playMaster(
             selectedTrackId,
             selectedTrack.path,
-            withSourceLufs(selectedTrackId, selectedSettings),
+            withSourceLufs(selectedTrackId, selectedSettings, freshAnalysis),
             positionSec,
             effectivePreviewLanding(),
             // B2: album mode is non-adaptive. The backend caches this and reuses
@@ -3085,8 +3234,30 @@ export function useTrackMaster() {
       effectivePreviewLanding,
       previewEncoding,
       captureProject,
+      refreshChangedSources,
     ],
   );
+
+  // The window-focus check found the selected song bounced over while it is
+  // playing: play the new file from the same spot (the same swap as an
+  // Original/Mastered flip), now that its fresh analysis is in.
+  useEffect(() => {
+    if (!changedSourceReload) return;
+    setChangedSourceReload(null);
+    if (!selectedTrackId || !changedSourceReload.includes(selectedTrackId)) return;
+    if (loadedTrackId !== selectedTrackId || !transport.isPlaying) return;
+    void playWithKind(transport.playbackKind, estimatedPlaybackPositionSec()).catch((err) =>
+      setError(messageOf(err)),
+    );
+  }, [
+    changedSourceReload,
+    selectedTrackId,
+    loadedTrackId,
+    transport.isPlaying,
+    transport.playbackKind,
+    playWithKind,
+    estimatedPlaybackPositionSec,
+  ]);
 
   const togglePlay = useCallback(async () => {
     if (!selectedTrack || !selectedTrackId) return;
@@ -3115,6 +3286,15 @@ export function useTrackMaster() {
       } else if (transport.isPlaying) {
         await api.pausePlayback();
       } else {
+        // Paused on this song. Resume, unless its file was bounced over
+        // meanwhile: the paused audio is then the old mix, and the new file
+        // is loaded at the same spot.
+        const refreshed = await refreshChangedSources([selectedTrack]);
+        if (!stillCurrent()) return;
+        if (refreshed.has(selectedTrackId)) {
+          await playWithKind(transport.playbackKind, transport.currentTimeSec, refreshed);
+          return;
+        }
         await api.resumePlayback();
         if (!stillCurrent()) return;
         setPlaybackDeviceLost(null);
@@ -3133,6 +3313,7 @@ export function useTrackMaster() {
     transport.currentTimeSec,
     playWithKind,
     captureProject,
+    refreshChangedSources,
   ]);
 
   // Spacebar = toggle play/pause anywhere the app is focused (DAW-style

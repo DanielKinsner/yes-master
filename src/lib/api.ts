@@ -99,6 +99,14 @@ export const api = {
   analyzeTracks: (tracks: Array<{ id: TrackId; path: string }>, batchId?: string) =>
     invoke<AnalysisResult[]>("analyze_tracks", { tracks, batchId: batchId ?? null }),
 
+  /** The songs whose file on disk is no longer the version their analysis
+   * measured (a new bounce written over the same name). */
+  changedSources: (tracks: Array<{ id: TrackId; path: string }>) =>
+    invoke<TrackId[]>("changed_sources", { tracks }),
+
+  /** The app window became the active window again. */
+  onWindowFocus: (handler: () => void) => listen<unknown>("tauri://focus", () => handler()),
+
   renderTrackPreview: (
     trackId: TrackId,
     trackPath: string,
