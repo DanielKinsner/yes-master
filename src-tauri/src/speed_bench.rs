@@ -385,3 +385,51 @@ fn speed_restore_session() {
     }
     table.print(&format!("restore session of {} tracks", paths.len()));
 }
+
+/// The qualified peak measurement of a real master, split: the finite-sinc
+/// pass (its block grid and its serial refinement), the reconstruction-filter
+/// pass, at one thread and at the budget. Uses the mastered delivery PCM.
+#[test]
+#[ignore = "opt-in real-audio timing; set YES_SPEED_FILES"]
+fn speed_peak_parts() {
+    print_machine();
+    for path in files() {
+        let pcm = crate::decode::decode_full(Path::new(&path)).unwrap();
+        let analysis = analyze_one(TrackId("speed".into()), Path::new(&path), true).unwrap();
+        let settings = app_settings(&analysis, 0.5);
+        let ch = usize::from(pcm.channels);
+        let mut rendered = pcm.samples.clone();
+        let mut chain = crate::dsp::MasteringChain::new(pcm.sample_rate, ch, &settings);
+        chain.process_interleaved(&mut rendered, ch);
+        chain.flush_render_tail(&mut rendered, ch);
+        let rate = settings.effective_sample_rate(pcm.sample_rate);
+        let delivery = if rate == pcm.sample_rate {
+            rendered
+        } else {
+            crate::sample_rate::convert_interleaved(&rendered, pcm.sample_rate, rate, pcm.channels)
+                .unwrap()
+        };
+        let mut table = Table::new();
+        for _ in 0..runs() {
+            for (label, workers) in [("1 thread", 1usize), ("budget", 0)] {
+                let report = crate::peak_meter::bench_parts(&delivery, ch, workers);
+                for (stage, seconds) in report {
+                    table.add(
+                        match (label, stage) {
+                            ("1 thread", "finite") => "finite pass, 1 thread",
+                            ("1 thread", "lowpass") => "lowpass pass, 1 thread",
+                            ("1 thread", "total") => "measure_source, 1 thread",
+                            ("budget", "finite") => "finite pass, budget",
+                            ("budget", "lowpass") => "lowpass pass, budget",
+                            ("budget", "total") => "measure_source, budget",
+                            (_, "refined") => "refined/examined blocks %",
+                            _ => "other",
+                        },
+                        seconds,
+                    );
+                }
+            }
+        }
+        table.print(&format!("peak meter: {}", name(&path)));
+    }
+}

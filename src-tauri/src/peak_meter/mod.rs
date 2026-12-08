@@ -299,6 +299,42 @@ fn default_workers() -> Workers {
         .map_or(Workers::Budget, Workers::Exact)
 }
 
+/// Seconds for the finite-sinc pass, the reconstruction-filter pass and the
+/// whole measurement, plus the refined share of blocks (speed bench only).
+/// `workers == 0` means the budget.
+#[cfg(test)]
+pub(crate) fn bench_parts(
+    samples: &[f32],
+    channels: usize,
+    workers: usize,
+) -> Vec<(&'static str, f64)> {
+    let source = InterleavedPcm::new(samples, channels).unwrap();
+    let workers = if workers == 0 {
+        Workers::Budget
+    } else {
+        Workers::Exact(workers)
+    };
+    let t = std::time::Instant::now();
+    let finite = finite_peak::measure(&source, workers, || false).unwrap();
+    let finite_s = t.elapsed().as_secs_f64();
+    let t = std::time::Instant::now();
+    lowpass_filter()
+        .measure(&source, workers, || false)
+        .unwrap();
+    let lowpass_s = t.elapsed().as_secs_f64();
+    let t = std::time::Instant::now();
+    measure_source_with_workers(&source, workers, || false).unwrap();
+    let total_s = t.elapsed().as_secs_f64();
+    let examined: usize = finite.iter().map(|c| c.examined_blocks).sum();
+    let refined: usize = finite.iter().map(|c| c.refined_blocks).sum();
+    vec![
+        ("finite", finite_s),
+        ("lowpass", lowpass_s),
+        ("total", total_s),
+        ("refined", 100.0 * refined as f64 / examined.max(1) as f64),
+    ]
+}
+
 pub(crate) fn measure_source_with_workers(
     source: &(impl PcmSource + ?Sized),
     workers: Workers,
