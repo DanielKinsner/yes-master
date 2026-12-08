@@ -1,5 +1,46 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-12-08 — 0.9.4 is published.** `yes-master-v0.9.4-manual-12`
+> (release id `473136582`), built from `main` at `e22a63f`, is GitHub's
+> latest release since 2026-12-08T02:49:12Z (the evening of 2026-12-07 at
+> the office). Published from the office PC under the tag it was built
+> with, not a pre-release; the tag is at `e22a63f`.
+>
+> - **The owner's words, 2026-12-07.** "if its ready for the live release
+>   please do that." Told that the screen hand check could not be run while
+>   he was away from the PC, and asked whether to publish once CI was green
+>   without it: "Sure. Your recommendation is the way". On the website:
+>   "Yes, update site".
+> - **CI on `e22a63f`** (run `47960104728`): all 11 jobs passed on the first
+>   attempt, "Windows desktop and host bridge lanes" and "macOS desktop and
+>   iPhone lanes" included. This is the first run of the macOS desktop lane
+>   on the speed-up code.
+> - **The draft was unchanged** between the build and publication (14 files,
+>   last upload 02:09:55Z).
+> - **After publication.** `gh api releases/latest` names this release.
+>   Without credentials: `/releases/latest/download/latest.json` is version
+>   0.9.4 and byte-identical to the release's own `latest.json`;
+>   `latest.json`, `YES.Master_0.9.4_x64-setup.exe`,
+>   `YES.Master_0.9.4_universal.dmg`, `YES.Master_0.9.4_x64_en-US.msi` and
+>   `YES.Master_universal.app.tar.gz` each returned 200 and match
+>   `SHA256SUMS.txt`, which is identical to the draft's list.
+> - **The installed 0.9.3 sees the update.** The public 0.9.3 on the office
+>   PC, started once: `02:49:41.145` "YES Master 0.9.3 (build 22f6dc0 ·
+>   2026-12-02 04:28) starting (windows x86_64)", `02:49:41.480` "update
+>   available: 0.9.4"; no warning or error lines. It was closed without
+>   installing the update and is still 0.9.3; `session.json` was put back.
+> - **Not checked, owed when the owner is at the PC.** The five-step hand
+>   check through the screen on the installed 0.9.4, and the in-app update
+>   from 0.9.3 (the "Restart to update" click). Both need screen control,
+>   whose approval appears only in the Claude app on the PC itself.
+> - **Not checked at all.** The Mac build has not been opened by anyone, and
+>   0.9.4 changes the window library (`wry`, `tao`). The public 0.9.3 Mac
+>   disk image had 5 downloads on 2026-12-07. The installer's own screens.
+>   Listening. Machines with fewer than 24 logical cores.
+> - **Next.** The website (below this block when done). A further speed pass
+>   for 0.9.5 runs in its own session on branch `speed-hunt`; nothing from
+>   it is merged.
+
 > **2026-12-07, night — The 0.9.4 draft is built and verified. Not
 > published.** `main` is `e22a63f` ("Merge the Preview LUFS speed-up and
 > version 0.9.4 into main"; its tree is identical to the tested branch tip

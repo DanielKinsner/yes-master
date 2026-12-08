@@ -12,6 +12,44 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
+## 2026-12-08 — YES Master 0.9.4 published
+
+Release `yes-master-v0.9.4-manual-12`, built from `main` at `e22a63f` by
+release run `47960168285`, was published as GitHub's latest release at
+2026-12-08T02:49:12Z (the evening of 2026-12-07 at the office) on the owner's
+word ("if its ready for the live release please do that"). The public
+`latest.json` that installed copies read now says 0.9.4.
+
+- **What it carries to users.**
+  - *The dependency update held back from 0.9.3:* Tauri 2.12.7 and
+    `tauri-plugin-updater` 2.14.1 with the patched `zip`, `rustls`, `url`,
+    `cookie`, `serde_json`, `tokio` and `rustix` releases. CI's "Dependency
+    advisories (npm + RustSec)" job passes on `main` again. Lockfiles only.
+  - *A shorter Preview LUFS wait.* With Preview LUFS on, the wait after each
+    settings change is about 1.7× shorter on ordinary songs and 2.8× on a
+    96 kHz file (office PC, 24 logical cores), with bit-identical landing
+    gains. Write-up: `docs/reviews/2026-12-07-preview-lufs-wait.md`. The
+    owner tried a build and chose to keep the exact whole-song measurement.
+- **Checked before publication.** The export-identity harness on the
+  release code: 987 fields, 0 differences against the recorded baseline, so
+  exported masters are unchanged. CI on `e22a63f`: all 11 jobs passed on the
+  first attempt, the Windows and macOS desktop lanes included (run
+  `47960104728`). Release run 12 and its audit passed; all 13 listed files
+  matched `SHA256SUMS.txt`. The verifier used by the updater inside 0.9.3
+  accepted the three update files and rejected a tampered copy. The Windows
+  installer was installed over 0.9.3 on the office PC; the app started as
+  0.9.4, restored the session and logged no warning or error.
+- **Checked after publication.** `latest.json`, both installers, the `.msi`
+  and the Mac update archive downloaded without credentials match
+  `SHA256SUMS.txt`. The public 0.9.3 installed on the office PC logged
+  "update available: 0.9.4" a third of a second after starting.
+- **Not checked.** Nobody has opened the Mac build. The five-step hand check
+  through the screen was not run on this build, and the in-app update was
+  offered but not installed: both need screen control, which only the owner
+  can allow at the PC. He was told and chose to publish ("Sure. Your
+  recommendation is the way"). No listening. Nothing below 24 logical cores
+  has been timed.
+
 ## 2026-12-03 — YES Master 0.9.3 published
 
 Release `yes-master-v0.9.3-manual-11`, built from `main` at `22f6dc0` by
