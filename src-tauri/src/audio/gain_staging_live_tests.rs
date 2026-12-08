@@ -2,9 +2,10 @@
 use super::*;
 use crate::audio::tests::settings_with_intensity;
 use crate::audio::{
-    try_spawn_lufs_preview_worker, worker_readout, AudioCommand, DecodedCacheEntry,
-    GainStagingOutcome, GainStagingWork, PreviewWorkRequest, PreviewWorkerGate, ProvisionalLanding,
-    SongMemory,
+    apply_preview_volume_match_gain_cached, play_master_preview_landing_plan,
+    try_spawn_lufs_preview_worker, update_chain_preview_landing_plan, worker_readout, AudioCommand,
+    DecodedCacheEntry, GainStagingOutcome, GainStagingWork, PreviewWorkRequest, PreviewWorkerGate,
+    ProvisionalLanding, SongMemory,
 };
 use crate::decode::DecodedPcm;
 use crate::export_format::ExportEncoding;
@@ -141,6 +142,8 @@ fn the_analysed_level_is_not_applied_to_a_new_bounce_of_the_file() {
     );
 
     // A louder mix over a usable one: its level in must not be the old one.
+    // (Since the pending rule holds every gain, this holds for any pending
+    // plan; the veto above is the part only the file version decides.)
     let quiet = analysis();
     store.set_level(id.clone(), Some(quiet));
     let quiet_in = crate::gain_staging::level_in_for(&quiet).unwrap();
@@ -218,13 +221,13 @@ fn off_and_inert_settings_apply_nothing() {
     assert_eq!(chained.advanced.gain_staging_resolved, None);
 }
 
-/// Contract rule 8: level in applies at once from the analysis, the drive
-/// holds and never rises on an unverified value, and the state is never
-/// settled while pending.
-/// Rule 8 while pending, for both priorities. Reach target has no fast
-/// estimate (Slice 8), so it stays here until the exact result lands.
+/// Contract rule 8 as amended 2026-12-08: while pending, the chain keeps the
+/// gains it applies now, level in and drive alike, nothing rises on an
+/// unverified value, and the state is never settled.
+/// For both priorities. Reach target has no fast estimate (Slice 8), so it
+/// stays here until the exact result lands.
 #[test]
-fn pending_applies_level_in_at_once_and_never_raises_the_drive() {
+fn pending_holds_the_gains_that_play_and_never_raises_the_drive() {
     for priority in [LoudnessPriority::Clean, LoudnessPriority::ReachTarget] {
         pending_holds_for(priority);
     }
@@ -234,7 +237,9 @@ fn pending_holds_for(priority: LoudnessPriority) {
     let (path, mtime) = source("pending");
     let src = Some((path.as_path(), mtime));
     let on = switched_on(-9.0, priority);
-    let expected_level_in = crate::gain_staging::level_in_for(&analysis()).unwrap();
+    let analysed_level_in = crate::gain_staging::level_in_for(&analysis()).unwrap();
+    assert_ne!(analysed_level_in, 1.25, "the analysis would say otherwise");
+    assert_ne!(analysed_level_in, 0.0);
     for held_drive in [-6.0_f32, -0.5, 0.0, 0.7, 3.0, 9.5] {
         let held = ResolvedGainStaging {
             level_in_db: 1.25,
@@ -249,33 +254,267 @@ fn pending_holds_for(priority: LoudnessPriority) {
             panic!("no resolution exists yet");
         };
         assert_eq!(key, Key::new(&path, mtime, &on).unwrap());
-        assert_eq!(pending.level_in_db, expected_level_in, "level in at once");
+        assert_eq!(pending.level_in_db, 1.25, "level in holds");
         assert_eq!(pending.limiter_drive_db, held_drive, "the drive holds");
         assert!(!pending.stopped_at_clean_limit && !pending.stopped_by_peak_check);
         let mut chained = on.clone();
         let readout = apply(&LivePlan::Pending { key, pending }, &mut chained);
         assert_eq!(readout, Some(AutoGainStagingReadout::Measuring));
         assert_eq!(chained.active_gain_staging(), Some(pending));
-        // Without the analysis, the chain keeps the level in it applies.
+        // The same with no analysis yet.
         let LivePlan::Pending { pending, .. } = plan(&on, false, None, src, Some(held)) else {
             panic!("pending");
         };
         assert_eq!(pending.level_in_db, 1.25);
         assert_eq!(pending.limiter_drive_db, held_drive);
     }
-    // Nothing held (the switch was off, or a new song): no drive at all.
+    // Nothing held (the switch was off, or a new song): nothing applies yet.
+    // Level in alone, before its drive, was the first switch-on's level step.
     let LivePlan::Pending { pending, .. } = plan(&on, false, Some(analysis()), src, None) else {
         panic!("pending");
     };
-    assert_eq!(pending.limiter_drive_db, 0.0);
-    assert_eq!(pending.level_in_db, expected_level_in);
+    assert_eq!(pending, ResolvedGainStaging::default());
+}
+
+/// A song the analysis gives a level in well away from 0: the music-like
+/// signal, 12 dB down.
+fn quiet_music() -> PlaybackPcm {
+    let loud = music_like();
+    DecodedPcm {
+        samples: loud.samples.iter().map(|s| s * 0.25).collect(),
+        sample_rate: loud.sample_rate,
+        channels: loud.channels,
+    }
+    .into()
+}
+
+/// What is heard around the first switch-on of auto gain staging, as the
+/// chain's own loudness plus its landing and device correction, in LUFS.
+struct SwitchOn {
+    level_in_db: f32,
+    /// The switch-off chain, settled, with `Preview LUFS` on and off.
+    before_landed: f64,
+    before_raw: f64,
+    /// The chain the switch-on plays while nothing is resolved.
+    pending_landed: f64,
+    pending_raw: f64,
+    /// What the rule before 2026-12-08 played in that moment: level in at
+    /// once, no drive, and no landing boost.
+    old_landed: f64,
+    old_raw: f64,
+}
+
+/// Switch auto gain staging on for `pcm` from a settled switch-off chain, by
+/// the steps the audio thread takes (`UpdateChain`, then a play), and report
+/// the levels. Asserts what must hold on any song: the pending chain is the
+/// chain that was playing, with its measured landing, device correction and
+/// Volume Match, boost included.
+fn first_switch_on(pcm: &PlaybackPcm, on: &MasteringSettings, name: &str) -> SwitchOn {
+    let ch = usize::from(pcm.channels);
+    let db = |gain: f32| f64::from(20.0 * gain.log10());
+    let raw = |s: &MasteringSettings| {
+        let mut s = s.clone();
+        s.volume_match = false;
+        let mut chain = crate::dsp::MasteringChain::new(pcm.sample_rate, ch, &s);
+        let mut out = pcm.samples.to_vec();
+        chain.process_interleaved(&mut out, ch);
+        chain.flush_render_tail(&mut out, ch);
+        f64::from(
+            crate::engine::measure_integrated_lufs(&out, pcm.sample_rate, pcm.channels).unwrap(),
+        )
+    };
+    let coeffs = |s: &MasteringSettings| crate::dsp::ChainCoeffs::from_settings(pcm.sample_rate, s);
+    let device_rate = 48_000;
+    let level =
+        crate::analysis::measure_source_level(&pcm.samples, pcm.sample_rate, pcm.channels).unwrap();
+    let level_in_db = crate::gain_staging::level_in_for(&level).expect("a usable song");
+    let priority = on.advanced.auto_gain_staging.unwrap().priority;
+
+    // The switch-off chain, settled: what the audio thread has measured.
+    let mut off = on.clone();
+    off.advanced.auto_gain_staging = Some(AutoGainStagingSettings {
+        enabled: false,
+        priority,
+    });
+    let cancel = AtomicBool::new(false);
+    let measured =
+        crate::audio::preparation_cache::measure_for_device(pcm, &off, device_rate, &cancel)
+            .unwrap();
+    let vm_boost = 1.4_f32;
+    let mut song = SongMemory::new();
+    song.landing_gain_cache.insert(&off, measured.file_gain);
+    song.device_gain_cache.insert(&off, measured.device_gain);
+    song.vm_gain_cache.insert(&off, vm_boost);
+    let before_raw = raw(&off);
+    let before_landed = before_raw + db(measured.file_gain * measured.device_gain);
+
+    // Switch on: nothing is resolved for this song, and nothing staged plays.
+    let (path, mtime) = source(name);
+    let src = Some((path.as_path(), mtime));
+    let gain_plan = plan(on, false, Some(level), src, None);
+    assert!(gain_plan.key().is_some(), "{name}: the worker resolves it");
+    let mut playing = on.clone();
+    assert_eq!(
+        apply(&gain_plan, &mut playing),
+        Some(AutoGainStagingReadout::Measuring)
+    );
+    // The chain that plays is the chain that was playing, to the coefficient:
+    // the audio thread sends no coefficient update at all.
+    assert_eq!(coeffs(&playing), coeffs(&off), "{name}: the same chain");
+    // So its measurements are the ones already made, boost included, on a
+    // live edit and on a play alike.
+    let landing = update_chain_preview_landing_plan(
+        &song.landing_gain_cache,
+        &playing,
+        true,
+        measured.file_gain,
+        None,
+    );
+    let device = update_chain_preview_landing_plan(
+        &song.device_gain_cache,
+        &playing,
+        true,
+        measured.device_gain,
+        None,
+    );
+    assert_eq!(
+        (landing.coeff_gain, device.coeff_gain),
+        (measured.file_gain, measured.device_gain),
+        "{name}: the landing that was playing"
+    );
+    assert!(!landing.needs_measurement && !device.needs_measurement);
+    let at_play = play_master_preview_landing_plan(&song.landing_gain_cache, &playing, true);
+    assert_eq!(
+        at_play.initial_gain, measured.file_gain,
+        "{name}: at a play"
+    );
+    let mut vm_on = playing.clone();
+    vm_on.volume_match = true;
+    let (mut vm_coeffs, mut remembered) = (coeffs(&vm_on), vm_boost);
+    apply_preview_volume_match_gain_cached(
+        &mut vm_coeffs,
+        &song.vm_gain_cache,
+        &vm_on,
+        &mut remembered,
+    );
+    assert_eq!(
+        vm_coeffs.volume_match_gain_lin, vm_boost,
+        "{name}: Volume Match"
+    );
+    let pending_raw = raw(&playing);
+    let pending_landed = pending_raw + db(landing.coeff_gain * device.coeff_gain);
+
+    // The rule before 2026-12-08, for the record: level in at once with no
+    // drive, and only the attenuating part of the landing.
+    let mut old = on.clone();
+    old.advanced.gain_staging_resolved = Some(ResolvedGainStaging {
+        level_in_db,
+        ..Default::default()
+    });
+    let old_raw = raw(&old);
+    let old_landed = old_raw + db(measured.file_gain.min(1.0) * measured.device_gain.min(1.0));
+    SwitchOn {
+        level_in_db,
+        before_landed,
+        before_raw,
+        pending_landed,
+        pending_raw,
+        old_landed,
+        old_raw,
+    }
+}
+
+/// The review's `dsp-2` (owner-approved for 0.9.5, 2026-12-08). The first
+/// time auto gain staging is switched on for a song, nothing may be heard to
+/// change until a verified result arrives. It did: level in applied at once
+/// with no drive, and the landing boost of the chain that was playing was
+/// dropped, on every song whose level in is not 0. The reference song's is 0
+/// by design, so its switch-on test could not see it.
+#[test]
+fn the_first_switch_on_changes_nothing_until_a_verified_result() {
+    let pcm = quiet_music();
+    for priority in [LoudnessPriority::Clean, LoudnessPriority::ReachTarget] {
+        let on = switched_on(-9.0, priority);
+        let heard = first_switch_on(&pcm, &on, &format!("first-switch-on-{priority:?}"));
+        eprintln!(
+            "synthetic, {priority:?}: level in {:+.2} dB | Preview LUFS on: before {:.2}, pending {:.2} (old rule {:.2}, a step of {:+.2} dB) | Preview LUFS off: before {:.2}, pending {:.2} (old rule {:.2}, a step of {:+.2} dB)",
+            heard.level_in_db,
+            heard.before_landed,
+            heard.pending_landed,
+            heard.old_landed,
+            heard.old_landed - heard.before_landed,
+            heard.before_raw,
+            heard.pending_raw,
+            heard.old_raw,
+            heard.old_raw - heard.before_raw,
+        );
+        assert!(
+            heard.level_in_db.abs() > 1.0,
+            "a song whose level in is not 0: {}",
+            heard.level_in_db
+        );
+        assert_eq!(heard.pending_raw, heard.before_raw, "Preview LUFS off");
+        assert_eq!(heard.pending_landed, heard.before_landed, "Preview LUFS on");
+        // The old rule stepped here, so this song would have shown it.
+        assert!((heard.old_raw - heard.before_raw).abs() > 0.5);
+        assert!((heard.old_landed - heard.before_landed).abs() > 0.5);
+    }
+}
+
+/// The same on a real song, in the slow fixture lane (`AMS_RUN_REAL_FIXTURE`
+/// with `AMS_REAL_FIXTURE_PATH`): Universal, Intensity 0.75, Custom, ceiling
+/// -1, Clean, at -9 and -14 (the pending moment does not depend on the
+/// priority; the synthetic test above runs both). Prints the level step the
+/// old rule made and the one that remains (none), so the size is a measured
+/// number. On the reference song level in is 0 and only the landing part
+/// can show.
+#[test]
+fn a_real_song_switches_on_without_a_level_step() {
+    let enabled = std::env::var("AMS_RUN_REAL_FIXTURE").is_ok_and(|v| !v.is_empty());
+    let Some(path) = std::env::var_os("AMS_REAL_FIXTURE_PATH").map(PathBuf::from) else {
+        eprintln!("skipping: set AMS_RUN_REAL_FIXTURE and AMS_REAL_FIXTURE_PATH");
+        return;
+    };
+    if !enabled {
+        eprintln!("skipping: set AMS_RUN_REAL_FIXTURE");
+        return;
+    }
+    let pcm: PlaybackPcm = crate::decode::decode_full(&path).unwrap().into();
+    let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+    for target in [-9.0_f32, -14.0] {
+        let priority = LoudnessPriority::Clean;
+        let mut base = settings_with_intensity(0.75);
+        base.advanced.compression_density = None;
+        base.advanced.lufs_offset_db = Some(target);
+        base.advanced.ceiling_dbtp = Some(-1.0);
+        base.advanced.auto_gain_staging = Some(AutoGainStagingSettings {
+            enabled: true,
+            priority,
+        });
+        let on =
+            crate::audio::output_route::preview_settings(&base, 48_000, ExportEncoding::default());
+        let heard = first_switch_on(&pcm, &on, &format!("real-switch-on-{target}-{priority:?}"));
+        eprintln!(
+            "first switch-on, {name}, target {target}, {priority:?}: level in {:+.2} dB | Preview LUFS on: old rule stepped {:+.2} dB, now {:+.2} dB | Preview LUFS off: old rule stepped {:+.2} dB, now {:+.2} dB",
+            heard.level_in_db,
+            heard.old_landed - heard.before_landed,
+            heard.pending_landed - heard.before_landed,
+            heard.old_raw - heard.before_raw,
+            heard.pending_raw - heard.before_raw,
+        );
+        assert_eq!(heard.pending_raw, heard.before_raw, "{target} {priority:?}");
+        assert_eq!(
+            heard.pending_landed, heard.before_landed,
+            "{target} {priority:?}"
+        );
+    }
 }
 
 /// F13: a song switch through Original never hands the next song the
 /// previous song's gains. Mastered A, then Original B, then Mastered B with
 /// B unresolved: B starts from nothing held, exactly as on a direct switch
-/// from Mastered A, so its drive is 0 and its level in waits for its own
-/// analysis, and A's work still in flight can no longer report into B.
+/// from Mastered A, so its drive and its level in are 0 until its own first
+/// verified result, and A's work still in flight can no longer report into B.
 /// Each step is the one the handlers take: `enter` for the track change,
 /// then `plan` with what the song memory holds.
 #[test]
@@ -354,12 +593,8 @@ fn a_song_switch_through_original_forgets_the_previous_songs_gains() {
             pending.limiter_drive_db, 0.0,
             "A's limiter drive must not reach B"
         );
-        let expected_level_in =
-            level.map_or(0.0, |l| crate::gain_staging::level_in_for(&l).unwrap());
-        assert_eq!(
-            pending.level_in_db, expected_level_in,
-            "A's level in neither"
-        );
+        // B's own level in comes with B's first verified result.
+        assert_eq!(pending.level_in_db, 0.0, "A's level in neither");
         assert_eq!(
             direct,
             LivePlan::Pending {

@@ -6,8 +6,10 @@
 //! share the one preview-worker permit and this cache, so a song's settings
 //! are resolved once and the line, the live chain and an export agree.
 //!
-//! Contract rule 8: while a resolution is in flight, level in applies at once
-//! (from the track analysis), the limiter drive holds or falls and never
+//! Contract rule 8, as amended 2026-12-08: while a resolution is in flight
+//! the chain keeps the gains it applies now, level in and limiter drive
+//! alike, so nothing is heard to change; a verified result (the fast
+//! estimate or the exact resolution) then applies both together. Nothing
 //! rises on an unverified value, and the state is `Measuring`, never
 //! settled. The audio command thread only ever `try_lock`s this cache, so it
 //! never waits on a worker; the audio callback never touches it.
@@ -250,8 +252,8 @@ pub(super) enum LivePlan {
     /// A verified resolution: apply its audition gains; the line shows the
     /// exact resolution.
     Settled(LiveEntry),
-    /// No verified resolution yet. Apply `pending` (level in from analysis,
-    /// the drive held or lowered) and resolve `key` on the worker.
+    /// No verified resolution yet. Apply `pending` (the gains the chain
+    /// applies now, held) and resolve `key` on the worker.
     Pending {
         key: Key,
         pending: ResolvedGainStaging,
@@ -271,7 +273,9 @@ impl LivePlan {
 /// Decide the live gains for `settings` (contract rules 6 to 8).
 ///
 /// - `album`: the live surface is Album.
-/// - `analysis`: the track analysis's own level, when it has arrived.
+/// - `analysis`: the track analysis's own level, when it has arrived. It
+///   decides only whether the song has a usable loudness; the level in that
+///   plays comes with a verified result.
 /// - `source`: the loaded file and its modification time.
 /// - `held`: the gains the chain applies now for this same source, if any.
 pub(super) fn plan(
@@ -287,27 +291,27 @@ pub(super) fn plan(
     if let Some(readout) = crate::gain_staging::inert_readout(settings, album) {
         return LivePlan::Inert(Some(readout));
     }
-    let level_in = match analysis {
-        Some(level) => match crate::gain_staging::level_in_for(&level) {
-            Some(level_in) => Some(level_in),
-            None => return LivePlan::Inert(Some(AutoGainStagingReadout::Unusable)),
-        },
-        None => None,
-    };
+    if analysis.is_some_and(|level| crate::gain_staging::level_in_for(&level).is_none()) {
+        return LivePlan::Inert(Some(AutoGainStagingReadout::Unusable));
+    }
     let Some(key) = source.and_then(|(path, mtime)| Key::new(path, mtime, settings)) else {
         return LivePlan::Inert(Some(AutoGainStagingReadout::Unusable));
     };
     if let Some(hit) = try_lookup(&key) {
         return LivePlan::Settled(hit);
     }
+    // Hold what the chain applies now, level in included (nothing, when the
+    // switch has just been turned on or the song is new). Level in alone,
+    // with no drive yet, moved the level by its own size before any
+    // measurement existed: the first switch-on stepped on every song whose
+    // level in is not 0 (the reference song's is 0 by design, so its tests
+    // could not see it). Level in and the drive now change together, on a
+    // verified result.
     let held = held.unwrap_or_default();
     LivePlan::Pending {
         key,
         pending: ResolvedGainStaging {
-            // Level in applies at once when the analysis is in; until then
-            // the chain keeps what it applies now.
-            level_in_db: level_in.unwrap_or(held.level_in_db),
-            // Hold, never raise, on an unverified value.
+            level_in_db: held.level_in_db,
             limiter_drive_db: held.limiter_drive_db,
             limiter_load_db: 0.0,
             stopped_at_clean_limit: false,

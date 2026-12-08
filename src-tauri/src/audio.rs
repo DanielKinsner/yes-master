@@ -1891,17 +1891,40 @@ impl PreviewLandingCache {
     }
 
     fn get(&self, settings: &MasteringSettings) -> Option<f32> {
-        match settings_landing_hash(settings) {
+        match played_chain_hash(settings) {
             LandingSettingsHash::Stable(hash) => self.by_hash.get(&hash).copied(),
             LandingSettingsHash::AlwaysMiss => None,
         }
     }
 
     fn insert(&mut self, settings: &MasteringSettings, gain: f32) {
-        if let LandingSettingsHash::Stable(hash) = settings_landing_hash(settings) {
+        if let LandingSettingsHash::Stable(hash) = played_chain_hash(settings) {
             self.by_hash.insert(hash, gain);
         }
     }
+}
+
+/// The key of the per-song measurement caches (landing, device correction,
+/// Volume Match): the landing hash with auto gain staging reduced to the
+/// gains the chain applies.
+///
+/// The switch and the priority change no coefficient by themselves, and
+/// gains of zero build exactly the coefficients of the switch being off
+/// (`ChainCoeffs::from_settings` adds nothing for them). So settings that
+/// differ only in the switch, or that carry a pending plan holding gains of
+/// zero, build the chain the switch-off settings build: the same
+/// coefficients, target and ceiling, and therefore the same measurements.
+/// Keyed by the raw landing hash, the first switch-on missed all three caches
+/// for a chain that had not changed, and the "never carry a boost into
+/// unmeasured settings" rule then dropped the landing boost that was playing:
+/// the level stepped before anything was measured.
+fn played_chain_hash(settings: &MasteringSettings) -> LandingSettingsHash {
+    let mut played = settings.clone();
+    played.advanced.gain_staging_resolved = settings
+        .active_gain_staging()
+        .filter(|g| g.level_in_db != 0.0 || g.limiter_drive_db != 0.0);
+    played.advanced.auto_gain_staging = None;
+    settings_landing_hash(&played)
 }
 
 struct PlayMasterPreviewLandingPlan {
