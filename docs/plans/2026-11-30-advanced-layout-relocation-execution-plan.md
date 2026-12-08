@@ -106,7 +106,7 @@ open and closed.
 
 | Gate | Requirement |
 | --- | --- |
-| **R1** Rail restored | In Advanced, Track and Album, the rail has no `.smart-match-*` or `.ags-*` element, and its scroll height at each size equals main's within 1 px. |
+| **R1** Rail restored | In Advanced, Track and Album, the rail has no `.smart-match-*` or `.ags-*` element, and its scroll height at each size equals main's within 1 px. (Amended 2026-12-08: main's numbers are a Windows measurement, and where the rail scrolls its height follows the platform's fonts. On Windows the verifier still asks for equal within 1 px. On any other platform, such as the Linux CI job, it asks only that the rail is not taller than main's.) |
 | **R2** No new scroll | At `OWNER_DESK` and `LAPTOP`, in every state, neither the rail nor the workspace scrolls vertically further than main does at that size. |
 | **R3** Deck never jumps | At each size the deck (`.knobs-row`) has one height across every state. At `OWNER_DESK` and `LAPTOP` that height equals main's within 1 px. At `MIN_DESKTOP`, where Advanced already scrolls, it may exceed main's by at most 24 px. |
 | **R4** Nothing lost | Every control and sentence the two rail blocks offered is reachable: the gain staging switch, line and tabs in the deck; the Smart Match row, table, amount and captions in the popover. |

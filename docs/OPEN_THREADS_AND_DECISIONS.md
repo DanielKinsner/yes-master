@@ -14,6 +14,65 @@
 > the most valuable next feature. Nothing was built, run, timed or listened
 > to.
 
+> **2026-12-08 — Smart features on today's `main`: checked, installed as a
+> test build on the office PC, and the owner's hand test passed. Not merged
+> to `main`.** Follows the owner decision in the next entry. The merged
+> branch is `claude/loving-raman-8a1bf0`, head `926442c`; its own note is
+> `docs/reviews/2026-12-08-smart-features-on-main.md` on that branch.
+>
+> - **What the release session checked itself (2026-12-08).** The branch
+>   contains `main` at `5acd828` and the old stack top `6bdec2f`. After the
+>   merge session's proof commit `f27cdd6` only the three landing
+>   screenshots and their manifest changed, no engine or app code. The
+>   comparator, run on the branch's export record against `main`'s
+>   (`evidence/2026-12-08-speed-hunt/export-fe4a076.json`): 987 fields, 0
+>   differences, both features off. The installer's SHA-256 matched the
+>   reported `175562d4…dfec`, and the built app carries the stamp
+>   `926442c · 2026-12-08 10:11` once, with no `+`. A second, independent
+>   run of the export harness on `926442c` was started and had not finished
+>   when this was written; its result goes in the merge record.
+> - **Installed build.** `YES Master_0.9.4_x64-setup.exe` (unsigned, NSIS,
+>   per user) installed silently at 10:15 local time. The installed
+>   `yes-master.exe` carries the same stamp and differs from the built file
+>   in three bytes, the bundle-type marker the installer maker writes. The
+>   app was not started by the install. `session.json` was unchanged; a copy
+>   is at `%APPDATA%\com.yesmaster.desktop.backups\`. The build calls itself
+>   0.9.4, so only the Help build line tells it from the public one.
+> - **Correction to the next entry.** The office PC was no longer on public
+>   0.9.3: it already held 0.9.4 (app last used 08:37 that morning), so the
+>   test build replaced public 0.9.4. How the PC got from 0.9.3 to 0.9.4 is
+>   not established, so the in-app update click stays unproven until the
+>   owner says he clicked it or it is proven at 0.9.5.
+> - **Owner's hand test, 2026-12-08:** "It passed", on the installed build,
+>   after the click-by-click steps from the branch's note.
+> - **Open items.** The merge session's release-readiness list recommends
+>   that nothing blocks by the stop rule; the release session read the list
+>   and did not re-test each item. Closest to the line: with auto gain
+>   staging on, a mix bounced over the same file while the project is open
+>   keeps the old mix's level in playback until the song is re-analysed
+>   (the export is right). The owner was asked whether that is his habit
+>   and has not answered; it stays on the list until he does.
+> - **Not done.** CI has never run on the branch, so the Mac lanes have not
+>   compiled the merged engine; a pull request is opened for that. The merge
+>   to `main`, 0.9.5 and the website update each still need the owner's
+>   word. The MP3 quality-2 change is separate, on draft PR
+>   [#66](https://github.com/DanielKinsner/yes-master/pull/66), not merged.
+> - **CI on `main` after the speed hunt merge.** The three runs on
+>   `f399033`, `8c8945b` and `5acd828` all ended red, none from the merged
+>   code. One real failure: `src/lib/verify-fast-script.test.ts` starts
+>   Windows PowerShell and its first test took 29 s against a 15 s limit on
+>   `f399033`; the same code took 3.3 s on `8c8945b`, where the Windows lane
+>   passed with 1,100 of 1,100 frontend tests. Its limit is 60 s since
+>   `7beebe8` (assertions unchanged; 3 of 3 pass locally). Everything else
+>   was GitHub cancelling Mac jobs it never assigned ("The job was not
+>   acquired by Runner of type hosted even after multiple attempts"), with
+>   the lanes behind them skipped. Three pushes inside an hour made that
+>   worse: each starts a full run with five Mac jobs. The cancelled jobs on
+>   `5acd828` were re-run and that re-run was still in progress when this
+>   was written. This commit and `7beebe8` were pushed with CI skipped on
+>   purpose, to keep the Mac queue free for the pull request's run, which
+>   tests the same tree plus the features.
+
 > **2026-12-08 — The smart features and today's `main` are on one branch,
 > proven; ready for the owner's hand test.** Branch
 > `claude/loving-raman-8a1bf0` (pushed; not merged to `main`; no version
