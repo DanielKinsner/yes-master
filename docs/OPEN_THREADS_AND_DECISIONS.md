@@ -27,9 +27,9 @@
 > baseline and against 0.9.4, on `299f2bb` and again on the head `fe4a076`
 > (run by the release session, `export-fe4a076.json`); landing gains bit-identical on every timed
 > edit; iPhone (46) and Android (26, arm64 check) bridges; `npm test` 1,100; demo engine rebuilt (54). Small machines imitated by pinning to 4 and 8
-> logical cores. **Open for the owner:** MP3 speed (LAME quality 0 today,
-> 15.3 s of a 4-minute 320 kbps export; quality 2 is 6.7 s; changes MP3
-> files only), recommended (b) quality 2. **Next candidate:** export reuses
+> logical cores. **MP3 speed, decided 2026-12-08:** the owner chose (b)
+> quality 2 (LAME quality 0 took 15.3 s of a 4-minute 320 kbps export;
+> quality 2 takes 6.7 s; MP3 files only); see the entry above. **Next candidate:** export reuses
 > the audition's stored render and measurement (WAV export about 4 s -> 1 s
 > after listening). Not checked: first playback and switching in the window,
 > by ear, Mac, installed build. See the
@@ -43,8 +43,8 @@
 > passed. `87e4915` differs from `fe4a076` in docs only, so the
 > export-identity run on `fe4a076` covers the merged engine code. No
 > version change, tag, release or deployment: the public version stays
-> 0.9.4 and the speed-up waits for 0.9.5. Still open for the owner: the MP3
-> speed choice above, which would be its own change.
+> 0.9.4 and the speed-up waits for 0.9.5. The MP3 speed choice above was
+> then decided as its own change (entry above).
 >
 > **Owner decision, 2026-12-08: the Preview LUFS wait stays as it is.**
 > Told that about 4 s per edit is close to the floor while the level stays
