@@ -49,6 +49,9 @@ word ("if its ready for the live release please do that"). The public
   can allow at the PC. He was told and chose to publish ("Sure. Your
   recommendation is the way"). No listening. Nothing below 24 logical cores
   has been timed.
+- **Website.** yesdsp.com offers 0.9.4 since 2026-12-08 (`8a5cce9`,
+  deployed from `de0f5eb`; the production smoke check passed). The beta end
+  date stays 2027-01-19.
 
 ## 2026-12-03 — YES Master 0.9.3 published
 

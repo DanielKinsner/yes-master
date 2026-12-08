@@ -1,5 +1,31 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-12-08 — The website offers 0.9.4.** On the owner's word ("Yes,
+> update site", 2026-12-07), `RELEASE_TAG` and `RELEASE_METADATA` in
+> `src/landing/release-config.ts` now describe the published
+> `yes-master-v0.9.4-manual-12` (`8a5cce9`): version, `publishedAt` and
+> `verifiedAt` 2026-12-08, and the sizes and SHA-256 digests of the public
+> installer and disk image. `betaEndsAt` is unchanged (2027-01-19). The
+> README names v0.9.4 as the current release.
+>
+> - **Checks before the push** (office PC, Node 24): `npm test` 99 files,
+>   1,100 tests; `npm run verify:landing-assets` passed (captures unchanged;
+>   the release config is not a capture input); `npm run verify:headless`
+>   passed (landing suite, 46 app checks).
+> - **Deployed** from `main` at `de0f5eb` through the Git link (Vercel
+>   `POST /v13/deployments`, target production): deployment
+>   `dpl_2WUpSA1H7BXzEN4FnUe7HB9CbtXA`, READY at 02:58 UTC, holding
+>   `www.yesdsp.com` and `yesdsp.com`.
+> - **Live check.** `npm run verify:landing-smoke -- https://www.yesdsp.com`
+>   passed: no failures or page errors; the 0.9.4 `.exe` and `.dmg` links,
+>   the install guide and the release page return 200. Read separately from
+>   the live scripts: the landing chunk carries the 0.9.4 tag, both 0.9.4
+>   file names and both digests, and no 0.9.3 tag.
+> - **Rollback target:** `dpl_H6Lwb7xqSkawn59zVuutB2Vs5xBR` (the 0.9.3 site,
+>   `57a1382`).
+> - **Not checked:** no installer was downloaded through the site's buttons
+>   and run. CI on `de0f5eb` had not finished when this was written.
+
 > **2026-12-08 — 0.9.4 is published.** `yes-master-v0.9.4-manual-12`
 > (release id `473136582`), built from `main` at `e22a63f`, is GitHub's
 > latest release since 2026-12-08T02:49:12Z (the evening of 2026-12-07 at
@@ -37,7 +63,7 @@
 >   0.9.4 changes the window library (`wry`, `tao`). The public 0.9.3 Mac
 >   disk image had 5 downloads on 2026-12-07. The installer's own screens.
 >   Listening. Machines with fewer than 24 logical cores.
-> - **Next.** The website (below this block when done). A further speed pass
+> - **Next.** The website: done, in the block above. A further speed pass
 >   for 0.9.5 runs in its own session on branch `speed-hunt`; nothing from
 >   it is merged.
 
