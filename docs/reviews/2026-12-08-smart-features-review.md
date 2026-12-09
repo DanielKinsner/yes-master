@@ -86,6 +86,10 @@ cheap:
 Think of these like render-cache misses: the app renders something it
 already has on disk.
 
+**Done 2026-12-08:** `perf-1` and `perf-2`, measured, in
+[2026-12-08-followups.md](2026-12-08-followups.md) (step 1). The sizes
+below were estimates; the measured ones are there.
+
 | ID | What changes | Size (estimated) |
 | --- | --- | --- |
 | `perf-1` | **An export with gain staging on redoes the whole drive search** that audition has usually just finished, and it skips `main`'s faster three-lane render. Reuse the cached exact answer (the cache is keyed by file, modification time and settings) and fall through to the normal renderer. Existing tests already pin that this gives the same file. | A switch-on export as fast as a switch-off one whenever the line already shows its numbers. That is the common case in Advanced; from Standard the stored format can differ, and a miss falls back to today's path. It also removes the known one-second Cancel delay on that path. |

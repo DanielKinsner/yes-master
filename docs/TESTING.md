@@ -1035,6 +1035,17 @@ cargo run --release --example auto_gain_staging_research -- --library "<free-cc 
   render and before the write: the status is cancelled, the folder and the
   source are exactly as before, and a mid-render cancel stops the render by
   its own checks.
+- **Speed set (2026-12-08 follow-ups), in the normal suite:**
+  `an_export_reuses_auditions_resolution_and_writes_the_same_file` (the
+  delivered bytes, measurements and receipt line equal an export that
+  resolves for itself: Clean, Reach target, a delivery at another rate),
+  `an_export_resolves_for_itself_when_the_file_or_the_settings_differ`,
+  `the_prepare_job_sees_a_level_already_measured_with_the_switch_on` and
+  `the_worker_reuses_the_estimates_landing_only_for_the_same_chain`. A
+  change to how the export, the prepare job or the audition worker reuse a
+  resolution or a measurement runs these and the export-identity harness.
+  Timings: `speed_bench::speed_gain_staging_waits` (opt-in, release build;
+  `YES_SPEED_PRIORITIES="clean;reach"`), before and after.
 - **Audition (Slice 5), in the normal suite:**
   - `audio::gain_staging_live::tests` cover the inert states, rule 8 as
     amended 2026-12-08 (while pending the gains that play are held, level in

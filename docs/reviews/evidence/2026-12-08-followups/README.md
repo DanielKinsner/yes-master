@@ -1,0 +1,68 @@
+# Follow-ups after the 0.9.5 line: evidence
+
+Evidence for `docs/reviews/2026-12-08-followups.md`. No audio is kept here.
+
+## Step 1 (`perf-1`, `perf-2`)
+
+### `export-dfca0a8.json`
+
+The export-identity harness `src-tauri/tests/export_baseline.rs` on
+`claude/loving-raman-8a1bf0` at `dfca0a8` (build stamp `dfca0a8`, no `+`).
+Office Windows PC, Rust 1.100.0, the staged encoder and the two private
+fixtures of the recorded runs (`AMS_REAL_FIXTURE_PATH` = "It's a
+coat-original-test.wav", `AMS_BRIGHT_FIXTURE_PATH` = `funk.wav`). 1 passed,
+631 seconds.
+
+Compared from `../2026-12-01-beta-fixes/` with `compare_baseline.py`
+against `../2026-12-08-rebounce-fix/export-c64292c.json` (the fix set),
+`main`'s `../2026-12-08-speed-hunt/export-fe4a076.json` and
+`export-baseline.json`: `compared 987 fields; 0 differences`, exit 0, for
+all three; `check_comparator.py` passed its controls.
+
+The harness has both features off, so it shows that nothing else moved. The
+reuse itself is pinned by
+`an_export_reuses_auditions_resolution_and_writes_the_same_file` and
+`an_export_resolves_for_itself_when_the_file_or_the_settings_differ`.
+
+### Timings
+
+`speed_bench::speed_gain_staging_waits`, release build, `YES_SPEED_RUNS=3`,
+`YES_SPEED_PRIORITIES="clean;reach"`, on "It's a coat-original-test.wav"
+(4:05) and "Doors Open.wav"; `available_parallelism` 24, offline budget 16.
+Medians in seconds (range).
+
+Before, at `d3c188c`:
+
+| | Coat, Clean | Coat, Reach | Doors, Clean | Doors, Reach |
+| --- | --- | --- | --- | --- |
+| export, switch off | 3.53 (3.43-4.26) | 3.47 (3.32-3.60) | 3.03 (2.95-4.14) | 4.61 (4.11-6.34) |
+| export, on, nothing resolved | 4.94 (4.92-5.58) | 4.99 (4.84-5.09) | 4.41 (4.30-4.73) | 7.35 (6.23-9.44) |
+| export, on, after audition | 4.98 (4.97-5.54) | 5.36 (4.96-5.84) | 4.47 (4.37-4.54) | 9.14 (8.10-10.22) |
+| prepare job after the worker | 0.42 | 0.43 | 0.46 | 0.99 |
+
+After, at `dfca0a8` (second run, on a quiet machine; the first after-run
+overlapped other work on the PC and is not used):
+
+| | Coat, Clean | Coat, Reach | Doors, Clean | Doors, Reach |
+| --- | --- | --- | --- | --- |
+| export, switch off | 2.96 (2.89-3.20) | 2.92 (2.83-3.25) | 2.69 (2.56-2.72) | 3.93 (3.02-4.17) |
+| export, on, nothing resolved | 4.72 (4.70-4.81) | 4.64 (4.62-4.68) | 4.29 (4.27-4.31) | 4.76 (4.49-6.27) |
+| export, on, after audition | 2.95 (2.87-2.98) | 2.83 (2.82-2.90) | 2.69 (2.68-3.23) | 3.07 (3.04-3.94) |
+| reused audition's answer | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
+| prepare job after the worker | 0.00 | 0.00 | 0.00 | 0.00 |
+
+Audition worker timeline (`v2_worker_timeline`, release build, `Preview
+LUFS` on, Volume Match off), seconds after the switch-on:
+
+| | estimate playing | real level applied | exact numbers | settled |
+| --- | --- | --- | --- | --- |
+| Coat, before | 2.49 | 13.12 | 23.40 | 24.26 |
+| Coat, after | 3.15 | 16.66 | 30.69 | 30.69 |
+| Doors, before | 2.28 | 8.51 | 16.80 | 17.56 |
+| Doors, after | 2.38 | 8.56 | 18.34 | 18.34 |
+
+The after-run of the timeline overlapped other work on the PC, so its
+absolute times are slower; the figure that matters is the gap between
+"exact numbers" and "settled": 0.86 s and 0.76 s before, 0.00 s after. (The
+timeline's settings convert the sample rate on every pass, which is why its
+searches are slower than the bench's.)

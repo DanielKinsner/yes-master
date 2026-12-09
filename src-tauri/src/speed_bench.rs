@@ -324,7 +324,15 @@ fn speed_gain_staging_waits() {
                 table.time("  (audition resolves it)", || {
                     song.resolve_exact(&warm, ExportEncoding::Wav)
                 });
+                let reused = diagnostics_lines(log.path(), "already resolved in audition").len();
                 table.time("export, on, after audition", || export(&path, &warm));
+                // 1 when that export took audition's resolution, 0 when it
+                // searched for itself.
+                table.add(
+                    "  (reused: 1 = yes)",
+                    (diagnostics_lines(log.path(), "already resolved in audition").len() - reused)
+                        as f64,
+                );
                 let edit = gain_staging_settings(&analysis, Some(*priority));
                 table.time("  (worker settles an edit)", || {
                     song.worker_settles(&edit, ExportEncoding::Wav)

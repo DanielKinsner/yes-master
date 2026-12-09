@@ -12,6 +12,16 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
+## 2026-12-08 — Follow-ups after the 0.9.5 line (branch, under way)
+
+Internal entry, not a release. On `claude/loving-raman-8a1bf0`, after the
+frozen 0.9.5 line; not merged to `main`.
+
+- Speed, part 1: with Auto gain staging on, an export reuses the gains
+  audition already resolved for the same file and settings (about 4.7 s
+  down to 2.9 s on a 4-minute song), and an edit no longer measures the
+  same level two or three times. Exported files are byte-identical.
+
 ## 2026-12-08 — The 0.9.5 fix set on the smart features (branch)
 
 Internal entry, not a release. On `claude/loving-raman-8a1bf0`; not merged

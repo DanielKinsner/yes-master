@@ -165,7 +165,11 @@ version it measured. The per-song landing, device and Volume Match caches
 are keyed by the chain that plays (`played_chain_hash`: the landing hash
 with auto gain staging reduced to the gains the chain applies), so a
 pending plan that holds gains of zero finds the switch-off chain's
-measurements. A superseded resolution is cancelled and never stored. With priority Clean, the worker first plays
+measurements. A superseded resolution is cancelled and never stored. A Track
+export reads the same cache (`audio::resolved_gain_staging_for_export`): for
+the same file version, settings and export format it takes the exact gains
+and the plain three-lane render, which delivers the same bytes as its own
+search; on any difference it searches for itself. With priority Clean, the worker first plays
 a fast estimate (Slice 8, `gain_staging::estimate_preview`: the same search
 on parallel chunks on the shared peak-measurement thread budget, its final
 check emulated from the lowpass half of the qualified peak meter), then the

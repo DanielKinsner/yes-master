@@ -1,5 +1,25 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-12-08 — Follow-ups after the 0.9.5 line: under way, one step at
+> a time. Not merged to `main`.** Owner: "go with A but lets follow up
+> immediately with everything else." The 0.9.5 line is frozen at `f71292e`
+> (pull request #67); these sit after it on `claude/loving-raman-8a1bf0`,
+> each step as its own commits ([running note](reviews/2026-12-08-followups.md)).
+> Steps 1 to 5 change no sound and no wording; steps 6 to 8 wait for owner
+> decisions.
+>
+> - **Step 1, speed part 1 (`perf-1`, `perf-2`): done** (`d3c188c`,
+>   `dfca0a8`). With Auto gain staging on, an export takes the gains
+>   audition already resolved for the same file version and settings, and
+>   the normal renderer: about 4.7 s down to 2.9 s on a 4-minute song, the
+>   same as with the switch off. After an edit the same level is no longer
+>   measured two or three times (about 1.2 to 1.8 s of whole-song work
+>   saved). Same bytes, pinned by new tests; export identity with both
+>   features off: 987 fields, 0 differences.
+> - **Next:** step 2 (`perf-5`, `perf-3`, `rob-1`), step 3 (`perf-4`), the
+>   re-time (`perf-6`), then three small truth fixes (F11, F09, the
+>   Reach-target settle).
+
 > **2026-12-08 — The 0.9.5 fix set on the smart features is on the branch:
 > the re-bounce fix, the first switch-on level step and two copy lines. Not
 > merged to `main`.** Owner decisions, both 2026-12-08. Asked "Fix the
