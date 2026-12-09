@@ -346,6 +346,97 @@ fn speed_gain_staging_waits() {
     }
 }
 
+/// A Reach target export whose search stops at its peak check and delivers
+/// an earlier pass (the 2026-12-08 review's `perf-4`): that pass taken from
+/// the buffers it was rendered into, against rendered a second time as
+/// before. Both ways run in this one process, back to back. Targets that do
+/// not end that way on a song are reported and skipped.
+/// `YES_SPEED_TARGETS="-9;-11"` (default).
+#[test]
+#[ignore = "opt-in real-audio timing; set YES_SPEED_FILES"]
+fn speed_reach_target_delivered_pass() {
+    use crate::gain_staging::{render_export, render_keeping, DriveStop};
+    print_machine();
+    let targets: Vec<f32> = std::env::var("YES_SPEED_TARGETS")
+        .unwrap_or_else(|_| "-9;-11".into())
+        .split(';')
+        .filter_map(|t| t.parse().ok())
+        .collect();
+    for path in files() {
+        let analysis = analyze_one(TrackId("speed".into()), Path::new(&path), true).unwrap();
+        let pcm = crate::decode::decode_full(Path::new(&path)).unwrap();
+        for target in &targets {
+            let mut settings =
+                gain_staging_settings(&analysis, Some(LoudnessPriority::ReachTarget));
+            settings.advanced.lufs_offset_db = Some(*target);
+            let rate = settings.effective_sample_rate(pcm.sample_rate);
+            let bits = settings.effective_bit_depth();
+            let mut table = Table::new();
+            let mut shape = None;
+            for _ in 0..runs() {
+                let mut twice = settings.clone();
+                let rendered_twice = table.time("delivered pass rendered twice", || {
+                    render_keeping(
+                        &pcm.samples,
+                        pcm.sample_rate,
+                        pcm.channels,
+                        &mut twice,
+                        None,
+                        rate,
+                        bits,
+                        0,
+                        None,
+                        &|_| {},
+                    )
+                    .unwrap()
+                    .unwrap()
+                });
+                let mut kept = settings.clone();
+                let delivered = table.time("delivered pass kept", || {
+                    render_export(
+                        &pcm.samples,
+                        pcm.sample_rate,
+                        pcm.channels,
+                        &mut kept,
+                        rate,
+                        bits,
+                        None,
+                        &|_| {},
+                    )
+                    .unwrap()
+                    .unwrap()
+                });
+                assert!(delivered.samples == rendered_twice.samples, "the same file");
+                shape = Some((
+                    delivered.stop,
+                    delivered.passes,
+                    delivered.delivered_pass,
+                    delivered.history.clone(),
+                ));
+            }
+            let (stop, passes, delivered_pass, history) = shape.unwrap();
+            for (index, pass) in history.iter().enumerate() {
+                println!(
+                    "   pass {}: drive {:+.2} dB, {:.3} LUFS",
+                    index + 1,
+                    pass.drive_db,
+                    pass.delivered_lufs
+                );
+            }
+            let title = format!(
+                "Reach target at {target}: {} ({stop:?}, {passes} passes, pass {} delivered)",
+                name(&path),
+                delivered_pass + 1
+            );
+            if stop == DriveStop::PeakCheck && delivered_pass + 1 < passes {
+                table.print(&title);
+            } else {
+                println!("== {title}: the last pass is delivered, nothing to save");
+            }
+        }
+    }
+}
+
 /// The one preview-worker ticket (the 2026-12-08 review's `perf-5`): how long
 /// the Advanced line takes to show numbers that are already resolved while
 /// the audition worker holds the ticket to measure another edit's level.
