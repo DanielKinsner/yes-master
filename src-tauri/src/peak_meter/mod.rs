@@ -333,13 +333,13 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
-/// Test builds can pin [`map_ranges_on_budget`], for calls made on this
-/// thread, to the split a machine with this worker budget makes while nothing
-/// else borrows from the budget. Unpinned, the split follows the machine's
-/// core count and whatever other tests hold of the shared budget at that
-/// moment, so a number recorded from the estimate does not repeat on another
-/// machine. The threads are not leased, as with [`Workers::Exact`]. Restored
-/// on drop.
+/// Test builds can pin the worker budget, for calls made on this thread, to
+/// that of a machine with this budget while nothing else borrows from it.
+/// [`map_ranges_on_budget`] then makes that machine's split (unpinned, its
+/// split follows the machine's core count and whatever other tests hold of
+/// the shared budget at that moment); [`map_fixed_ranges_on_budget`] keeps
+/// its fixed layout and runs it on that many threads. The threads are not
+/// leased, as with [`Workers::Exact`]. Restored on drop.
 #[cfg(test)]
 pub(crate) struct PinnedRangeBudget(Option<usize>);
 
@@ -391,6 +391,90 @@ fn map_ranges<T: Send>(
         }
         results
     })
+}
+
+/// Run `work` over a fixed layout of consecutive ranges of `items`: as many
+/// ranges as the largest worker budget ([`MAX_WORKERS`]) makes, or fewer when
+/// they would fall under `min_items_per_range`. The layout follows from
+/// `items` alone, never from this machine's core count or from what else
+/// borrows from the budget at that moment; the budget only decides how many
+/// of the ranges run at once. A caller whose result depends on where the
+/// ranges are cut gets the same result on every machine: auto gain staging's
+/// audition estimate, whose chunks each start from warmed-up state (F09).
+/// The layout is the one [`map_ranges_on_budget`] makes on a machine with
+/// the full budget and nothing else borrowing. Results come back in range
+/// order.
+pub(crate) fn map_fixed_ranges_on_budget<T: Send>(
+    items: usize,
+    min_items_per_range: usize,
+    work: impl Fn(Range<usize>) -> T + Sync,
+) -> Vec<T> {
+    let count = MAX_WORKERS.min(items / min_items_per_range.max(1)).max(1);
+    let ranges: Vec<Range<usize>> = (0..count)
+        .map(|i| items * i / count..items * (i + 1) / count)
+        .collect();
+    #[cfg(test)]
+    {
+        if let Some(budget) = PINNED_RANGE_BUDGET.with(std::cell::Cell::get) {
+            return run_ranges(&ranges, budget, &work);
+        }
+    }
+    let budget = worker_budget();
+    let lease = WorkerLease::acquire_from(&EXTRA_WORKERS_IN_USE, budget.min(count) - 1, budget);
+    run_ranges(&ranges, 1 + lease.extra, &work)
+}
+
+/// `work` over each of `ranges`, on up to `threads` threads: the calling
+/// thread and scoped helpers, each taking the next range not yet started.
+/// Results come back in range order, whichever thread ran each.
+fn run_ranges<T: Send>(
+    ranges: &[Range<usize>],
+    threads: usize,
+    work: &(impl Fn(Range<usize>) -> T + Sync),
+) -> Vec<T> {
+    let threads = threads.min(ranges.len()).max(1);
+    if threads == 1 {
+        return ranges.iter().cloned().map(work).collect();
+    }
+    let next = AtomicUsize::new(0);
+    let results: Vec<std::sync::Mutex<Option<T>>> =
+        ranges.iter().map(|_| std::sync::Mutex::new(None)).collect();
+    let run = || loop {
+        let index = next.fetch_add(1, Ordering::Relaxed);
+        let Some(range) = ranges.get(index) else {
+            break;
+        };
+        let result = work(range.clone());
+        *results[index]
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(result);
+    };
+    std::thread::scope(|scope| {
+        // A helper that cannot be started only means fewer threads: the
+        // ranges it would have taken are taken by the others.
+        let helpers: Vec<_> = (1..threads)
+            .filter_map(|_| {
+                std::thread::Builder::new()
+                    .name("gain-staging-estimate".into())
+                    .spawn_scoped(scope, run)
+                    .ok()
+            })
+            .collect();
+        run();
+        for helper in helpers {
+            if let Err(panic) = helper.join() {
+                std::panic::resume_unwind(panic);
+            }
+        }
+    });
+    results
+        .into_iter()
+        .map(|slot| {
+            slot.into_inner()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .expect("every range ran")
+        })
+        .collect()
 }
 
 pub fn measure(
@@ -512,6 +596,44 @@ pub(crate) fn measure_source_with_workers(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// F09. The fixed layout: where the ranges are cut follows from the
+    /// number of items alone. The worker budget only decides how many run at
+    /// once, every range runs exactly once, and the results come back in
+    /// range order. It is the layout `map_ranges_on_budget` makes with the
+    /// full budget.
+    #[test]
+    fn the_fixed_range_layout_does_not_depend_on_the_budget() {
+        for (items, min_items) in [
+            (0, 4),
+            (3, 4),
+            (8, 4),
+            (1_000, 10),
+            (1_000_003, 1 << 17),
+            (50, 1),
+        ] {
+            let full = {
+                let _pinned = PinnedRangeBudget::pin(MAX_WORKERS);
+                map_ranges_on_budget(items, min_items, |range| range)
+            };
+            assert!(full.len() <= MAX_WORKERS);
+            assert_eq!(full.first().map(|r| r.start), Some(0));
+            assert_eq!(full.last().map(|r| r.end), Some(items));
+            for budget in [1, 2, 3, 5, MAX_WORKERS, 40] {
+                let _pinned = PinnedRangeBudget::pin(budget);
+                let ran = AtomicUsize::new(0);
+                let ranges = map_fixed_ranges_on_budget(items, min_items, |range| {
+                    ran.fetch_add(1, Ordering::Relaxed);
+                    range
+                });
+                assert_eq!(ranges, full, "{items} items, budget {budget}");
+                assert_eq!(ran.load(Ordering::Relaxed), full.len());
+                // The same pin moves the other helper's split.
+                let follows = map_ranges_on_budget(items, min_items, |range| range);
+                assert_eq!(follows.len(), budget.min(items / min_items).max(1));
+            }
+        }
+    }
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct SplitReads<'a>(InterleavedPcm<'a>);

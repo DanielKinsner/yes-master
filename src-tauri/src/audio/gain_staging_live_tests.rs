@@ -1401,25 +1401,24 @@ fn the_estimate_lands_near_the_exact_drive() {
 /// no fast estimate either. It checks its stopping pass once with the
 /// qualified reading, against a 0.05 LU tolerance, and when that check fails
 /// it searches again with the qualified reading on every pass, at the
-/// qualified reading's cost. At -6 the check fails. At -9 it depends on how
-/// many chunks the estimate splits its passes into, which is the thread
-/// budget, not the platform (traced 2026-12-08, after the first macOS arm64
-/// run of this test failed; this is the known F09). Split in two, the
-/// lowpass search stops 1.75 dB short at a pass where the check passes, so
-/// the reading keeps its lowpass search and misses with it. On one worker
-/// (two or three logical cores, as on that runner) the lowpass search stops
-/// at another pass, 12.4 dB short, where the check fails, so the reading
-/// searches again and equals the exact result. None of these checks is a
-/// close call: the two landings it compares differ by 0.68 LU or more, or
-/// are equal.
+/// qualified reading's cost. At -6 the check fails. At -9 the lowpass search
+/// stops 1.75 dB short at a pass where the check passes, so the reading
+/// keeps its lowpass search and misses with it. Neither check is a close
+/// call: the two landings it compares differ by 0.68 LU or more, or are
+/// equal.
 ///
-/// The readings are taken with the worker budget pinned, one worker and
-/// then two, because an unpinned reading does not repeat: it follows the
-/// machine's core count and whatever other tests hold of the shared budget
-/// at that moment. On GitHub's four-core Windows runner (2026-12-08) that
-/// mix stopped the lowpass search 1.41 dB short, a third outcome. A thread
-/// that keeps taking the estimate while this one reads, on a machine run as
-/// four cores (`YES_MASTER_LOGICAL_CORES=4`), gives all three.
+/// Each reading is one number on every machine (F09, fixed 2026-12-08).
+/// Until then the estimate split its passes into as many chunks as it had
+/// worker threads at that moment, so a reading followed the machine's core
+/// count and whatever else borrowed from the shared budget: on one worker
+/// (two or three logical cores, as on GitHub's macOS arm64 runner, where the
+/// first run of this test failed) the lowpass search at -9 stopped 12.4 dB
+/// short and the once-verified reading searched again; on GitHub's four-core
+/// Windows runner a third outcome, 1.41 dB short, appeared when another test
+/// held the one spare worker. The estimate now always splits a song the way
+/// a machine with the full budget does (this six-second signal: in two), and
+/// the budget only decides how many chunks run at once. The readings are
+/// taken at three pinned budgets and must be identical.
 #[test]
 fn reach_target_on_bright_material_has_no_estimate() {
     use crate::gain_staging::{
@@ -1472,9 +1471,8 @@ fn reach_target_on_bright_material_has_no_estimate() {
             );
             (gap, searched_again)
         };
-        // One worker, then two. Two is the most this six-second signal splits
-        // into, so every larger budget makes the same split.
-        for budget in [1, 2] {
+        let mut readings = Vec::new();
+        for budget in [1, 2, 5] {
             let (qualified, _) = drive(budget, EstimatePeak::Qualified);
             assert!(
                 qualified.abs() <= 0.5,
@@ -1501,19 +1499,86 @@ fn reach_target_on_bright_material_has_no_estimate() {
                     lowpass < -1.5,
                     "budget {budget}: lowpass {lowpass:+.3} dB: the recorded miss"
                 );
-                if budget == 1 {
-                    assert!(
-                        follows_at_full_cost,
-                        "{target}, budget 1: verified {verified:+.3} dB, searched again: {searched_again}"
-                    );
-                } else {
-                    assert!(!searched_again, "budget {budget}: the check passes");
-                    assert!(
-                        verified < -1.5,
-                        "budget {budget}: verified {verified:+.3} dB: the recorded miss"
-                    );
-                }
+                assert!(!searched_again, "budget {budget}: the check passes");
+                assert!(
+                    verified < -1.5,
+                    "budget {budget}: verified {verified:+.3} dB: the recorded miss"
+                );
             }
+            readings.push((
+                qualified.to_bits(),
+                lowpass.to_bits(),
+                verified.to_bits(),
+                searched_again,
+            ));
+        }
+        assert!(
+            readings.windows(2).all(|pair| pair[0] == pair[1]),
+            "{target}: a reading differs with the worker budget: {readings:?}"
+        );
+    }
+}
+
+/// F09. Audition's fast estimate is the same on every machine: it splits a
+/// song into chunks the same way whatever the worker budget (the budget only
+/// decides how many chunks run at once), so its gains and the landing it
+/// predicts do not depend on the core count, or on what else is using the
+/// budget at that moment. Before, the number of chunks was the number of
+/// worker threads available.
+#[test]
+fn the_estimate_is_the_same_at_every_worker_budget() {
+    use crate::gain_staging::estimate_preview;
+    // Long enough to split into four chunks, so the budgets below really
+    // run a different number at once.
+    let short = music_like();
+    let pcm: PlaybackPcm = DecodedPcm {
+        samples: short
+            .samples
+            .iter()
+            .copied()
+            .cycle()
+            .take(short.samples.len() * 2)
+            .collect(),
+        sample_rate: short.sample_rate,
+        channels: short.channels,
+    }
+    .into();
+    assert!(pcm.samples.len() / usize::from(pcm.channels) >= 4 * (1 << 17));
+    for target in [-9.0, -14.0] {
+        let settings = switched_on(target, LoudnessPriority::Clean);
+        let at = |budget: usize| {
+            let _pinned = crate::peak_meter::PinnedRangeBudget::pin(budget);
+            estimate_preview(
+                &pcm.samples,
+                pcm.sample_rate,
+                pcm.channels,
+                &settings,
+                None,
+                None,
+            )
+            .unwrap()
+            .expect("Clean has an estimate")
+        };
+        let one = at(1);
+        for budget in [2, 3, 4, 16] {
+            let other = at(budget);
+            assert_eq!(
+                (
+                    other.resolution.gains.level_in_db.to_bits(),
+                    other.resolution.gains.limiter_drive_db.to_bits(),
+                    other.resolution.gains.limiter_load_db.to_bits(),
+                    other.resolution.delivered_lufs.to_bits(),
+                    other.landing_gain_lin.to_bits(),
+                ),
+                (
+                    one.resolution.gains.level_in_db.to_bits(),
+                    one.resolution.gains.limiter_drive_db.to_bits(),
+                    one.resolution.gains.limiter_load_db.to_bits(),
+                    one.resolution.delivered_lufs.to_bits(),
+                    one.landing_gain_lin.to_bits(),
+                ),
+                "{target}: budget {budget} against one worker: {other:?} vs {one:?}"
+            );
         }
     }
 }

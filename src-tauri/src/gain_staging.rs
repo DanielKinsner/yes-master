@@ -982,7 +982,12 @@ pub fn resolve_preview(
 /// settled. Measured on the reference song: chunked captures then match the
 /// one-thread capture to within 2e-7 per sample.
 const ESTIMATE_WARMUP_SECONDS: f64 = 2.0;
-/// Below this many frames per chunk a thread is not worth starting.
+/// The estimate's chunks are never shorter than this many frames. A song is
+/// cut into as many chunks as the largest worker budget makes (16), or
+/// fewer when they would be shorter than this, the same way on every
+/// machine (`peak_meter::map_fixed_ranges_on_budget`, F09): where the chunks
+/// are cut changes the estimate a little, so it must not follow the core
+/// count.
 const ESTIMATE_MIN_FRAMES_PER_WORKER: usize = 1 << 17;
 /// Frames before each chunk the true-peak reading also sees, so the
 /// oversampler's filter has history at the chunk edge.
@@ -1025,8 +1030,9 @@ fn cancelled_error(cancel: Option<&AtomicBool>) -> CommandResult<()> {
     }
 }
 
-/// The stage capture, split across the shared thread budget. Each chunk
-/// builds its own chain and warms it on the audio just before its range.
+/// The stage capture, in the estimate's fixed chunks, run on the shared
+/// thread budget. Each chunk builds its own chain and warms it on the audio
+/// just before its range.
 fn capture_stages_parallel(
     settings: &MasteringSettings,
     samples: &[f32],
@@ -1046,7 +1052,7 @@ fn capture_stages_parallel(
             &zero
         }
     };
-    let parts = crate::peak_meter::map_ranges_on_budget(
+    let parts = crate::peak_meter::map_fixed_ranges_on_budget(
         total,
         ESTIMATE_MIN_FRAMES_PER_WORKER,
         |range| -> Option<Vec<f32>> {
@@ -1075,8 +1081,9 @@ fn capture_stages_parallel(
     Ok(pre)
 }
 
-/// One limiter pass, split across the shared thread budget, each chunk with
-/// its own limiter warmed on the driven signal just before its range.
+/// One limiter pass, in the estimate's fixed chunks, run on the shared thread
+/// budget, each chunk with its own limiter warmed on the driven signal just
+/// before its range.
 #[allow(clippy::too_many_arguments)]
 fn limiter_pass_parallel(
     chain: &MasteringChain,
@@ -1093,7 +1100,7 @@ fn limiter_pass_parallel(
     let gain = (drive_db != 0.0).then(|| {
         10.0_f32.powf(drive_db.clamp(-GAIN_STAGING_RANGE_DB, GAIN_STAGING_RANGE_DB) / 20.0)
     });
-    let parts = crate::peak_meter::map_ranges_on_budget(
+    let parts = crate::peak_meter::map_fixed_ranges_on_budget(
         total,
         ESTIMATE_MIN_FRAMES_PER_WORKER,
         |range| -> Option<(Vec<f32>, f32)> {
@@ -1138,11 +1145,11 @@ fn limiter_pass_parallel(
     Ok((rendered, load))
 }
 
-/// The detector level of the whole signal, split across the thread budget
+/// The detector level of the whole signal, in the estimate's fixed chunks,
 /// with an overlap so every frame sees its filter history.
 fn detector_level_parallel(pre: &[f32], channels: usize) -> f32 {
     let frames = pre.len() / channels;
-    crate::peak_meter::map_ranges_on_budget(frames, ESTIMATE_MIN_FRAMES_PER_WORKER, |range| {
+    crate::peak_meter::map_fixed_ranges_on_budget(frames, ESTIMATE_MIN_FRAMES_PER_WORKER, |range| {
         let from = range.start.saturating_sub(ESTIMATE_PEAK_OVERLAP_FRAMES);
         Limiter::detector_level(&pre[from * channels..range.end * channels], channels)
     })
@@ -1192,13 +1199,16 @@ fn estimate_loudness_error(e: ebur128::Error) -> CommandError {
     CommandError::Render(format!("estimate loudness: {e}"))
 }
 
-/// The integrated loudness of `pcm`, split across the thread budget: one
-/// meter per chunk, combined by `loudness_global_multiple`.
+/// The integrated loudness of `pcm`: one meter per chunk of the estimate's
+/// fixed layout, combined by `loudness_global_multiple`. The chunks' meters
+/// do not see each other's history, so the reading depends a little on
+/// where the chunks are cut; this is the reading that made the estimate
+/// follow the worker budget before the layout was fixed (F09).
 fn loudness_parallel(pcm: &[f32], rate: u32, channels: u16) -> CommandResult<f32> {
     use ebur128::{EbuR128, Mode};
     let ch = usize::from(channels.max(1));
     let frames = pcm.len() / ch;
-    let parts = crate::peak_meter::map_ranges_on_budget(
+    let parts = crate::peak_meter::map_fixed_ranges_on_budget(
         frames,
         ESTIMATE_MIN_FRAMES_PER_WORKER,
         |range| -> Result<EbuR128, ebur128::Error> {
@@ -1221,7 +1231,7 @@ fn four_x_true_peak(pcm: &[f32], rate: u32, channels: u16) -> CommandResult<f32>
     use ebur128::{EbuR128, Mode};
     let ch = usize::from(channels.max(1));
     let frames = pcm.len() / ch;
-    let parts = crate::peak_meter::map_ranges_on_budget(
+    let parts = crate::peak_meter::map_fixed_ranges_on_budget(
         frames,
         ESTIMATE_MIN_FRAMES_PER_WORKER,
         |range| -> Result<f64, ebur128::Error> {
@@ -1444,8 +1454,10 @@ pub struct Estimate {
 /// only (Slice 8), when [`has_estimate`] says so; otherwise `None`. It runs
 /// the same drive search with the same rules, but:
 ///
-/// - the stage capture and every limiter pass run in parallel chunks, each
-///   warmed on the audio before it;
+/// - the stage capture and every limiter pass run in chunks, each warmed on
+///   the audio before it, as many at once as the worker budget allows; the
+///   chunks are cut the same way on every machine, so the estimate does not
+///   depend on the core count or on what else is using the budget (F09);
 /// - each pass's delivered loudness is the export's landing rule
 ///   (`ceiling_bounded_landing_delta_db`) applied to the pass's loudness and
 ///   the lowpass half of the qualified peak meter, instead of the qualified
@@ -1710,6 +1722,74 @@ mod tests {
                 reference_level.to_bits(),
                 "budget {budget}"
             );
+        }
+    }
+
+    /// F09. Each piece of work the estimate does in chunks gives the same
+    /// output, to the bit, at every worker budget: the chunks are cut the
+    /// same way whatever the budget, which only decides how many run at
+    /// once. The signal's level keeps moving, so the compressor's state at a
+    /// chunk edge depends on where the edge is.
+    #[test]
+    fn the_estimates_chunked_work_does_not_depend_on_the_budget() {
+        let (rate, ch) = (48_000_u32, 2_usize);
+        let frames = 4 * ESTIMATE_MIN_FRAMES_PER_WORKER + 999;
+        let mut seed = 0x9e37_79b9_u32;
+        let samples: Vec<f32> = (0..frames * ch)
+            .map(|i| {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                let noise = (seed >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0;
+                let t = (i / ch) as f32 / rate as f32;
+                let swell = (std::f32::consts::TAU * 0.37 * t).sin();
+                let level = 0.05 + 0.55 * swell * swell;
+                level * (0.6 * noise + 0.4 * (std::f32::consts::TAU * 90.0 * t).sin())
+                    + if i % 30_011 == 0 { 0.8 } else { 0.0 }
+            })
+            .collect();
+        let settings = capture_test_settings();
+        let chain = MasteringChain::new(rate, ch, &settings);
+        let template = MasteringChain::fresh_limiter(rate, ch, &settings);
+        let lookahead = chain.latency_frames();
+        let bits = |x: &[f32]| x.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        let at = |budget: usize| {
+            let _pinned = crate::peak_meter::PinnedRangeBudget::pin(budget);
+            let pre =
+                capture_stages_parallel(&settings, &samples, rate, ch, lookahead, None).unwrap();
+            let (rendered, load) =
+                limiter_pass_parallel(&chain, &template, &pre, ch, lookahead, 6.0, rate, None)
+                    .unwrap();
+            let level = detector_level_parallel(&pre, ch);
+            let lufs = loudness_parallel(&rendered, rate, ch as u16).unwrap();
+            (
+                bits(&pre),
+                bits(&rendered),
+                load.to_bits(),
+                level.to_bits(),
+                lufs.to_bits(),
+            )
+        };
+        let one = at(1);
+        for budget in [2, 3, 16] {
+            let other = at(budget);
+            assert!(
+                other.0 == one.0,
+                "budget {budget}: the stage capture differs"
+            );
+            assert!(
+                other.1 == one.1,
+                "budget {budget}: the limiter pass differs"
+            );
+            assert_eq!(
+                other.2, one.2,
+                "budget {budget}: the limiter's load differs"
+            );
+            assert_eq!(
+                other.3, one.3,
+                "budget {budget}: the detector level differs"
+            );
+            assert_eq!(other.4, one.4, "budget {budget}: the loudness differs");
         }
     }
 
