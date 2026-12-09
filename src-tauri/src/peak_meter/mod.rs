@@ -314,17 +314,62 @@ pub(crate) fn map_ranges_on_budget<T: Send>(
     min_items_per_worker: usize,
     work: impl Fn(Range<usize>) -> T + Sync,
 ) -> Vec<T> {
+    let by_size = items / min_items_per_worker.max(1);
+    #[cfg(test)]
+    {
+        if let Some(budget) = PINNED_RANGE_BUDGET.with(std::cell::Cell::get) {
+            return map_ranges(items, budget.min(by_size).max(1), &work);
+        }
+    }
     let budget = worker_budget();
-    let wanted = budget.min(items / min_items_per_worker.max(1)).max(1);
+    let wanted = budget.min(by_size).max(1);
     let lease = WorkerLease::acquire_from(&EXTRA_WORKERS_IN_USE, wanted - 1, budget);
-    let count = 1 + lease.extra;
+    map_ranges(items, 1 + lease.extra, &work)
+}
+
+#[cfg(test)]
+thread_local! {
+    static PINNED_RANGE_BUDGET: std::cell::Cell<Option<usize>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Test builds can pin [`map_ranges_on_budget`], for calls made on this
+/// thread, to the split a machine with this worker budget makes while nothing
+/// else borrows from the budget. Unpinned, the split follows the machine's
+/// core count and whatever other tests hold of the shared budget at that
+/// moment, so a number recorded from the estimate does not repeat on another
+/// machine. The threads are not leased, as with [`Workers::Exact`]. Restored
+/// on drop.
+#[cfg(test)]
+pub(crate) struct PinnedRangeBudget(Option<usize>);
+
+#[cfg(test)]
+impl PinnedRangeBudget {
+    pub(crate) fn pin(budget: usize) -> Self {
+        Self(PINNED_RANGE_BUDGET.with(|pinned| pinned.replace(Some(budget.max(1)))))
+    }
+}
+
+#[cfg(test)]
+impl Drop for PinnedRangeBudget {
+    fn drop(&mut self) {
+        PINNED_RANGE_BUDGET.with(|pinned| pinned.set(self.0));
+    }
+}
+
+/// `work` over `count` consecutive ranges of `items`: the first on the calling
+/// thread, the rest on scoped threads. Results come back in range order.
+fn map_ranges<T: Send>(
+    items: usize,
+    count: usize,
+    work: &(impl Fn(Range<usize>) -> T + Sync),
+) -> Vec<T> {
     let ranges: Vec<Range<usize>> = (0..count)
         .map(|i| items * i / count..items * (i + 1) / count)
         .collect();
     if count == 1 {
         return vec![work(0..items)];
     }
-    let work = &work;
     std::thread::scope(|scope| {
         let mut pending = Vec::with_capacity(count - 1);
         for range in ranges[1..].iter().cloned() {

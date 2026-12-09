@@ -1397,22 +1397,29 @@ fn the_estimate_lands_near_the_exact_drive() {
 /// to the export's cost, follows it. The shipped behaviour: no estimate, so
 /// audition waits for the exact result.
 ///
-/// The once-verified reading (research only, never in a release build) has
-/// two outcomes at -9, and neither is a fast estimate. It checks its
-/// stopping pass once with the qualified reading, against a 0.05 LU
-/// tolerance. Which way that check goes depends on the thread budget, not
-/// on the platform (traced 2026-12-08, after the first macOS arm64 run of
-/// this test failed). The estimate splits its passes into chunks across the
-/// budget. With four or more logical cores the lowpass search stops 1.75 dB
-/// short and the check passes there, so the reading keeps its lowpass search
-/// and misses with it. With two or three logical cores (one worker, as on
-/// that runner) the lowpass search stops at another pass, 12.4 dB short,
-/// where the check fails, so the reading searches again with the qualified
-/// reading on every pass, at the qualified reading's cost, and equals the
-/// exact result. `YES_MASTER_LOGICAL_CORES=3` gives the runner's result on
-/// any machine. This is the known F09 (the estimate depends on the thread
-/// budget). Until that is fixed the test holds the reading to whichever it
-/// did: wrong, or not cheap.
+/// The once-verified reading (research only, never in a release build) is
+/// no fast estimate either. It checks its stopping pass once with the
+/// qualified reading, against a 0.05 LU tolerance, and when that check fails
+/// it searches again with the qualified reading on every pass, at the
+/// qualified reading's cost. At -6 the check fails. At -9 it depends on how
+/// many chunks the estimate splits its passes into, which is the thread
+/// budget, not the platform (traced 2026-12-08, after the first macOS arm64
+/// run of this test failed; this is the known F09). Split in two, the
+/// lowpass search stops 1.75 dB short at a pass where the check passes, so
+/// the reading keeps its lowpass search and misses with it. On one worker
+/// (two or three logical cores, as on that runner) the lowpass search stops
+/// at another pass, 12.4 dB short, where the check fails, so the reading
+/// searches again and equals the exact result. None of these checks is a
+/// close call: the two landings it compares differ by 0.68 LU or more, or
+/// are equal.
+///
+/// The readings are taken with the worker budget pinned, one worker and
+/// then two, because an unpinned reading does not repeat: it follows the
+/// machine's core count and whatever other tests hold of the shared budget
+/// at that moment. On GitHub's four-core Windows runner (2026-12-08) that
+/// mix stopped the lowpass search 1.41 dB short, a third outcome. A thread
+/// that keeps taking the estimate while this one reads, on a machine run as
+/// four cores (`YES_MASTER_LOGICAL_CORES=4`), gives all three.
 #[test]
 fn reach_target_on_bright_material_has_no_estimate() {
     use crate::gain_staging::{
@@ -1431,10 +1438,22 @@ fn reach_target_on_bright_material_has_no_estimate() {
             .unwrap()
             .expect("active")
             .exact;
-        // The reading's drive against the exact one, and whether the reading
-        // ran its search again with the qualified reading on every pass
-        // (only the once-verified reading ever does).
-        let drive = |peak: EstimatePeak| {
+        if exact.gains.stopped_by_peak_check {
+            assert_eq!(target, -6.0, "{exact:?}");
+            assert!(exact.gains.limiter_load_db > CLEAN_LIMIT_DB, "{exact:?}");
+        } else {
+            assert_eq!(target, -9.0, "{exact:?}");
+            assert!(
+                exact.delivered_lufs >= target - TARGET_TOLERANCE_LU,
+                "{exact:?}"
+            );
+        }
+        // The reading's drive against the exact one on a machine with this
+        // worker budget, and whether the reading ran its search again with
+        // the qualified reading on every pass (only the once-verified reading
+        // ever does).
+        let drive = |budget: usize, peak: EstimatePeak| {
+            let _pinned = crate::peak_meter::PinnedRangeBudget::pin(budget);
             let (est, searched_again) = estimate_preview_with(
                 &pcm.samples,
                 pcm.sample_rate,
@@ -1448,42 +1467,52 @@ fn reach_target_on_bright_material_has_no_estimate() {
             .unwrap()
             .expect("active");
             let gap = est.gains.limiter_drive_db - exact.gains.limiter_drive_db;
-            eprintln!("{target}: {peak:?} {gap:+.3} dB, searched again: {searched_again}");
+            eprintln!(
+                "{target}, budget {budget}: {peak:?} {gap:+.3} dB, searched again: {searched_again}"
+            );
             (gap, searched_again)
         };
-        let (qualified, _) = drive(EstimatePeak::Qualified);
-        assert!(
-            qualified.abs() <= 0.5,
-            "{target}: qualified {qualified:+.3} dB"
-        );
-        if exact.gains.stopped_by_peak_check {
-            assert_eq!(target, -6.0, "{exact:?}");
-            assert!(exact.gains.limiter_load_db > CLEAN_LIMIT_DB, "{exact:?}");
-            let (gap, searched_again) = drive(EstimatePeak::Lowpass);
-            assert!(!searched_again, "the lowpass reading never searches again");
-            assert!(gap > 1.5, "lowpass {gap:+.3} dB: the recorded overshoot");
-        } else {
-            assert_eq!(target, -9.0, "{exact:?}");
+        // One worker, then two. Two is the most this six-second signal splits
+        // into, so every larger budget makes the same split.
+        for budget in [1, 2] {
+            let (qualified, _) = drive(budget, EstimatePeak::Qualified);
             assert!(
-                exact.delivered_lufs >= target - TARGET_TOLERANCE_LU,
-                "{exact:?}"
+                qualified.abs() <= 0.5,
+                "{target}, budget {budget}: qualified {qualified:+.3} dB"
             );
-            let (gap, searched_again) = drive(EstimatePeak::Lowpass);
+            let (lowpass, searched_again) = drive(budget, EstimatePeak::Lowpass);
             assert!(!searched_again, "the lowpass reading never searches again");
-            assert!(gap < -1.5, "Lowpass {gap:+.3} dB: the recorded miss");
-            // Once-verified: either it kept its lowpass search and misses
-            // with it, or it paid for the qualified search and follows the
-            // exact result as the qualified reading does. Which one depends
-            // on its 0.05 LU check, which lands differently by thread budget
-            // on this signal (see the note above the test).
-            let (gap, searched_again) = drive(EstimatePeak::Verified);
-            if searched_again {
+            let (verified, searched_again) = drive(budget, EstimatePeak::Verified);
+            // The once-verified reading either paid for the qualified search
+            // and follows the exact result as the qualified reading does, or
+            // kept its lowpass search and misses with it.
+            let follows_at_full_cost = searched_again && verified.abs() <= 0.5;
+            if exact.gains.stopped_by_peak_check {
                 assert!(
-                    gap.abs() <= 0.5,
-                    "Verified, after the qualified search, {gap:+.3} dB"
+                    lowpass > 1.5,
+                    "budget {budget}: lowpass {lowpass:+.3} dB: the recorded overshoot"
+                );
+                assert!(
+                    follows_at_full_cost,
+                    "{target}, budget {budget}: verified {verified:+.3} dB, searched again: {searched_again}"
                 );
             } else {
-                assert!(gap < -1.5, "Verified {gap:+.3} dB: the recorded miss");
+                assert!(
+                    lowpass < -1.5,
+                    "budget {budget}: lowpass {lowpass:+.3} dB: the recorded miss"
+                );
+                if budget == 1 {
+                    assert!(
+                        follows_at_full_cost,
+                        "{target}, budget 1: verified {verified:+.3} dB, searched again: {searched_again}"
+                    );
+                } else {
+                    assert!(!searched_again, "budget {budget}: the check passes");
+                    assert!(
+                        verified < -1.5,
+                        "budget {budget}: verified {verified:+.3} dB: the recorded miss"
+                    );
+                }
             }
         }
     }
