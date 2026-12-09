@@ -449,3 +449,30 @@ wire type or shared behaviour changed); Mac; anything by ear.
 - A result the audio thread takes straight from its cache (settings
   already worked out) still applies at once, like any other edit, with its
   level following when it is not known yet.
+
+## Paused here (2026-12-08, evening), on the owner's word
+
+Done and proven: steps 1, 2, 3 and 5. The 0.9.5 line's `37fcbae` is merged
+in (`b69c7df`). The decision brief for steps 6 to 8 is written
+([2026-12-08-followups-decisions.md](2026-12-08-followups-decisions.md));
+nothing in it is built. A small parity test for the constants the smart
+features keep in both Rust and TypeScript is in
+(`src/lib/smart-feature-parity.test.ts`, the review's `arch-2`).
+
+**Step 4, the re-time (`perf-6`), is not done.** How to take it on resume:
+build the release test binary once at the commit under test, copy it, and
+run the copy (so nothing rebuilds under it): `speed_gain_staging_waits`
+(three songs, `clean;reach`, 3 runs) and `v2_worker_timeline` (twice per
+song), as this PC, then with the process pinned to logical processors 0 to
+7 and `YES_MASTER_LOGICAL_CORES=8`, then 0 to 3 and `=4`, then the timeline
+alone at 3 and 2 cores for the estimate. Run nothing else from the session
+meanwhile: the first pass was spoiled by compiling on the other cores. The
+benches print their tables to stderr. About 75 minutes of machine time.
+
+**Housekeeping not done:** remove `MasteringChain::apply_limiter_drive`
+(no caller; `dsp.rs`, so the website demo engine is rebuilt and the lanes
+and the export-identity harness run) and the unused `.ags-controls` CSS
+selector (headless lane); put the two research tools behind a cargo
+feature (needs the phone bridge lanes); one version-aware resolver for the
+analysis read sites that still trust the app's own check. None has a user
+effect.

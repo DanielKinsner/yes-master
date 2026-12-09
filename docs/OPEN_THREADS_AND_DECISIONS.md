@@ -1,7 +1,17 @@
 # YES Master — Open Threads & Owner Decisions
 
-> **2026-12-08 — Follow-ups after the 0.9.5 line: under way, one step at
-> a time. Not merged to `main`.** Owner: "go with A but lets follow up
+> **2026-12-08 — Follow-ups after the 0.9.5 line: PAUSED on the owner's word
+> (evening of 2026-12-08), with steps 1, 2, 3 and 5 done and proven. Not
+> merged to `main`.** Owner, on what is left of the week's usage: "Let's do
+> your recommendation bro. The follow ups can resume if I'm good to go after
+> my office day. It depends on video editing usage." The resume is on his
+> word, not automatic. Left for the resume: step 4 (the re-time, not
+> taken: its run was stopped for the pause), the owner's answers to
+> [the decision brief](reviews/2026-12-08-followups-decisions.md) (steps 6 to
+> 8), and housekeeping (two unused leftovers the review named,
+> `MasteringChain::apply_limiter_drive` and the `.ags-controls` CSS rule,
+> are still in; the research tools are not yet behind a cargo feature; the
+> one version-aware analysis resolver is not written). Owner: "go with A but lets follow up
 > immediately with everything else." The 0.9.5 line is frozen at `f71292e`
 > (pull request #67); these sit after it on `claude/loving-raman-8a1bf0`,
 > each step as its own commits ([running note](reviews/2026-12-08-followups.md)).
@@ -52,9 +62,12 @@
 >   with its own measured level instead of a few seconds before it. No
 >   exported file changes: export identity 987 fields, 0 differences; lanes
 >   948 passed each.
-> - **Step 4, the re-time (`perf-6`):** taken on the final code after step
->   5, because F09 changes the estimate's time on small machines. Recorded
->   in the running note when the run has finished on a quiet machine.
+> - **Step 4, the re-time (`perf-6`): not done.** It is to be taken on the
+>   final code after step 5, because F09 changes the estimate's time on
+>   small machines. A first pass at `8e804e5` was disturbed (step 5 was
+>   being compiled on the other cores) and is not recorded; the clean run
+>   on `eb75e24` was stopped ten minutes in for the pause. The method is in
+>   the running note's hand-over.
 > - **Steps 6 to 8 wait for the owner:** the wording items, two features
 >   and the sound questions, with lettered options and a recommendation
 >   each, are in
