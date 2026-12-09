@@ -364,6 +364,11 @@ fn speed_ticket_waits() {
             table.time("line, resolved, ticket free", || {
                 song.advanced_line(&resolved, ExportEncoding::Wav)
             });
+            // Just after the song is selected: its audio is not in the
+            // prewarmed slot yet.
+            table.time("line, resolved, before prewarm", || {
+                song.advanced_line_before_prewarm(&resolved, ExportEncoding::Wav)
+            });
             // The worker takes the ticket to measure another edit's level.
             let other = gain_staging_settings(&analysis, None);
             let busy = song.worker_measures_in_background(&other, ExportEncoding::Wav);
@@ -371,6 +376,12 @@ fn speed_ticket_waits() {
                 song.advanced_line(&resolved, ExportEncoding::Wav)
             });
             table.time("  (the worker's measuring, rest)", || busy.join().unwrap());
+            let other = gain_staging_settings(&analysis, None);
+            let busy = song.worker_measures_in_background(&other, ExportEncoding::Wav);
+            table.time("line, resolved, before prewarm, busy", || {
+                song.advanced_line_before_prewarm(&resolved, ExportEncoding::Wav)
+            });
+            busy.join().unwrap();
         }
         table.print(&format!(
             "the Advanced line and the ticket: {}",

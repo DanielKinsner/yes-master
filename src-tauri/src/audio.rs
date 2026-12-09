@@ -102,13 +102,33 @@ impl BenchSong {
         settings: &MasteringSettings,
         encoding: ExportEncoding,
     ) -> Option<AutoGainStagingReadout> {
+        self.advanced_line_with(settings, encoding, &self.prewarm)
+    }
+
+    /// The same request before this song's audio is in the prewarmed slot:
+    /// the state just after the song is selected, while it is still being
+    /// decoded ahead of play.
+    pub(crate) fn advanced_line_before_prewarm(
+        &self,
+        settings: &MasteringSettings,
+        encoding: ExportEncoding,
+    ) -> Option<AutoGainStagingReadout> {
+        self.advanced_line_with(settings, encoding, &Arc::new(Mutex::new(None)))
+    }
+
+    fn advanced_line_with(
+        &self,
+        settings: &MasteringSettings,
+        encoding: ExportEncoding,
+        prewarm: &SharedDecodedCache,
+    ) -> Option<AutoGainStagingReadout> {
         gain_staging_readout_blocking(
             &TrackId("bench".into()),
             self.canonical.clone(),
             self.mtime,
             settings.clone(),
             encoding,
-            &self.prewarm,
+            prewarm,
             &AtomicBool::new(false),
         )
         .unwrap()
