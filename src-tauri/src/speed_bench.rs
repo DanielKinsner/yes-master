@@ -256,6 +256,88 @@ fn speed_track_export() {
     }
 }
 
+/// Settings no earlier measurement in this process has seen: Universal at
+/// 50%, Custom delivery, ceiling -1, and a loudness target a hundredth of a
+/// dB away from every other, so no cache can answer for it. `priority` is
+/// `None` for the switch off.
+fn gain_staging_settings(
+    analysis: &AnalysisResult,
+    priority: Option<LoudnessPriority>,
+) -> MasteringSettings {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut settings = app_settings(analysis, 0.5);
+    settings.delivery_profile = DeliveryProfile::Custom;
+    settings.advanced.lufs_offset_db = Some(-9.0 - 0.01 * n as f32);
+    settings.advanced.ceiling_dbtp = Some(-1.0);
+    settings.advanced.auto_gain_staging = priority.map(|priority| AutoGainStagingSettings {
+        enabled: true,
+        priority,
+    });
+    settings
+}
+
+/// Auto gain staging on (the 2026-12-08 review's speed set): the export with
+/// nothing resolved and after audition has resolved the same settings, and
+/// what the prepare job does after an edit once the audition worker has
+/// settled it. `YES_SPEED_PRIORITIES="clean;reach"` (default `clean`).
+#[test]
+#[ignore = "opt-in real-audio timing; set YES_SPEED_FILES"]
+fn speed_gain_staging_waits() {
+    use crate::export_format::ExportEncoding;
+    print_machine();
+    let log = tempfile::tempdir().unwrap();
+    crate::diagnostics::init(log.path().to_path_buf());
+    let priorities: Vec<(&str, LoudnessPriority)> = std::env::var("YES_SPEED_PRIORITIES")
+        .unwrap_or_else(|_| "clean".into())
+        .split(';')
+        .filter_map(|p| match p {
+            "clean" => Some(("Clean", LoudnessPriority::Clean)),
+            "reach" => Some(("Reach target", LoudnessPriority::ReachTarget)),
+            _ => None,
+        })
+        .collect();
+    let export = |path: &str, settings: &MasteringSettings| {
+        let out = tempfile::tempdir().unwrap();
+        crate::engine::mastering_render_format_with_cancel(
+            TrackId("speed".into()),
+            Path::new(path),
+            settings,
+            out.path(),
+            RenderKind::Master,
+            crate::engine::RenderJobOptions::default(),
+            ExportEncoding::Wav,
+        )
+        .unwrap()
+    };
+    for path in files() {
+        let analysis = analyze_one(TrackId("speed".into()), Path::new(&path), true).unwrap();
+        let song = crate::audio::BenchSong::load(Path::new(&path));
+        for (label, priority) in &priorities {
+            let mut table = Table::new();
+            for _ in 0..runs() {
+                let off = gain_staging_settings(&analysis, None);
+                table.time("export, switch off", || export(&path, &off));
+                let cold = gain_staging_settings(&analysis, Some(*priority));
+                table.time("export, on, nothing resolved", || export(&path, &cold));
+                let warm = gain_staging_settings(&analysis, Some(*priority));
+                table.time("  (audition resolves it)", || {
+                    song.resolve_exact(&warm, ExportEncoding::Wav)
+                });
+                table.time("export, on, after audition", || export(&path, &warm));
+                let edit = gain_staging_settings(&analysis, Some(*priority));
+                table.time("  (worker settles an edit)", || {
+                    song.worker_settles(&edit, ExportEncoding::Wav)
+                });
+                table.time("prepare job after the worker", || {
+                    song.prepare_level(&edit, ExportEncoding::Wav)
+                });
+            }
+            table.print(&format!("gain staging {label}: {}", name(&path)));
+        }
+    }
+}
+
 #[test]
 #[ignore = "opt-in real-audio timing; set YES_SPEED_FILES (album = all files)"]
 fn speed_album_export() {

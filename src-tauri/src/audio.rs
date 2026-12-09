@@ -17,6 +17,109 @@ mod preparation_cache;
 #[cfg(test)]
 pub(crate) use preparation_cache::bench_settings_for_speed;
 
+/// For the speed benches (`crate::speed_bench`): one decoded song, and what
+/// audition does for its settings with auto gain staging on. Each method is
+/// the production code path, called as the app calls it.
+#[cfg(test)]
+pub(crate) struct BenchSong {
+    pcm: PlaybackPcm,
+    canonical: std::path::PathBuf,
+    mtime: Option<std::time::SystemTime>,
+    prewarm: SharedDecodedCache,
+}
+
+#[cfg(test)]
+impl BenchSong {
+    pub(crate) fn load(path: &Path) -> Self {
+        let canonical = path.canonicalize().unwrap();
+        let mtime = std::fs::metadata(&canonical)
+            .ok()
+            .and_then(|m| m.modified().ok());
+        let pcm: PlaybackPcm = decode_full(&canonical).unwrap().into();
+        let prewarm: SharedDecodedCache = Arc::new(Mutex::new(Some(DecodedCacheEntry {
+            canonical_path: canonical.clone(),
+            mtime,
+            pcm: pcm.clone(),
+        })));
+        Self {
+            pcm,
+            canonical,
+            mtime,
+            prewarm,
+        }
+    }
+
+    /// Audition's exact resolution for these settings, kept in the shared
+    /// cache: the state once the Advanced line shows its numbers. Returns the
+    /// exact gains.
+    pub(crate) fn resolve_exact(
+        &self,
+        settings: &MasteringSettings,
+        encoding: ExportEncoding,
+    ) -> ResolvedGainStaging {
+        self.resolve(settings, encoding).exact.gains
+    }
+
+    fn resolve(
+        &self,
+        settings: &MasteringSettings,
+        encoding: ExportEncoding,
+    ) -> gain_staging_live::LiveEntry {
+        let preview = output_route::preview_settings(settings, self.pcm.sample_rate, encoding);
+        let key = gain_staging_live::Key::new(&self.canonical, self.mtime, &preview).unwrap();
+        gain_staging_live::resolve_cached(&key, &self.pcm, &preview, None, &AtomicBool::new(false))
+            .unwrap()
+            .expect("auto gain staging is active for these settings")
+    }
+
+    /// What the audition worker leaves behind once it has settled these
+    /// settings with `Preview LUFS` on: the resolution, the level of the
+    /// chain it plays, and that level kept as the prepared one.
+    pub(crate) fn worker_settles(&self, settings: &MasteringSettings, encoding: ExportEncoding) {
+        let entry = self.resolve(settings, encoding);
+        let mut playing = output_route::preview_settings(settings, self.pcm.sample_rate, encoding);
+        playing.advanced.gain_staging_resolved = Some(entry.audition);
+        let measured = preparation_cache::measure_for_device(
+            &self.pcm,
+            &playing,
+            48_000,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        prepared_preview().lock().unwrap().result = Some((
+            self.canonical.clone(),
+            self.mtime,
+            playing,
+            measured.file_gain,
+            self.pcm.sample_rate,
+        ));
+    }
+
+    /// One run of the prepare job for these settings, as the app starts it
+    /// after an edit, holding the permit.
+    pub(crate) fn prepare_level(&self, settings: &MasteringSettings, encoding: ExportEncoding) {
+        let request = format!("bench-{:p}", settings);
+        let cancelled = Arc::new(AtomicBool::new(false));
+        {
+            let mut cache = prepared_preview().lock().unwrap();
+            cache.cancelled = cancelled.clone();
+            cache.request = request.clone();
+        }
+        prepare_level_with_permit(
+            &request,
+            &TrackId("bench".into()),
+            self.canonical.clone(),
+            self.mtime,
+            settings.clone(),
+            false,
+            encoding,
+            &self.prewarm,
+            &cancelled,
+        )
+        .unwrap();
+    }
+}
+
 /// Sentinel dBFS value reported when the peak window saw no signal. JSON can't
 /// round-trip -inf, so we use a finite "well below audible" floor instead.
 pub const SILENCE_DBFS: f32 = -120.0;
@@ -200,17 +303,22 @@ pub async fn update_chain(
 /// held for the decode duration and the audio thread is never
 /// touched — playback / knob tweaks remain responsive during a
 /// prewarm in flight.
+/// A prepared preview level: the file version, the settings it was measured
+/// with (the export format and any resolved gains included), the landing gain
+/// and the source rate.
+type PreparedResult = (
+    std::path::PathBuf,
+    Option<std::time::SystemTime>,
+    MasteringSettings,
+    f32,
+    u32,
+);
+
 #[derive(Default)]
 struct PreparedPreview {
     request: String,
     cancelled: Arc<AtomicBool>,
-    result: Option<(
-        std::path::PathBuf,
-        Option<std::time::SystemTime>,
-        MasteringSettings,
-        f32,
-        u32,
-    )>,
+    result: Option<PreparedResult>,
 }
 
 fn prepared_preview() -> &'static Mutex<PreparedPreview> {
@@ -281,16 +389,8 @@ pub async fn prepare_preview_level(
         cache.cancelled.store(true, Ordering::Relaxed);
         cache.cancelled = cancelled.clone();
         cache.request = request_id.clone();
-        if let Some((cached_path, cached_mtime, cached_settings, _, source_rate)) = &cache.result {
-            if *cached_path == canonical
-                && *cached_mtime == mtime
-                && matching_landing_settings(
-                    cached_settings,
-                    &output_route::preview_settings(&settings, *source_rate, encoding),
-                )
-            {
-                return Ok(());
-            }
+        if prepared_result_matches(&cache.result, &canonical, mtime, &settings, album, encoding) {
+            return Ok(());
         }
     }
     let prewarm = player.prewarm_cache.clone();
@@ -305,73 +405,115 @@ pub async fn prepare_preview_level(
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         };
-        // A live worker may have completed this same measurement while we
-        // waited for its permit. Reuse it rather than rendering the track twice.
-        if let Ok(cache) = prepared_preview().lock() {
-            if let Some((cached_path, cached_mtime, cached_settings, _, source_rate)) =
-                &cache.result
-            {
-                if *cached_path == canonical
-                    && *cached_mtime == mtime
-                    && matching_landing_settings(
-                        cached_settings,
-                        &output_route::preview_settings(&settings, *source_rate, encoding),
-                    )
-                {
-                    return Ok(());
-                }
-            }
-        }
-        let started = std::time::Instant::now();
-        let cached = prewarm.lock().ok().and_then(|cache| {
-            cache
-                .as_ref()
-                .filter(|entry| entry.canonical_path == canonical && entry.mtime == mtime)
-                .map(|entry| entry.pcm.clone())
-        });
-        let pcm = match cached {
-            Some(pcm) => pcm,
-            None => decode_full(&canonical)?.into(),
-        };
-        if cancelled.load(Ordering::Relaxed) {
-            return Ok(());
-        }
-        let mut settings = output_route::preview_settings(&settings, pcm.sample_rate, encoding);
-        // Auto gain staging: prepare the level of the chain audition will
-        // play, with the resolved gains (shared cache with the live worker).
-        if settings.auto_gain_staging_enabled()
-            && crate::gain_staging::inert_readout(&settings, album).is_none()
-        {
-            if let Some(key) = gain_staging_live::Key::new(&canonical, mtime, &settings) {
-                match gain_staging_live::resolve_cached(&key, &pcm, &settings, None, &cancelled) {
-                    Ok(entry) => {
-                        settings.advanced.gain_staging_resolved = entry.map(|e| e.audition);
-                    }
-                    Err(_) if cancelled.load(Ordering::Relaxed) => return Ok(()),
-                    Err(error) => return Err(error),
-                }
-            }
-        }
-        let measured = preparation_cache::measure(&pcm, &settings, &cancelled);
-        if cancelled.load(Ordering::Relaxed) {
-            return Ok(());
-        }
-        let gain = measured?.gain_lin;
-        crate::diagnostics::info(format!(
-            "preview level prepared {} in {:.3}s",
-            track_id.as_str(),
-            started.elapsed().as_secs_f64()
-        ));
-        let mut cache = prepared_preview()
-            .lock()
-            .map_err(|e| CommandError::Other(e.to_string()))?;
-        if cache.request == request_id && !cancelled.load(Ordering::Relaxed) {
-            cache.result = Some((canonical, mtime, settings, gain, pcm.sample_rate));
-        }
-        Ok(())
+        prepare_level_with_permit(
+            &request_id,
+            &track_id,
+            canonical,
+            mtime,
+            settings,
+            album,
+            encoding,
+            &prewarm,
+            &cancelled,
+        )
     })
     .await
     .map_err(|e| CommandError::Other(format!("preview preparation: {e}")))?
+}
+
+/// Whether the prepared preview level already held is the one these settings
+/// would prepare for this file version: the "already done?" check of
+/// `prepare_preview_level`, before it queues and again once it holds the
+/// preview-worker permit.
+fn prepared_result_matches(
+    result: &Option<PreparedResult>,
+    canonical: &Path,
+    mtime: Option<std::time::SystemTime>,
+    settings: &MasteringSettings,
+    _album: bool,
+    encoding: ExportEncoding,
+) -> bool {
+    let Some((cached_path, cached_mtime, cached_settings, _, source_rate)) = result else {
+        return false;
+    };
+    *cached_path == canonical
+        && *cached_mtime == mtime
+        && matching_landing_settings(
+            cached_settings,
+            &output_route::preview_settings(settings, *source_rate, encoding),
+        )
+}
+
+/// `prepare_preview_level`'s work, on a blocking thread that holds the
+/// preview-worker permit: decode (or reuse the prewarmed audio), resolve auto
+/// gain staging from the shared cache, measure the level and keep it for the
+/// request that is still the latest.
+#[allow(clippy::too_many_arguments)]
+fn prepare_level_with_permit(
+    request_id: &str,
+    track_id: &TrackId,
+    canonical: std::path::PathBuf,
+    mtime: Option<std::time::SystemTime>,
+    settings: MasteringSettings,
+    album: bool,
+    encoding: ExportEncoding,
+    prewarm: &SharedDecodedCache,
+    cancelled: &AtomicBool,
+) -> CommandResult<()> {
+    // A live worker may have completed this same measurement while we
+    // waited for its permit. Reuse it rather than rendering the track twice.
+    if let Ok(cache) = prepared_preview().lock() {
+        if prepared_result_matches(&cache.result, &canonical, mtime, &settings, album, encoding) {
+            return Ok(());
+        }
+    }
+    let started = std::time::Instant::now();
+    let cached = prewarm.lock().ok().and_then(|cache| {
+        cache
+            .as_ref()
+            .filter(|entry| entry.canonical_path == canonical && entry.mtime == mtime)
+            .map(|entry| entry.pcm.clone())
+    });
+    let pcm = match cached {
+        Some(pcm) => pcm,
+        None => decode_full(&canonical)?.into(),
+    };
+    if cancelled.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    let mut settings = output_route::preview_settings(&settings, pcm.sample_rate, encoding);
+    // Auto gain staging: prepare the level of the chain audition will
+    // play, with the resolved gains (shared cache with the live worker).
+    if settings.auto_gain_staging_enabled()
+        && crate::gain_staging::inert_readout(&settings, album).is_none()
+    {
+        if let Some(key) = gain_staging_live::Key::new(&canonical, mtime, &settings) {
+            match gain_staging_live::resolve_cached(&key, &pcm, &settings, None, cancelled) {
+                Ok(entry) => {
+                    settings.advanced.gain_staging_resolved = entry.map(|e| e.audition);
+                }
+                Err(_) if cancelled.load(Ordering::Relaxed) => return Ok(()),
+                Err(error) => return Err(error),
+            }
+        }
+    }
+    let measured = preparation_cache::measure(&pcm, &settings, cancelled);
+    if cancelled.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    let gain = measured?.gain_lin;
+    crate::diagnostics::info(format!(
+        "preview level prepared {} in {:.3}s",
+        track_id.as_str(),
+        started.elapsed().as_secs_f64()
+    ));
+    let mut cache = prepared_preview()
+        .lock()
+        .map_err(|e| CommandError::Other(e.to_string()))?;
+    if cache.request == request_id && !cancelled.load(Ordering::Relaxed) {
+        cache.result = Some((canonical, mtime, settings, gain, pcm.sample_rate));
+    }
+    Ok(())
 }
 
 /// The latest auto gain staging readout request; a newer one cancels it.
