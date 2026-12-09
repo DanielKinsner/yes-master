@@ -142,13 +142,48 @@
 >   budget), now with a reproducible case; an earlier guess here, last-digit
 >   arithmetic, was wrong.
 >   The shipped behaviour the test pins, no fast estimate on `Reach
->   target`, passed on Mac. The test now holds the reading to whichever it
+>   target`, passed on Mac. The test then held the reading to whichever it
 >   did: it misses by more than 1.5 dB, or it searched again and follows the
->   exact result within 0.5 dB. The fix set and this test change were then
+>   exact result within 0.5 dB (replaced the same day by pinned readings,
+>   next entry). The fix set and this test change were then
 >   added to pull request #67, so one CI run covers the whole 0.9.5 line.
 >   The merge to `main` now waits for green checks **and** the owner's hand
 >   test of the fix-set build (his "ya merge when green" was given for the
->   smart features alone).
+>   smart features alone). Asked the same day whether to merge the smart
+>   features and the fix set together once both hold, the owner answered
+>   "Yes, merge both".
+> - **The Mac lane's first pass, and the same test red on Windows
+>   (2026-12-08, run 48178807160 on `f71292e`).** The macOS desktop and
+>   iPhone lane passed all 24 steps, the first time any Mac job has run this
+>   code to the end (every test program, the Mac package build, the iPhone
+>   lane). The Windows lane failed the same test with a third number: the
+>   lowpass reading 1.41 dB short at -9 where the test expected more than
+>   1.5, and so skipped its two bridge steps. Cause, reproduced on the office
+>   PC: the estimate borrows its extra threads from one process-wide budget,
+>   GitHub's Windows runner has four cores, so that budget holds one extra
+>   thread, and whichever test holds it at that moment decides whether a
+>   pass of this test splits in two or not. Run as a four-core machine
+>   (`YES_MASTER_LOGICAL_CORES=4`, four test threads) the unpinned readings
+>   changed from run to run (five values for the qualified reading at -6 in
+>   eight runs), and with a second thread taking the estimate meanwhile, 16
+>   lowpass readings at -9 gave -1.754 (8), -12.405 (7) and -1.411 (1): the
+>   runner's number. So the unpinned test could pass or fail on the same
+>   commit; it was not a Windows or Mac difference.
+>   **Fix (test code only):** a test-only pin, `PinnedRangeBudget`, makes
+>   `map_ranges_on_budget` split as a machine with a given worker budget
+>   does with nothing else borrowing. The test takes every reading at one
+>   worker and at two (the most its six-second signal splits into) and holds
+>   each to one outcome, no longer "whichever it did". Pinned, the twelve
+>   readings were identical over 13 contended runs. In release builds the
+>   split is unchanged (its loop moved into a helper; only the estimate
+>   calls it, never the export). Checked on the office PC before the push:
+>   format, strict clippy on all targets, `cargo test` (56 programs, 931
+>   passed), the unit suite as a 2, 3 and 4-core machine (609 passed each,
+>   the 4-core one three times with four test threads), and the two bridge
+>   suites the Windows lane skipped (26 and 46 passed). Not yet seen: the
+>   two-worker readings on the Mac runner, which has only ever run one.
+>   F09 itself (the fast estimate depends on the thread budget, and on
+>   what else borrows from it) is unchanged and stays on the follow-up list.
 
 > **2026-12-08 — Read-only review of the smart features: speed, DSP math,
 > bloat and the feature itself** ([review](reviews/2026-12-08-smart-features-review.md)),
