@@ -2102,6 +2102,26 @@ fn the_advanced_line_reads_a_resolved_answer_while_the_permit_is_held() {
     }
     asking.join().unwrap();
 
+    // Just after the song is selected its audio is not prewarmed yet. The
+    // answer is still read at once: the cache remembers the rate of a file
+    // version it has resolved, so nothing is decoded to find it.
+    *song.prewarm.lock().unwrap() = None;
+    assert_eq!(
+        super::source_rate(&song.canonical, song.mtime),
+        Some(song.pcm.sample_rate)
+    );
+    let (answer, asking) = ask(&resolved);
+    assert_eq!(
+        answer
+            .recv_timeout(Duration::from_secs(10))
+            .expect("read without the permit and without the prewarmed audio"),
+        line
+    );
+    asking.join().unwrap();
+    // Another version of the file (a new bounce) is not that file.
+    let later = song.mtime.map(|t| t + Duration::from_secs(60));
+    assert_eq!(super::source_rate(&song.canonical, later), None);
+
     // Not resolved: that is a search, and the search waits for the permit.
     let (answer, asking) = ask(&unresolved);
     assert!(

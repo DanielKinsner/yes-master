@@ -724,9 +724,11 @@ pub async fn auto_gain_staging_readout(
 ///
 /// An answer that is already resolved is read without the permit (the
 /// 2026-12-08 review's `perf-5`): the permit bounds heavy background work,
-/// and a cache read is not that. It needs the file's rate to name the
-/// answer, so it applies while this file version is the prewarmed one,
-/// which the selected song is.
+/// and a cache read is not that. Naming the answer needs the file's decoded
+/// rate: from the prewarmed audio when this file version is there, else the
+/// rate the shared cache remembers for a file version it has resolved. So
+/// the read needs neither the permit nor a decode, also just after the song
+/// is selected, before its audio is prewarmed.
 fn gain_staging_readout_blocking(
     track_id: &TrackId,
     canonical: std::path::PathBuf,
@@ -745,8 +747,12 @@ fn gain_staging_readout_blocking(
         })
     };
     let ahead = prewarmed();
-    if let Some(pcm) = &ahead {
-        let preview = output_route::preview_settings(&settings, pcm.sample_rate, encoding);
+    let known_rate = ahead
+        .as_ref()
+        .map(|pcm| pcm.sample_rate)
+        .or_else(|| gain_staging_live::source_rate(&canonical, mtime));
+    if let Some(rate) = known_rate {
+        let preview = output_route::preview_settings(&settings, rate, encoding);
         let Some(key) = gain_staging_live::Key::new(&canonical, mtime, &preview) else {
             return Ok(Some(AutoGainStagingReadout::Unusable));
         };

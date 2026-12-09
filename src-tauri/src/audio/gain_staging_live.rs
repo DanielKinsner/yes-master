@@ -115,6 +115,38 @@ fn levels() -> &'static Mutex<VecDeque<(PathBuf, Option<SystemTime>, SourceLevel
     LEVELS.get_or_init(|| Mutex::new(VecDeque::new()))
 }
 
+type Rates = Mutex<VecDeque<(PathBuf, Option<SystemTime>, u32)>>;
+
+fn rates() -> &'static Rates {
+    static RATES: OnceLock<Rates> = OnceLock::new();
+    RATES.get_or_init(|| Mutex::new(VecDeque::new()))
+}
+
+/// The decoded sample rate of a file version resolved here, while it is
+/// remembered. The settings audition plays depend on that rate, so it is
+/// part of what names an answer; knowing it, a caller can look an answer up
+/// without decoding the file. Only ever recorded from the decoded audio
+/// itself, never read from a file header.
+pub(super) fn source_rate(path: &Path, mtime: Option<SystemTime>) -> Option<u32> {
+    rates()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .iter()
+        .find(|(known, known_mtime, _)| known == path && *known_mtime == mtime)
+        .map(|(_, _, rate)| *rate)
+}
+
+fn remember_rate(key: &Key, rate: u32) {
+    let mut known = rates()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    known.retain(|(path, mtime, _)| !key.same_source(path, *mtime));
+    while known.len() >= MAX_ENTRIES {
+        known.pop_front();
+    }
+    known.push_back((key.path.clone(), key.mtime, rate));
+}
+
 fn find(entries: &Entries, key: &Key) -> Option<LiveEntry> {
     entries.iter().find(|(k, _)| k == key).map(|(_, r)| *r)
 }
@@ -233,6 +265,7 @@ pub(super) fn resolve_cached(
     });
     if let Some(entry) = entry {
         if !cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            remember_rate(key, pcm.sample_rate);
             insert(key.clone(), entry);
         }
     }
