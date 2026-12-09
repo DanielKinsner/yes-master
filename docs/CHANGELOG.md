@@ -21,6 +21,11 @@ frozen 0.9.5 line; not merged to `main`.
   audition already resolved for the same file and settings (about 4.7 s
   down to 2.9 s on a 4-minute song), and an edit no longer measures the
   same level two or three times. Exported files are byte-identical.
+- Speed, part 2: the Advanced gain staging line reads numbers that are
+  already worked out without waiting behind another background job (also
+  just after a song is selected), no longer asks for them a second time
+  while the playing song is being measured, and the audition worker frees
+  its slot before it reports. Nothing audible and no file changes.
 
 ## 2026-12-08 — The 0.9.5 fix set on the smart features (branch)
 

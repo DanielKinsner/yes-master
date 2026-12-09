@@ -466,7 +466,12 @@ plan's locked copy
 - **Where the numbers come from.** For the loaded Mastered song, the line
   follows what the audio plays. Otherwise it comes from a background
   resolution of the selected song, which shares the preview worker's permit
-  and the live chain's cache.
+  and the live chain's cache. Numbers that are already worked out are read
+  from that cache at once, without waiting for the permit, also just after
+  the song is selected. While the playing song is being measured (the line
+  reads "Measuring this song…" or ends in ` · refining…`) no second request
+  is made for it; once it has settled the numbers are fetched, so switching
+  to Original shows them without a wait.
 - **Standard and resets.** Switched on, it is an Advanced edit: entering
   Standard asks to reset it, and Reset all and the return to Standard turn
   it off. The Advanced Controls card's reset and the Equalizer's reset leave

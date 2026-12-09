@@ -186,7 +186,16 @@ Exports never use it. The research readings behind the
 `auto_gain_staging_readout` command
 resolves the selected song in the background on the same permit and cache,
 and `auto-gain-staging:status` carries the loaded song's live line,
-`Measuring` while pending.
+`Measuring` while pending. The command reads an answer that is already in
+the cache without the permit; to name the answer it needs the file's
+decoded rate, which it takes from the prewarmed audio or from the rate the
+cache remembers for a file version it has resolved (recorded from decoded
+audio, never from a header). The frontend does not send the command while
+the selected song's live line reads measuring or refining, so the live
+chain's worker does not race it for the permit, and asks again once the
+live line has settled or gone. The worker releases the permit before its
+last message (`finish_preview_work`), because the audio thread starts the
+next queued job on that message.
 
 ## Signal-Chain Direction
 

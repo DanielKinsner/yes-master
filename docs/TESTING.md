@@ -1046,6 +1046,20 @@ cargo run --release --example auto_gain_staging_research -- --library "<free-cc 
   resolution or a measurement runs these and the export-identity harness.
   Timings: `speed_bench::speed_gain_staging_waits` (opt-in, release build;
   `YES_SPEED_PRIORITIES="clean;reach"`), before and after.
+- **The one preview-worker permit (2026-12-08 follow-ups, step 2), in the
+  normal suite:**
+  `the_advanced_line_reads_a_resolved_answer_while_the_permit_is_held` (the
+  line's request answers while another job holds the permit, with the
+  song's audio prewarmed and without it; a request that needs a search
+  still waits) and
+  `the_worker_releases_the_permit_before_it_reports_finished` (on every way
+  a job can end). In the hook's integration tests, "the line's request and
+  the live line (perf-3)": no request while the live chain is busy and one
+  read once it has settled, a running request for the same settings is
+  kept, a superseded one is stopped, and the line is asked for when the
+  live line goes away mid-measurement. A change to who takes the permit, or
+  to when the Advanced line asks, runs these. Timings:
+  `speed_bench::speed_ticket_waits` (opt-in, release build).
 - **Audition (Slice 5), in the normal suite:**
   - `audio::gain_staging_live::tests` cover the inert states, rule 8 as
     amended 2026-12-08 (while pending the gains that play are held, level in

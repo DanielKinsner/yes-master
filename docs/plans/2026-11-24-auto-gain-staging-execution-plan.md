@@ -1535,3 +1535,19 @@ the owner's hand test. Approved on the planning session's recommendation:
     is measured. Tests:
     `the_first_switch_on_changes_nothing_until_a_verified_result` and, in
     the fixture lane, `a_real_song_switches_on_without_a_level_step`.
+71. **The one permit: who waits for it (2026-12-08; the review's `perf-5`,
+    `perf-3` and `rob-1`).** Entry 38 has the readout command and the worker
+    share one permit and one cache. Three refinements, none of which changes
+    a gain or a measurement. The readout command reads an answer that is
+    already in the cache without the permit; the cache remembers the
+    decoded sample rate of each file version it has resolved, so that read
+    needs no decode either. The frontend does not send the readout command
+    while the selected song's live line reads measuring or refining, and
+    sends it once that line has settled or gone; a request already running
+    for the same settings is left to finish, and one whose settings changed
+    is stopped. The worker releases the permit before its final message.
+    Measured: the line's wait behind another job 0.8 to 1.3 s before, 0.00 s
+    now (`speed_ticket_waits`). Tests:
+    `the_advanced_line_reads_a_resolved_answer_while_the_permit_is_held`,
+    `the_worker_releases_the_permit_before_it_reports_finished`, and the
+    hook's "the line's request and the live line (perf-3)".

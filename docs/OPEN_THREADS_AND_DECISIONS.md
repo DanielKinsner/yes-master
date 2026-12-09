@@ -16,9 +16,18 @@
 >   measured two or three times (about 1.2 to 1.8 s of whole-song work
 >   saved). Same bytes, pinned by new tests; export identity with both
 >   features off: 987 fields, 0 differences.
-> - **Next:** step 2 (`perf-5`, `perf-3`, `rob-1`), step 3 (`perf-4`), the
->   re-time (`perf-6`), then three small truth fixes (F11, F09, the
->   Reach-target settle).
+> - **Step 2, speed part 2 (`perf-5`, `perf-3`, `rob-1`): done** (`28b6427`,
+>   `2537066` engine; `e7a0456` app). The one "render slot" for heavy
+>   background jobs. The Advanced line reads numbers that are already
+>   worked out without queueing for the slot (0.8 to 1.3 s behind another
+>   job before, 0.00 s now, also just after a song is selected); it no
+>   longer sends its own request while the live chain is working on the
+>   song; the worker hands the slot back before it reports "finished". No
+>   sound or file changes: export identity 987 fields, 0 differences; lanes
+>   937 passed each; `npm test` 1282; headless passed. Not timed end to end
+>   in the installed app.
+> - **Next:** step 3 (`perf-4`), the re-time (`perf-6`), then three small
+>   truth fixes (F11, F09, the Reach-target settle).
 
 > **2026-12-08 — The 0.9.5 fix set on the smart features is on the branch:
 > the re-bounce fix, the first switch-on level step and two copy lines. Not
