@@ -1822,6 +1822,115 @@ fn reach_target_never_produces_an_estimate() {
     }
 }
 
+/// With `Preview LUFS` on, an exact result that no estimate has been playing
+/// reaches the audio thread in one message, together with its own measured
+/// level (and its Volume Match): Reach target, which has no estimate, and
+/// Clean when the resolution was already in the cache. Before 2026-12-08
+/// the result went out first and its level seconds later, so the new gains
+/// played meanwhile with only the attenuating part of the previous chain's
+/// level, and the sound changed twice. Until the one message audition keeps
+/// the chain it was playing (rule 8, pinned by the pending tests above).
+/// With the preview level off there is no level to wait for, and the result
+/// goes out at once as before
+/// (`reach_target_never_produces_an_estimate`).
+#[test]
+fn an_exact_result_nothing_played_arrives_with_its_level() {
+    let pcm = song();
+    let source_lufs =
+        crate::engine::measure_integrated_lufs(&pcm.samples, pcm.sample_rate, pcm.channels)
+            .unwrap();
+    for (priority, name, already_resolved) in [
+        (LoudnessPriority::ReachTarget, "held-reach", false),
+        (LoudnessPriority::Clean, "held-clean-from-the-cache", true),
+    ] {
+        let (path, mtime) = source(name);
+        let mut settings = switched_on(-9.0, priority);
+        settings.volume_match = true;
+        settings.source_lufs_integrated = Some(source_lufs);
+        let key = Key::new(&path, mtime, &settings).unwrap();
+        if already_resolved {
+            resolve_cached(&key, &pcm, &settings, None, &AtomicBool::new(false))
+                .unwrap()
+                .expect("active");
+        }
+        let entry = DecodedCacheEntry {
+            canonical_path: path.clone(),
+            mtime,
+            pcm: pcm.clone(),
+        };
+        let (tx, rx) = mpsc::channel::<AudioCommand>();
+        let mut pending = settings.clone();
+        pending.advanced.gain_staging_resolved = Some(ResolvedGainStaging {
+            level_in_db: 1.0,
+            limiter_drive_db: 2.0,
+            ..Default::default()
+        });
+        assert!(try_spawn_lufs_preview_worker(
+            Some(&entry),
+            PreviewWorkRequest {
+                settings: pending,
+                generation: 11,
+                track_epoch: 4,
+                landing_enabled: true,
+                device_rate: 48_000,
+                gain_staging: Some(GainStagingWork {
+                    key: key.clone(),
+                    analysis: Some(analysis()),
+                }),
+            },
+            &tx,
+            &Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        ));
+        let mut messages = Vec::new();
+        loop {
+            let message = rx
+                .recv_timeout(std::time::Duration::from_secs(120))
+                .unwrap();
+            let finished = matches!(
+                message,
+                AudioCommand::PreviewLandingReady { finished: true, .. }
+            );
+            messages.push(message);
+            if finished {
+                break;
+            }
+        }
+        assert_eq!(
+            messages.len(),
+            1,
+            "{name}: the result and its level arrive in one message"
+        );
+        match &messages[0] {
+            AudioCommand::PreviewLandingReady {
+                settings: playing,
+                gain: Some(gain),
+                device_gain: Some(device_gain),
+                vm_gain: Some(vm_gain),
+                error: None,
+                finished: true,
+                gain_staging: Some(GainStagingOutcome::Resolved(found)),
+                ..
+            } => {
+                assert!(gain.is_finite() && *gain > 0.0, "{name}");
+                assert!(device_gain.is_finite() && *device_gain > 0.0, "{name}");
+                assert!(vm_gain.is_finite() && *vm_gain > 0.0, "{name}");
+                assert_eq!(
+                    playing.advanced.gain_staging_resolved,
+                    Some(found.audition),
+                    "{name}"
+                );
+                assert_eq!(
+                    found.audition, found.exact.gains,
+                    "{name}: no estimate to keep"
+                );
+                assert_eq!(lookup(&key), Some(*found), "{name}");
+            }
+            _ => panic!("{name}: not the result with its level, in one message"),
+        }
+    }
+}
+
 /// V2 research, opt-in: when the worker's messages arrive after a Clean
 /// switch-on on one file (`YES_MASTER_BENCH_FILE`; Universal 0.75, Custom,
 /// ceiling -1, around -9), with the preview level on and off and Volume

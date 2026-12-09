@@ -2783,6 +2783,9 @@ fn try_spawn_lufs_preview_worker(
                 // The estimate chain's real landing, once measured, with the
                 // settings it was measured for (see `landing_measured_for`).
                 let mut estimate_landing = None;
+                // Whether audition already plays a fast estimate of these
+                // settings (see `hold_for_level` below).
+                let mut played_estimate = false;
                 if let Some(GainStagingWork { key, analysis }) = gain_staging_key {
                     // Slice 8: with priority Clean, a fast estimate first, played
                     // at once (it may raise the drive: it is for these very
@@ -2875,6 +2878,7 @@ fn try_spawn_lufs_preview_worker(
                                     });
                                 }
                                 estimate = Some(found);
+                                played_estimate = true;
                             }
                             Ok(_) => {}
                             // A failed estimate only means audition waits for the
@@ -2938,7 +2942,23 @@ fn try_spawn_lufs_preview_worker(
                 if !landing_enabled {
                     return early;
                 }
-                let _ = command_tx.send(early);
+                // With `Preview LUFS` on, an exact result that no estimate has
+                // been playing (Reach target has none; Clean has none when the
+                // resolution was already in the cache) is held until its own
+                // level is measured, and the two reach the audio thread in
+                // one message. Sent at once, the new gains played for the
+                // seconds of that measurement with only the attenuating part
+                // of the previous chain's level: a second change, at a level
+                // that was neither the old sound nor the new one. Until the
+                // one message, audition keeps the chain it was playing and
+                // the line keeps reading "Measuring" (rule 8). With an
+                // estimate playing, the exact result goes out at once as
+                // before: its level was predicted, then measured, for it.
+                let hold_for_level = !played_estimate
+                    && matches!(gain_staging, Some(GainStagingOutcome::Resolved(_)));
+                if !hold_for_level {
+                    let _ = command_tx.send(early);
+                }
                 if !cancelled.load(Ordering::Relaxed) {
                     let measured = match landing_measured_for(estimate_landing.take(), &settings) {
                         Some((file_gain, device_gain)) => Ok(preparation_cache::DeviceLanding {
@@ -2981,9 +3001,12 @@ fn try_spawn_lufs_preview_worker(
                             .map(|result| result.device_gain)
                             .filter(|_| !cancelled.load(Ordering::Relaxed)),
                         error,
-                        vm_gain: None,
+                        // Held: Volume Match for this chain arrives with it.
+                        vm_gain: hold_for_level
+                            .then_some(vm_gain)
+                            .filter(|_| !cancelled.load(Ordering::Relaxed)),
                         finished: true,
-                        gain_staging,
+                        gain_staging: gain_staging.filter(|_| !cancelled.load(Ordering::Relaxed)),
                     }
                 } else {
                     // Cancellation can arrive immediately after the early VM
