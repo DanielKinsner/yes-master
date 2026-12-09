@@ -95,6 +95,56 @@ impl BenchSong {
         ));
     }
 
+    /// The Advanced line's request for these settings, as the command runs
+    /// it on its blocking thread (it takes the preview-worker permit itself).
+    pub(crate) fn advanced_line(
+        &self,
+        settings: &MasteringSettings,
+        encoding: ExportEncoding,
+    ) -> Option<AutoGainStagingReadout> {
+        gain_staging_readout_blocking(
+            &TrackId("bench".into()),
+            self.canonical.clone(),
+            self.mtime,
+            settings.clone(),
+            encoding,
+            &self.prewarm,
+            &AtomicBool::new(false),
+        )
+        .unwrap()
+    }
+
+    /// Hold the preview-worker permit while measuring the level of these
+    /// settings' chain, as the audition worker does after an edit. Returns
+    /// once the permit is held; the measurement goes on in the thread.
+    pub(crate) fn worker_measures_in_background(
+        &self,
+        settings: &MasteringSettings,
+        encoding: ExportEncoding,
+    ) -> std::thread::JoinHandle<()> {
+        let pcm = self.pcm.clone();
+        let playing = output_route::preview_settings(settings, pcm.sample_rate, encoding);
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            let budget = preview_worker_budget();
+            let _permit = loop {
+                if let Some(permit) = PreviewWorkerPermit::acquire(&budget) {
+                    break permit;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            };
+            let _ = held_tx.send(());
+            let _ = preparation_cache::measure_for_device(
+                &pcm,
+                &playing,
+                48_000,
+                &AtomicBool::new(false),
+            );
+        });
+        held_rx.recv().unwrap();
+        handle
+    }
+
     /// One run of the prepare job for these settings, as the app starts it
     /// after an edit, holding the permit.
     pub(crate) fn prepare_level(&self, settings: &MasteringSettings, encoding: ExportEncoding) {
@@ -639,51 +689,69 @@ pub async fn auto_gain_staging_readout(
     }
     let prewarm = player.prewarm_cache.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let budget = preview_worker_budget();
-        let _permit = loop {
-            if cancelled.load(Ordering::Relaxed) {
-                return Ok(None);
-            }
-            if let Some(permit) = PreviewWorkerPermit::acquire(&budget) {
-                break permit;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        };
-        let started = std::time::Instant::now();
-        let cached = prewarm.lock().ok().and_then(|cache| {
-            cache
-                .as_ref()
-                .filter(|entry| entry.canonical_path == canonical && entry.mtime == mtime)
-                .map(|entry| entry.pcm.clone())
-        });
-        let pcm = match cached {
-            Some(pcm) => pcm,
-            None => decode_full(&canonical)?.into(),
-        };
-        if cancelled.load(Ordering::Relaxed) {
-            return Ok(None);
-        }
-        let settings = output_route::preview_settings(&settings, pcm.sample_rate, encoding);
-        let Some(key) = gain_staging_live::Key::new(&canonical, mtime, &settings) else {
-            return Ok(Some(AutoGainStagingReadout::Unusable));
-        };
-        match gain_staging_live::resolve_cached(&key, &pcm, &settings, None, &cancelled) {
-            Ok(resolution) => {
-                crate::diagnostics::info(format!(
-                    "auto gain staging resolved {} in {:.3}s",
-                    track_id.as_str(),
-                    started.elapsed().as_secs_f64()
-                ));
-                Ok(Some(
-                    resolution.map_or(AutoGainStagingReadout::Unusable, |e| e.exact.readout()),
-                ))
-            }
-            Err(_) if cancelled.load(Ordering::Relaxed) => Ok(None),
-            Err(error) => Err(error),
-        }
+        gain_staging_readout_blocking(
+            &track_id, canonical, mtime, settings, encoding, &prewarm, &cancelled,
+        )
     })
     .await
     .map_err(|e| CommandError::Other(format!("auto gain staging readout: {e}")))?
+}
+
+/// `auto_gain_staging_readout`'s work on a blocking thread: wait for the
+/// preview-worker permit, decode (or reuse the prewarmed audio) and resolve
+/// with the shared cache. `settings` carry the resolved profile and no
+/// resolved gains. `Ok(None)`: the request was superseded.
+fn gain_staging_readout_blocking(
+    track_id: &TrackId,
+    canonical: std::path::PathBuf,
+    mtime: Option<std::time::SystemTime>,
+    settings: MasteringSettings,
+    encoding: ExportEncoding,
+    prewarm: &SharedDecodedCache,
+    cancelled: &AtomicBool,
+) -> CommandResult<Option<AutoGainStagingReadout>> {
+    let budget = preview_worker_budget();
+    let _permit = loop {
+        if cancelled.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        if let Some(permit) = PreviewWorkerPermit::acquire(&budget) {
+            break permit;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    let started = std::time::Instant::now();
+    let cached = prewarm.lock().ok().and_then(|cache| {
+        cache
+            .as_ref()
+            .filter(|entry| entry.canonical_path == canonical && entry.mtime == mtime)
+            .map(|entry| entry.pcm.clone())
+    });
+    let pcm = match cached {
+        Some(pcm) => pcm,
+        None => decode_full(&canonical)?.into(),
+    };
+    if cancelled.load(Ordering::Relaxed) {
+        return Ok(None);
+    }
+    let settings = output_route::preview_settings(&settings, pcm.sample_rate, encoding);
+    let Some(key) = gain_staging_live::Key::new(&canonical, mtime, &settings) else {
+        return Ok(Some(AutoGainStagingReadout::Unusable));
+    };
+    match gain_staging_live::resolve_cached(&key, &pcm, &settings, None, cancelled) {
+        Ok(resolution) => {
+            crate::diagnostics::info(format!(
+                "auto gain staging resolved {} in {:.3}s",
+                track_id.as_str(),
+                started.elapsed().as_secs_f64()
+            ));
+            Ok(Some(
+                resolution.map_or(AutoGainStagingReadout::Unusable, |e| e.exact.readout()),
+            ))
+        }
+        Err(_) if cancelled.load(Ordering::Relaxed) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 fn matching_landing_settings(a: &MasteringSettings, b: &MasteringSettings) -> bool {

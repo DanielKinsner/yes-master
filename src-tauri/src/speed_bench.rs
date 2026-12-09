@@ -346,6 +346,39 @@ fn speed_gain_staging_waits() {
     }
 }
 
+/// The one preview-worker ticket (the 2026-12-08 review's `perf-5`): how long
+/// the Advanced line takes to show numbers that are already resolved while
+/// the audition worker holds the ticket to measure another edit's level.
+#[test]
+#[ignore = "opt-in real-audio timing; set YES_SPEED_FILES"]
+fn speed_ticket_waits() {
+    use crate::export_format::ExportEncoding;
+    print_machine();
+    for path in files() {
+        let analysis = analyze_one(TrackId("speed".into()), Path::new(&path), true).unwrap();
+        let song = crate::audio::BenchSong::load(Path::new(&path));
+        let mut table = Table::new();
+        for _ in 0..runs() {
+            let resolved = gain_staging_settings(&analysis, Some(LoudnessPriority::Clean));
+            song.resolve_exact(&resolved, ExportEncoding::Wav);
+            table.time("line, resolved, ticket free", || {
+                song.advanced_line(&resolved, ExportEncoding::Wav)
+            });
+            // The worker takes the ticket to measure another edit's level.
+            let other = gain_staging_settings(&analysis, None);
+            let busy = song.worker_measures_in_background(&other, ExportEncoding::Wav);
+            table.time("line, resolved, ticket busy", || {
+                song.advanced_line(&resolved, ExportEncoding::Wav)
+            });
+            table.time("  (the worker's measuring, rest)", || busy.join().unwrap());
+        }
+        table.print(&format!(
+            "the Advanced line and the ticket: {}",
+            name(&path)
+        ));
+    }
+}
+
 #[test]
 #[ignore = "opt-in real-audio timing; set YES_SPEED_FILES (album = all files)"]
 fn speed_album_export() {
