@@ -437,6 +437,71 @@ fn speed_reach_target_delivered_pass() {
     }
 }
 
+/// F09: audition's fast estimate (priority Clean) against the worker budget,
+/// on real songs. The estimate splits a song into as many chunks as it has
+/// worker threads at that moment, so its answer can differ between machines
+/// and, on one machine, with whatever else borrows from the budget. Each
+/// reading here is taken with the budget pinned (1 to 16 workers), next to
+/// the exact result for the same settings. A measurement, not a timing.
+/// `YES_SPEED_TARGETS="-9;-11;-14"` (default).
+#[test]
+#[ignore = "opt-in real-audio measurement; set YES_SPEED_FILES"]
+fn estimate_against_the_worker_budget() {
+    use crate::export_format::ExportEncoding;
+    print_machine();
+    let targets: Vec<f32> = std::env::var("YES_SPEED_TARGETS")
+        .unwrap_or_else(|_| "-9;-11;-14".into())
+        .split(';')
+        .filter_map(|t| t.parse().ok())
+        .collect();
+    for path in files() {
+        let analysis = analyze_one(TrackId("speed".into()), Path::new(&path), true).unwrap();
+        let song = crate::audio::BenchSong::load(Path::new(&path));
+        for target in &targets {
+            let mut settings = gain_staging_settings(&analysis, Some(LoudnessPriority::Clean));
+            settings.advanced.lufs_offset_db = Some(*target);
+            let exact = song.resolve_exact(&settings, ExportEncoding::Wav);
+            println!(
+                "== the Clean estimate by worker budget: {} at {target}",
+                name(&path)
+            );
+            println!(
+                "   exact:      level in {:+.3} dB, drive {:+.3} dB",
+                exact.level_in_db, exact.limiter_drive_db
+            );
+            let (mut drives, mut heard) = (Vec::new(), Vec::new());
+            for budget in 1..=16_usize {
+                let _pinned = crate::peak_meter::PinnedRangeBudget::pin(budget);
+                let estimate = song
+                    .estimate(&settings, ExportEncoding::Wav)
+                    .expect("Clean has an estimate");
+                let drive = estimate.resolution.gains.limiter_drive_db;
+                let landing = 20.0 * estimate.landing_gain_lin.log10();
+                println!(
+                    "   budget {budget:2}: level in {:+.3} dB, drive {drive:+.3} dB, predicted landing {landing:+.3} dB, predicted {:.3} LUFS",
+                    estimate.resolution.gains.level_in_db, estimate.resolution.delivered_lufs
+                );
+                drives.push(drive);
+                heard.push(drive + landing);
+            }
+            let spread = |values: &[f32]| {
+                values.iter().copied().fold(f32::NEG_INFINITY, f32::max)
+                    - values.iter().copied().fold(f32::INFINITY, f32::min)
+            };
+            let from_exact = drives
+                .iter()
+                .map(|d| (d - exact.limiter_drive_db).abs())
+                .fold(0.0_f32, f32::max);
+            println!(
+                "   across budgets 1 to 16: drive differs by {:.3} dB, drive plus predicted landing by {:.3} dB; furthest from the exact drive {:.3} dB",
+                spread(&drives),
+                spread(&heard),
+                from_exact
+            );
+        }
+    }
+}
+
 /// The one preview-worker ticket (the 2026-12-08 review's `perf-5`): how long
 /// the Advanced line takes to show numbers that are already resolved while
 /// the audition worker holds the ticket to measure another edit's level.

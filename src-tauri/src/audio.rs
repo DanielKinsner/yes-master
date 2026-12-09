@@ -60,6 +60,25 @@ impl BenchSong {
         self.resolve(settings, encoding).exact.gains
     }
 
+    /// Audition's fast estimate for these settings (priority Clean), as the
+    /// worker computes it before the exact result. Never cached.
+    pub(crate) fn estimate(
+        &self,
+        settings: &MasteringSettings,
+        encoding: ExportEncoding,
+    ) -> Option<crate::gain_staging::Estimate> {
+        let preview = output_route::preview_settings(settings, self.pcm.sample_rate, encoding);
+        crate::gain_staging::estimate_preview(
+            &self.pcm.samples,
+            self.pcm.sample_rate,
+            self.pcm.channels,
+            &preview,
+            None,
+            None,
+        )
+        .unwrap()
+    }
+
     fn resolve(
         &self,
         settings: &MasteringSettings,
