@@ -101,9 +101,18 @@
 >   against a 0.05 LU tolerance; on Windows the check passes and the reading
 >   misses the exact drive by 1.75 dB, on the macOS arm64 runner its drive
 >   equalled the exact one, which only happens when the check fails and the
->   reading runs the full qualified search. Why the check lands differently
->   there was not traced (likely last-digit arithmetic at the tolerance's
->   edge). The shipped behaviour the test pins, no fast estimate on `Reach
+>   reading runs the full qualified search. **Traced the same day
+>   (`26a83ef`): it is the core count, not the Apple chip.** With two or
+>   three logical cores the estimate runs on one worker and its lowpass
+>   search stops at another pass (12.4 dB short on this signal), where the
+>   check fails. GitHub's Apple Silicon runners have three cores.
+>   `YES_MASTER_LOGICAL_CORES=3` gives the runner's result on the office PC
+>   ("Verified -0.000 dB, searched again: true"); 4, 8 and 16 give the
+>   Windows one. The whole unit suite passes as a 2-core and as a 3-core
+>   machine. This is the known F09 (the fast estimate depends on the thread
+>   budget), now with a reproducible case; an earlier guess here, last-digit
+>   arithmetic, was wrong.
+>   The shipped behaviour the test pins, no fast estimate on `Reach
 >   target`, passed on Mac. The test now holds the reading to whichever it
 >   did: it misses by more than 1.5 dB, or it searched again and follows the
 >   exact result within 0.5 dB. The fix set and this test change were then
