@@ -1782,6 +1782,15 @@ pub fn mastering_render_format_staged(
             }
         }
     }
+    // F11: the receipt reports the delivered file, and an encoder (a lossy
+    // one above all) moves the loudness a little. Whether the render "fell
+    // short of the target" is judged on that delivered loudness, the value
+    // the export's own "target not reached" check compares, not on the
+    // loudness before encoding, so the receipt's "Reached ... of ..." line
+    // and that check can never disagree. For a WAV this is the value
+    // already set.
+    measurements.auto_gain_staging_target_lufs =
+        crate::gain_staging::receipt_target_lufs(&render_settings, measurements.lufs_integrated);
     let write_ms = stage_ms(t_stage);
     if render_cancelled(options.cancel_flag) {
         let _ = std::fs::remove_file(&actual_out_path);

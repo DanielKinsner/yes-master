@@ -2225,3 +2225,85 @@ fn the_advanced_line_reads_a_resolved_answer_while_the_permit_is_held() {
     );
     asking.join().unwrap();
 }
+
+/// F11. On a lossy export the encoder moves the loudness, and the receipt
+/// reports the delivered file. Whether the receipt carries the target
+/// ("Reached ... LUFS of ...") is judged on that delivered loudness, as the
+/// export's "target not reached" check is, so the two always agree. Before,
+/// it was judged on the loudness before encoding.
+///
+/// The song is a quiet tone under a loud band above 17 kHz, which an MP3 at
+/// 128 kbps removes: the search reaches the target before encoding, and the
+/// delivered file is well short of it.
+#[test]
+fn a_lossy_exports_receipt_is_judged_on_the_delivered_loudness() {
+    use crate::exports::TARGET_NOT_REACHED_LU;
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("bright.wav");
+    let rate = 44_100_u32;
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: rate,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::create(&source, spec).unwrap();
+    for i in 0..rate as usize * 8 {
+        let t = i as f32 / rate as f32;
+        // Four close tones between 18 and 19.5 kHz, and a quiet 440 Hz.
+        let high: f32 = [18_000.0_f32, 18_500.0, 19_000.0, 19_500.0]
+            .iter()
+            .map(|f| (std::f32::consts::TAU * f * t).sin())
+            .sum();
+        let sample = 0.08 * high + 0.02 * (std::f32::consts::TAU * 440.0 * t).sin();
+        writer.write_sample(sample).unwrap();
+        writer.write_sample(sample).unwrap();
+    }
+    writer.finalize().unwrap();
+
+    let target = -24.0;
+    let settings = switched_on(target, LoudnessPriority::ReachTarget);
+    let export = |encoding: ExportEncoding, out: &str| {
+        let out = dir.path().join(out);
+        std::fs::create_dir_all(&out).unwrap();
+        let job = crate::engine::mastering_render_format_staged(
+            crate::types::TrackId("export".into()),
+            &source,
+            &settings,
+            &out,
+            crate::types::RenderKind::Master,
+            crate::engine::RenderJobOptions::default(),
+            encoding,
+            &|_| {},
+        )
+        .unwrap();
+        assert!(matches!(job.status, crate::types::JobStatus::Done));
+        job.measurements.expect("measured")
+    };
+
+    // The WAV: the search reached the target, so the receipt has no
+    // "Reached ... of ..." line.
+    let wav = export(ExportEncoding::Wav, "wav");
+    let digest = wav
+        .auto_gain_staging_digest
+        .clone()
+        .expect("the feature ran");
+    assert!(!digest.contains("stopped"), "{digest}");
+    assert!(
+        target - wav.lufs_integrated <= TARGET_NOT_REACHED_LU,
+        "the WAV reached the target: {} of {target}",
+        wav.lufs_integrated
+    );
+    assert_eq!(wav.auto_gain_staging_target_lufs, None);
+
+    // The MP3 of the same render: the encoder took the loud band away, the
+    // delivered file is short of the target, and the receipt says so.
+    let mp3 = export(ExportEncoding::Mp3 { bitrate_kbps: 128 }, "mp3");
+    assert_eq!(mp3.auto_gain_staging_digest, Some(digest));
+    assert!(
+        target - mp3.lufs_integrated > TARGET_NOT_REACHED_LU,
+        "the test needs an encoder that moves the loudness past the threshold: {} of {target}",
+        mp3.lufs_integrated
+    );
+    assert_eq!(mp3.auto_gain_staging_target_lufs, Some(target));
+}
