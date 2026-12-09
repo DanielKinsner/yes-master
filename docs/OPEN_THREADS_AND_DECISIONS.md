@@ -39,8 +39,27 @@
 >   12.5 s. Bit-identical, pinned by new tests; export identity 987 fields,
 >   0 differences; lanes 943 passed each. Timed on a shared, busy PC: the
 >   figures are "about", and one case is re-taken in step 4.
-> - **Next:** the re-time (`perf-6`), then three small truth fixes (F11,
->   F09, the Reach-target settle).
+> - **Step 5, three small truth fixes: done** (`c601b45`, `a706508`,
+>   `eb75e24`). F11: a lossy export's "Reached … LUFS of …" line is decided
+>   from the delivered file's loudness, like the "target not reached" note,
+>   so the two cannot disagree. F09: the fast estimate no longer depends on
+>   the core count; measured before the fix on three real songs at three
+>   targets, its drive was identical at every worker budget in eight cases
+>   of nine and ranged over 0.23 dB in the ninth, so it could not move by
+>   an audible amount; it now cuts a song the same way on every machine and
+>   this PC's answer is unchanged. The settle: with `Preview LUFS` on, an
+>   exact result nothing has been playing (`Reach target`) arrives together
+>   with its own measured level instead of a few seconds before it. No
+>   exported file changes: export identity 987 fields, 0 differences; lanes
+>   948 passed each.
+> - **Step 4, the re-time (`perf-6`):** taken on the final code after step
+>   5, because F09 changes the estimate's time on small machines. Recorded
+>   in the running note when the run has finished on a quiet machine.
+> - **Steps 6 to 8 wait for the owner:** the wording items, two features
+>   and the sound questions, with lettered options and a recommendation
+>   each, are in
+>   [the decision brief](reviews/2026-12-08-followups-decisions.md).
+>   Nothing in it is built.
 
 > **2026-12-08 — The 0.9.5 fix set on the smart features is on the branch:
 > the re-bounce fix, the first switch-on level step and two copy lines. Not

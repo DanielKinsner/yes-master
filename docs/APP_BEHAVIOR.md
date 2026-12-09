@@ -425,7 +425,11 @@ plan's locked copy
   - **Clean:** the preview worker then plays a fast estimate of the gains for
     these settings (Slice 8: the export's search on parallel chunks, with
     its final check emulated from the lowpass half of the qualified peak
-    meter), which may raise the drive, and then the exact resolution.
+    meter), which may raise the drive, and then the exact resolution. The
+    estimate is the same on every computer: it cuts a song into chunks the
+    same way whatever the core count (since 2026-12-08; before, it followed
+    the number of free worker threads, by at most 0.23 dB of drive on the
+    songs measured).
   - **The estimate's level** (2026-11-30). With `Preview LUFS` on, the
     estimate plays at once at the preview level it predicts for itself: the
     export's landing rule on its own lowpass peak reading, for these
@@ -454,7 +458,11 @@ plan's locked copy
     and 34–43 s on the three songs above); the settled sound arrives about
     as before.
   - **Reach target has no fast estimate.** The drive holds or falls, and the
-    line reads "Measuring this song…" until the exact result lands. On
+    line reads "Measuring this song…" until the exact result lands. With
+    `Preview LUFS` on, that result is held until its own level has been
+    measured, so the new gains and their level start playing together
+    (since 2026-12-08; before, the gains played for a few seconds with only
+    the attenuating part of the previous level). On
     bright material the export's final peak check can stop a Reach target
     search early, which a fast estimate cannot see, so an estimate could
     land well above the exact result; Clean cannot, because its drive never

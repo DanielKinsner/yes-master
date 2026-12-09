@@ -331,3 +331,121 @@ Mac; anything by ear (nothing audible changed).
   exact (that is F09, step 5). It is untouched here.
 - A `Reach target` search can in rare sequences end on a pass it did not
   keep; it then renders that pass again, as before.
+
+## Step 5: three small truth fixes (F11, F09, the Reach target settle). Done.
+
+**Bottom line.** Three places where the app said or played something
+slightly different from what was true. None changes an exported file. Two
+change what you hear for a few seconds while the app is still measuring.
+
+### F11: a lossy export's receipt, judged twice (`c601b45`)
+
+With Auto gain staging on, the receipt adds "Reached -9.6 LUFS of -9.0"
+when the render fell short of the target. That was decided from the
+loudness *before* encoding, while the loudness printed on the receipt, and
+the export's "target not reached" note, come from the *delivered* file. On
+an MP3, M4A or Ogg that lands near the line, the two could disagree. Both
+now come from the delivered file. For a WAV nothing changes.
+
+Test: a song whose loud band an MP3 at 128 kbps removes. The WAV reaches
+the target and its receipt has no "Reached … of …" line; the MP3 of the
+same render is short of it and its receipt says so. Without the fix the
+MP3's receipt had no such line.
+
+### F09: the fast estimate depended on the core count (`a706508`)
+
+The fast estimate is the level that plays, on `Clean`, until the exact
+result lands. It does its work in chunks, and the number of chunks was
+however many worker threads it could get at that moment. So it followed the
+machine's core count, and also whatever else was using the cores right
+then (an export, an analysis). Where the chunks are cut changes the answer
+slightly: each chunk's loudness meter starts without the history of the
+one before.
+
+**How much, on real songs** (measured before the fix, the worker budget
+pinned to each value from 1 to 16; "It's a coat", "Doors Open" and
+`funk.wav`, each at -9, -11 and -14):
+
+- In eight of the nine cases the limiter drive was identical at every
+  budget, and the predicted level moved by at most 0.01 dB.
+- In the ninth, the bright song at -11, the drive ranged over 0.23 dB
+  (+2.85 to +3.08 dB): fifteen of the sixteen budgets within 0.04 dB of
+  each other, one 0.2 dB away.
+
+So on these songs the estimate could not move by an audible amount with
+the core count, or with another job holding part of the budget. The
+audit's 3.6 LU was a synthetic stress signal, and the 12.4 dB case from
+the Mac run was a research reading that never ships (`Reach target` has no
+estimate). Three songs are not every song, which is why it is fixed and
+not only measured.
+
+**The fix.** The estimate now always cuts a song the same way: the way a
+machine with the full budget does (16 chunks, fewer for a short song). The
+core count only decides how many chunks run at once. Measured after: one
+reading at every budget in all nine cases, and in all nine it equals what
+this PC gave before. So nothing changes here; smaller or busier machines
+now get this PC's answer. Exports never used the estimate.
+
+The cost is on small machines: more warm-up work per pass (fifteen
+two-second warm-ups where a 4-core laptop did one). Step 4's re-time below
+is taken with this in, so its small-machine figures include it.
+
+The test that recorded two outcomes by core count
+(`reach_target_on_bright_material_has_no_estimate`, the one that failed on
+the first Mac run and then on the Windows runner) is back to one outcome,
+identical at three budgets.
+
+### The Reach target settle (`eb75e24`)
+
+With `Preview LUFS` on, an exact result went to the audio at once and its
+own measured level a few seconds later. In between you heard the new gains
+with only part of the previous level correction: the sound changed twice,
+and the first change was to a level that was neither the old sound nor the
+new one. On `Reach target`, which has no fast estimate, that was every
+change.
+
+Now such a result is held until its own level is measured, and both arrive
+together. Until then you keep hearing what you were hearing, and the line
+keeps saying "Measuring this song…". The settled sound arrives when it did
+before; only the in-between state is gone.
+
+Unchanged: on `Clean` the estimate still plays first and the exact result
+follows as before (its level was predicted, then measured, for it). With
+`Preview LUFS` off there is no level to wait for.
+
+**Proof.**
+
+- New tests: `a_lossy_exports_receipt_is_judged_on_the_delivered_loudness`
+  (F11); `the_estimate_is_the_same_at_every_worker_budget`,
+  `the_estimates_chunked_work_does_not_depend_on_the_budget` and
+  `the_fixed_range_layout_does_not_depend_on_the_budget` (F09);
+  `an_exact_result_nothing_played_arrives_with_its_level` (the settle).
+- Each fix taken out in turn, and its test failed. For F09 each of the
+  estimate's chunked pieces was made budget-dependent again, one at a time:
+  the loudness reading fails three tests and the stage capture one; the
+  limiter pass and the level scan give identical output either way on the
+  test signals, so nothing distinguishes them there (they use the fixed
+  layout too).
+- `cargo fmt`, strict clippy (with and without `gain-staging-research`).
+  The unit suite: 626 passed, also as a 2-, 3- and 4-core machine.
+- Both fixture lanes at `eb75e24`: 56 test binaries, 948 passed, 0 failed,
+  in each.
+- Export identity, both features off, at `eb75e24` (clean stamp): 987
+  fields, 0 differences against steps 3, 2 and 1, the fix set's, `main`'s
+  and the beta-fixes baseline; the comparator's controls pass
+  ([evidence](evidence/2026-12-08-followups/README.md)).
+- `npm test`: 105 files, 1282 passed.
+
+**Not run:** `npm run verify:headless` and the phone bridges (no screen,
+wire type or shared behaviour changed); Mac; anything by ear.
+
+**Left as it is.**
+
+- F09's other ingredients are untouched: the estimate is still an
+  estimate (on the bright song at -11 it sits 1.4 dB from the exact drive
+  at every budget, as documented), and its chunked loudness reading still
+  differs a little from a whole-song reading. It is now the same little on
+  every machine.
+- A result the audio thread takes straight from its cache (settings
+  already worked out) still applies at once, like any other edit, with its
+  level following when it is not known yet.

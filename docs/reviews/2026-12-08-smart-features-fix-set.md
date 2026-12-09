@@ -80,8 +80,10 @@ still changes once, when the measurement arrives: that is the feature
 working (the switch-on version is a different level by design, which is
 what the new hint is about). On `Reach target` with `Preview LUFS` on, the
 exact result plays for a few seconds before its own preview level is
-measured, as documented since 2026-11-30. Exports never used a pending
-value and are untouched.
+measured, as documented since 2026-11-30. (Changed the same day in the
+follow-ups, step 5: that result is now held until its level is measured,
+and the two arrive together.) Exports never used a pending value and are
+untouched.
 
 ## 3. The two copy lines
 

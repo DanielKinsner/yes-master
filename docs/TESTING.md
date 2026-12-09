@@ -1079,6 +1079,22 @@ cargo run --release --example auto_gain_staging_research -- --library "<free-cc 
   built after, run back to back, and
   `speed_bench::speed_reach_target_delivered_pass`
   (`YES_SPEED_TARGETS="-9;-11"`).
+- **Three truth fixes (2026-12-08 follow-ups, step 5), in the normal
+  suite:** `a_lossy_exports_receipt_is_judged_on_the_delivered_loudness`
+  (F11; it exports a real MP3);
+  `the_estimate_is_the_same_at_every_worker_budget`,
+  `the_estimates_chunked_work_does_not_depend_on_the_budget` and
+  `peak_meter::tests::the_fixed_range_layout_does_not_depend_on_the_budget`
+  (F09), with `reach_target_on_bright_material_has_no_estimate` holding
+  each research reading to one outcome at three pinned budgets;
+  `an_exact_result_nothing_played_arrives_with_its_level` (the worker's
+  message order with `Preview LUFS` on). A change to how the estimate
+  splits its work, to the worker's messages, or to the receipt's target
+  runs these. A number recorded from the estimate needs no pin any more;
+  `PinnedRangeBudget` still pins `map_ranges_on_budget`'s split and the
+  thread count of the fixed layout. Measurement, opt-in, release build:
+  `speed_bench::estimate_against_the_worker_budget` (the Clean estimate at
+  budgets 1 to 16 on real songs, next to the exact result).
 - **Audition (Slice 5), in the normal suite:**
   - `audio::gain_staging_live::tests` cover the inert states, rule 8 as
     amended 2026-12-08 (while pending the gains that play are held, level in

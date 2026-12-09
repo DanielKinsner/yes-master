@@ -181,8 +181,11 @@ the same file version, settings and export format it takes the exact gains
 and the plain three-lane render, which delivers the same bytes as its own
 search; on any difference it searches for itself. With priority Clean, the worker first plays
 a fast estimate (Slice 8, `gain_staging::estimate_preview`: the same search
-on parallel chunks on the shared peak-measurement thread budget, its final
-check emulated from the lowpass half of the qualified peak meter), then the
+on chunks run on the shared peak-measurement thread budget, its final
+check emulated from the lowpass half of the qualified peak meter; the
+chunks are cut the same way on every machine,
+`peak_meter::map_fixed_ranges_on_budget`, so the estimate does not depend
+on the core count or on what else borrows from the budget), then the
 exact result, which replaces it only when the drives differ by 0.3 dB or
 more (`gain_staging_live::audition_gains`). With a preview level in use, the
 estimate carries the landing it predicts for itself (`gain_staging::Estimate`,

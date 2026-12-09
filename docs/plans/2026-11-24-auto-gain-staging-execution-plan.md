@@ -1569,3 +1569,38 @@ the owner's hand test. Approved on the planning session's recommendation:
     crossed in one step at the end. Measured: about 4.1 s to about 3.5 s for
     the exact search on two 4-minute songs; 11.65 s to 9.47 s for a Reach
     target export of `funk.wav` at -9 with the pass kept.
+73. **The receipt's target is decided from the delivered file (2026-12-08;
+    audit F11).** `auto_gain_staging_target_lufs` was set from the loudness
+    before encoding, while the receipt's loudness and the export's
+    `target_not_reached` check use the delivered file's. It is now set again
+    after the delivered file is measured. For a WAV it is the value already
+    set. Test: `a_lossy_exports_receipt_is_judged_on_the_delivered_loudness`.
+74. **The estimate's chunks are cut the same way on every machine
+    (2026-12-08; audit F09).** Slice 8 split the estimate's work into as
+    many chunks as it had worker threads at that moment, so its result
+    followed the core count and whatever else borrowed from the shared
+    budget. The chunked loudness reading is what moved (each chunk's meter
+    starts without the history of the one before); the stage capture moved
+    in the last bits; the limiter pass and the detector scan did not move
+    on the test signals. The layout is now fixed: as many chunks as the
+    largest worker budget makes, fewer for a short song
+    (`peak_meter::map_fixed_ranges_on_budget`), run on as many threads as
+    the budget gives. That is the layout a full-budget machine made, the
+    one the estimate was evaluated with, so the committed evaluation
+    figures stand. Measured before the fix, budgets 1 to 16, three real
+    songs at -9, -11 and -14: the drive identical in eight cases, a range
+    of 0.23 dB in the ninth (`funk.wav` at -11). The cost: on a small
+    machine every pass now pays fifteen two-second warm-ups. Tests:
+    `the_estimate_is_the_same_at_every_worker_budget`,
+    `the_estimates_chunked_work_does_not_depend_on_the_budget`.
+75. **An exact result nothing has played arrives with its level
+    (2026-12-08).** With `Preview LUFS` on, the worker sent an exact
+    resolution at once and the measured landing of its chain seconds later;
+    the new gains played meanwhile with only the attenuating part of the
+    previous chain's landing. For a result no estimate has been playing
+    (Reach target; Clean when the resolution was already cached) the worker
+    now sends one message with the resolution, the landing, the device
+    correction and Volume Match. Rule 8 covers the wait: the chain that was
+    playing keeps playing and the line reads `Measuring`. With an estimate
+    playing nothing changes (V2). Test:
+    `an_exact_result_nothing_played_arrives_with_its_level`.

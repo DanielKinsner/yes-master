@@ -235,3 +235,60 @@ form of "hands back whatever it kept" was not caught by
 `a_peak_check_stop_delivers_its_best_pass`, because on that test's signal
 the kept pass is the delivered one; the keeping rule was then made a unit
 (`KeptDelivery`) with its own test.
+
+## Step 5 (F11, F09, the Reach target settle)
+
+### `export-eb75e24.json`
+
+The same harness at `eb75e24` (build stamp `eb75e24`, no `+`), same PC,
+toolchain and fixtures. 1 passed. `compared 987 fields; 0 differences`
+against `export-686df60.json`, `export-2537066.json`, `export-dfca0a8.json`,
+`../2026-12-08-rebounce-fix/export-c64292c.json`,
+`../2026-12-08-speed-hunt/export-fe4a076.json` and
+`../2026-12-01-beta-fixes/export-baseline.json`; `check_comparator.py`
+passed its controls.
+
+Fixture lanes at `eb75e24`: 56 test binaries, 948 passed, 0 failed, 62
+ignored, in each. The library suite: 626 passed, also as a 2-, 3- and
+4-core machine. `cargo fmt --check` and strict clippy, with and without
+`gain-staging-research`: clean. `npm test`: 105 files, 1282 passed.
+
+### F09: the Clean estimate at every worker budget
+
+`speed_bench::estimate_against_the_worker_budget`, release build, the
+worker budget pinned to each value from 1 to 16
+(`peak_meter::PinnedRangeBudget`), Universal at 50%, Custom delivery,
+ceiling -1, WAV. Before: `f66fb16`. After: `eb75e24`. dB and LUFS.
+
+| Song, target | Exact drive | Before: estimate's drive across budgets (range) | Before: predicted landing | Before: predicted loudness | After: drive, landing, loudness at every budget |
+| --- | --- | --- | --- | --- | --- |
+| Coat, -9 | -1.674 | -1.674 to -1.674 (0.000) | -0.059 to -0.059 | -9.079 to -9.061 | -1.674, -0.059, -9.068 |
+| Coat, -11 | -3.674 | -3.674 to -3.674 (0.000) | -0.009 to +0.000 | -11.000 to -11.000 | -3.674, -0.001, -11.000 |
+| Coat, -14 | -6.674 | -6.674 to -6.674 (0.000) | -0.009 to +0.000 | -14.000 to -14.000 | -6.674, -0.001, -14.000 |
+| Doors, -9 | -1.634 | -1.634 to -1.634 (0.000) | +0.000 to +0.000 | -9.000 to -9.000 | -1.634, +0.000, -9.000 |
+| Doors, -11 | -3.634 | -3.634 to -3.634 (0.000) | -0.009 to +0.000 | -11.000 to -11.000 | -3.634, +0.000, -11.000 |
+| Doors, -14 | -6.634 | -6.634 to -6.634 (0.000) | -0.009 to +0.000 | -14.000 to -14.000 | -6.634, +0.000, -14.000 |
+| Funk, -9 | +4.231 | +4.231 to +4.231 (0.000) | -0.864 to -0.864 | -10.696 to -10.677 | +4.231, -0.864, -10.682 |
+| Funk, -11 | +4.231 | +2.853 to +3.080 (0.227) | -0.847 to -0.846 | -11.200 to -11.110 | +2.866, -0.847, -11.197 |
+| Funk, -14 | -1.982 | -1.982 to -1.982 (0.000) | -0.012 to +0.000 | -14.000 to -14.000 | -1.982, -0.012, -14.000 |
+
+After the fix the sixteen readings are identical in all nine cases, and in
+all nine they equal the "before" reading at a budget of 16, which is this
+PC's own budget with nothing else borrowing from it.
+
+Before, on `funk.wav` at -11, the sixteen drives were +2.890, +2.893,
++2.875, +2.889, +2.885, +2.860, +2.884, +2.877, +2.865, +2.872, +2.886,
++2.855, +2.878, +3.080, +2.853 and +2.866 dB (budgets 1 to 16).
+
+### Fault checks
+
+F11: the second decision removed, the MP3's receipt has no target (`left:
+None, right: Some(-24.0)`). The settle: the hold removed, the worker sends
+two messages where the test wants one. F09: with one of the estimate's
+five uses of the fixed layout put back to the budget-dependent split, in
+turn: stage capture, `the_estimates_chunked_work_does_not_depend_on_the_budget`
+fails ("the stage capture differs"); loudness, that test,
+`the_estimate_is_the_same_at_every_worker_budget` and
+`reach_target_on_bright_material_has_no_estimate` fail; limiter pass,
+detector scan and the research-only 4x true peak, no test fails (their
+output is the same either way on the test signals).

@@ -31,6 +31,13 @@ frozen 0.9.5 line; not merged to `main`.
   up on more than one core, about half a second quicker on a 4-minute
   song, and a `Reach target` export that delivers an earlier pass no longer
   renders it twice. Exported files are byte-identical.
+- Three small truth fixes. A lossy export's receipt decides "Reached … LUFS
+  of …" from the delivered file, as its "target not reached" note does. The
+  fast gain staging estimate is the same on every computer (it followed the
+  core count; by at most 0.23 dB on the songs measured). With `Preview
+  LUFS` on, a `Reach target` result starts playing together with its own
+  measured level instead of a few seconds before it. Exported audio is
+  unchanged.
 
 ## 2026-12-08 — The 0.9.5 fix set on the smart features (branch)
 
