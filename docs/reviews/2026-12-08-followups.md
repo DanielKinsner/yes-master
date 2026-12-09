@@ -210,3 +210,124 @@ timing in the installed app.
   finished work before queueing (step 1). A waiting song does look in the
   shared cache every 50 ms, so it takes an answer as soon as any job
   stores one.
+
+## Step 3: speed, part 3 (`perf-4`). Done.
+
+**Bottom line.** The slow, exact measurement behind ` · refining…` (the same
+one an export runs when nothing is worked out yet) now uses more than one
+core for its set-up, and a `Reach target` export no longer renders the same
+pass twice. On a 4-minute song the exact measurement is about half a second
+quicker (about 4.1 s down to about 3.5 s); the one bright test song on
+`Reach target` exports in about 9.5 to 10 s where it took about 12.5 s.
+The half second is less than the review guessed (about 1 s). Every sample, every number and every exported file is
+exactly as before.
+
+In editing terms: the set-up was three jobs queued on one render node that
+never needed to wait for each other. Now two run side by side, and one of
+them is split into strips.
+
+**What changed** (`807e17b`; the website demo engine rebuilt in `edb3ea5`,
+because it shares the DSP file).
+
+- **The capture ahead of the limiter.** The search first runs the song
+  through everything before the limiter. That now uses two threads as an
+  assembly line: EQ on one, compressor and the rest one block behind on the
+  other. Each stage keeps its own memory and sees the same samples in the
+  same order, which is how `main`'s export renderer already works, so the
+  result is bit-identical to one thread.
+- **The two readings it starts from.** The loudness and the limiter's input
+  level were read one after the other. They only read the capture, so they
+  now run side by side, and the level scan is split across the cores. Each
+  sample of that scan still looks back at its true history, so the split
+  changes the order a maximum is taken in and nothing else.
+- **`Reach target`'s delivered pass.** On bright material this search can
+  stop at its final peak check and deliver an earlier, better pass. It used
+  to render that pass a second time to deliver it. It now keeps the one
+  pass it would deliver, while it goes on, and hands that over. One pass is
+  kept at most, up to 256 MB (about 11 minutes of 48 kHz stereo); a longer
+  song renders the pass again as before. The progress bar then jumps to the
+  end instead of moving through that extra render.
+
+**Measured** (office PC, release build, 16 worker threads, medians of 3,
+seconds; the same bench from a copy built before and one built after, run
+back to back, `speed_gain_staging_waits`):
+
+| Exact search alone | Before | After |
+| --- | --- | --- |
+| "It's a coat", Clean | 4.28, 4.17 | 3.56 (one disturbed run: 4.56) |
+| "It's a coat", Reach target | 4.28, 4.10 | 3.83, 3.58 |
+| "Doors Open", Clean | 4.11, 4.02 | 3.58, 3.08 |
+| "Doors Open", Reach target | 4.09, 3.93 | 3.45, 3.09 |
+| `funk.wav` (bright), Clean | 5.74, 5.65 | 5.24, 4.84 |
+| `funk.wav`, Reach target | 9.81 (one disturbed run: 12.79) | 9.54, 9.05 |
+
+| Track export, WAV, switch on, nothing resolved yet | Before | After |
+| --- | --- | --- |
+| "It's a coat", Clean | 4.75, 4.65 | 3.73 (one disturbed run: 4.87) |
+| "It's a coat", Reach target | 4.79, 4.65 | 4.34, 4.09 |
+| "Doors Open", Clean | 4.50, 4.31 | 4.03, 3.54 |
+| "Doors Open", Reach target | 4.54, 4.38 | 3.99, 3.58 |
+| `funk.wav`, Clean | 6.15, 5.94 | 5.71, 5.16 |
+| `funk.wav`, Reach target (delivers an earlier pass) | 12.53 (one disturbed run: 13.10) | 10.07, 9.46 |
+
+Two figures per cell are the medians of the two rounds (before, after;
+then after, before). The PC was shared with other sessions all evening and
+its speed drifted by about 0.3 s between rounds: an export with the switch
+off, which this step does not touch, read 2.66 to 3.03 s for "Doors Open"
+across the four runs. So read these as "about half a second, sometimes
+more", not as exact figures. A "disturbed run" is one where that unchanged
+control was itself 0.4 to 0.7 s slow.
+
+`Reach target`'s delivered pass, both ways in one process and back to back
+(`speed_reach_target_delivered_pass`, `funk.wav`, target -9, four passes,
+the third delivered): rendered twice 11.65 s (11.48 to 11.82), kept
+9.47 s (9.38 to 9.52), and the two files are identical. At -11 (five
+passes, the fourth delivered) the first run read 13.40 s against 12.48 s
+with a wide spread, and a second run was taken while another session was
+compiling and is not usable; that case is re-taken on a quiet machine in
+step 4. On "It's a coat" and "Doors Open" a `Reach target` search reaches
+the target in one pass at these settings, so there is nothing to save.
+
+The worker timeline (settings that also convert the sample rate), before
+and after: the exact numbers arrive 0.55 to 0.84 s sooner (10.10 to 9.26 s
+on "It's a coat" and 8.19 to 7.64 s on "Doors Open" with `Preview LUFS` on;
+settled 5.74 to 4.93 s and 5.37 to 4.65 s with it off).
+
+**Proof that nothing else moved.**
+
+- New tests, each comparing bit for bit: the two-thread capture against the
+  frame-by-frame one (six settings, two rates, mono and stereo, block
+  edges, 0 to 3 spare threads) with the chain's state afterwards; the level
+  scan split anywhere against the whole scan; the capture and both readings
+  on budgets of 1, 2, 3, 4 and 9 workers; what the search keeps and hands
+  back. The existing peak-check test now also compares the kept pass with
+  the pass rendered twice and with a chain rebuilt from the reported gains:
+  same samples, measurements, history and gains.
+- Every piece was broken on purpose and its test failed (seven checks). One
+  check first passed when it should not have: "hand back whatever pass was
+  kept" went unnoticed, because in the test's song the kept pass is the
+  right one. The keeping rule became a small unit of its own with a test
+  that pins it.
+- `cargo fmt`, strict clippy (with and without `gain-staging-research`).
+- Both fixture lanes: 56 test binaries, 943 passed, 0 failed, in each. The unit suite also as a 2-, 3- and 4-core machine: 621 passed each.
+- Export identity, both features off, at `686df60` (clean stamp; the code
+  commits plus the bench):
+  987 fields, 0 differences against step 2's and step 1's records, the fix
+  set's, `main`'s and the beta-fixes baseline; the comparator's controls
+  pass
+  ([evidence](evidence/2026-12-08-followups/README.md)).
+- `npm test`: 105 files, 1282 passed (the demo engine's drift test is green again after
+  the rebuild). `npm run verify:headless`: passed, landing suite and 100 app
+scenario and viewport checks.
+
+**Not run:** the phone bridges (no wire type or shared behaviour changed);
+Mac; anything by ear (nothing audible changed).
+
+**Left as it is.**
+
+- Each trial pass itself (limiter, sample-rate conversion, final check) is
+  as before. The limiter cannot be split without changing its output.
+- The fast estimate has its own, older way of splitting work, which is not
+  exact (that is F09, step 5). It is untouched here.
+- A `Reach target` search can in rare sequences end on a pass it did not
+  keep; it then renders that pass again, as before.

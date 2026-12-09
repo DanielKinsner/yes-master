@@ -26,6 +26,11 @@ frozen 0.9.5 line; not merged to `main`.
   just after a song is selected), no longer asks for them a second time
   while the playing song is being measured, and the audition worker frees
   its slot before it reports. Nothing audible and no file changes.
+- Speed, part 3: the exact gain staging measurement (the one behind
+  ` · refining…`, and an export's own when nothing is worked out yet) sets
+  up on more than one core, about half a second quicker on a 4-minute
+  song, and a `Reach target` export that delivers an earlier pass no longer
+  renders it twice. Exported files are byte-identical.
 
 ## 2026-12-08 — The 0.9.5 fix set on the smart features (branch)
 

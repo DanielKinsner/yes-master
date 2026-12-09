@@ -1060,6 +1060,25 @@ cargo run --release --example auto_gain_staging_research -- --library "<free-cc 
   live line goes away mid-measurement. A change to who takes the permit, or
   to when the Advanced line asks, runs these. Timings:
   `speed_bench::speed_ticket_waits` (opt-in, release build).
+- **The exact search's set-up and its kept pass (2026-12-08 follow-ups,
+  step 3), in the normal suite:**
+  `offline_stage_capture_matches_the_frame_by_frame_capture_exactly` and
+  `offline_stage_capture_stops_between_blocks_when_cancelled` (`dsp.rs`:
+  the stages ahead of the limiter on two threads, bit for bit, with the
+  chain state), `detector_level_of_ranges_is_the_whole_scans_level`,
+  `the_stage_capture_and_its_readings_are_exact_on_any_budget` (worker
+  budgets pinned to 1, 2, 3, 4 and 9),
+  `the_search_keeps_the_pass_a_peak_check_stop_would_deliver`, and
+  `a_peak_check_stop_delivers_its_best_pass`, which compares the kept pass
+  with the pass rendered twice and with the rule 9 chain. A change to
+  `capture_stages`, `stage_readings`, `Limiter::detector_level`, or to what
+  a search keeps runs these, both fixture lanes and the export-identity
+  harness. `dsp.rs` is shared with the website demo: rebuild its engine
+  (`npm run build:tryit-wasm`). Timings, both opt-in, release build:
+  `speed_gain_staging_waits` from a copy of the bench built before and one
+  built after, run back to back, and
+  `speed_bench::speed_reach_target_delivered_pass`
+  (`YES_SPEED_TARGETS="-9;-11"`).
 - **Audition (Slice 5), in the normal suite:**
   - `audio::gain_staging_live::tests` cover the inert states, rule 8 as
     amended 2026-12-08 (while pending the gains that play are held, level in

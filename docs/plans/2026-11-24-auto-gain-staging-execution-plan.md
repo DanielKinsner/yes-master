@@ -1551,3 +1551,21 @@ the owner's hand test. Approved on the planning session's recommendation:
     `the_advanced_line_reads_a_resolved_answer_while_the_permit_is_held`,
     `the_worker_releases_the_permit_before_it_reports_finished`, and the
     hook's "the line's request and the live line (perf-3)".
+72. **The exact search's set-up uses more than one core, and a Reach target
+    search keeps the pass it delivers (2026-12-08; the review's `perf-4`).**
+    Nothing a search computes changes. The stage capture runs the EQ on the
+    calling thread and the dynamics stages one block behind on a helper
+    (`MasteringChain::process_stages_offline`, the split `main`'s offline
+    renderer uses). The stages' loudness is read beside the limiter's
+    detector level, and that scan is split across the offline budget with
+    every frame reading its true history (`Limiter::detector_level_in`),
+    unlike the estimate's overlap split, which is not exact and is left as
+    it is. On Reach target, where a peak-check stop delivers its best pass
+    and not its last (V1), the search keeps one finished delivery, the one
+    such a stop would choose at that moment, up to 256 MiB
+    (`KeptDelivery`), and delivers it without the second render that V1
+    added; a larger delivery, or another pass, is rendered again. The
+    progress share reserved for that render (`pass_progress_span`) is then
+    crossed in one step at the end. Measured: about 4.1 s to about 3.5 s for
+    the exact search on two 4-minute songs; 11.65 s to 9.47 s for a Reach
+    target export of `funk.wav` at -9 with the pass kept.

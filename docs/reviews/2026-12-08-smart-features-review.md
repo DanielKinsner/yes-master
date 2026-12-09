@@ -86,10 +86,11 @@ cheap:
 Think of these like render-cache misses: the app renders something it
 already has on disk.
 
-**Done 2026-12-08:** `perf-1` and `perf-2` (step 1), then `perf-5`,
-`perf-3` and `rob-1` (step 2), measured, in
+**Done 2026-12-08:** `perf-1` and `perf-2` (step 1), `perf-5`, `perf-3`
+and `rob-1` (step 2), then `perf-4` (step 3), measured, in
 [2026-12-08-followups.md](2026-12-08-followups.md). The sizes below were
-estimates; the measured ones are there. One difference from the row below:
+estimates; the measured ones are there (`perf-4` came to about half a
+second, not one). One difference from the row below:
 the Advanced line's request is skipped while the live chain is busy on the
 song (measuring or refining), not for the whole time it plays Mastered, and
 is made once the live line has settled. Skipped throughout, the line would

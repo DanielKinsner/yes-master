@@ -135,3 +135,103 @@ release before the report
 hook: asking while the live chain is busy (3 tests failed), forgetting an
 answered question (1), not stopping a superseded request (2), stopping the
 request when the live chain takes over (1).
+
+## Step 3 (`perf-4`)
+
+### `export-686df60.json`
+
+The same harness at `686df60` (build stamp `686df60`, no `+`): the merge of
+the 0.9.5 line's `37fcbae`, the step 3 code (`807e17b`), the rebuilt demo
+engine (`edb3ea5`) and the bench. Same PC, toolchain and fixtures. 1 passed,
+542 seconds. `compared 987 fields; 0 differences` against
+`export-2537066.json`, `export-dfca0a8.json`,
+`../2026-12-08-rebounce-fix/export-c64292c.json`,
+`../2026-12-08-speed-hunt/export-fe4a076.json` and
+`../2026-12-01-beta-fixes/export-baseline.json`; `check_comparator.py`
+passed its controls.
+
+Fixture lanes at `686df60`: 56 test binaries, 943 passed, 0 failed, 61
+ignored, in each. The library suite as a 2-, 3- and 4-core machine
+(`YES_MASTER_LOGICAL_CORES`): 621 passed each. `cargo fmt --check` and
+strict clippy, with and without `gain-staging-research`: clean. `npm test`:
+105 files, 1282 passed. `npm run verify:headless` at `686df60`: passed
+(landing suite; 100 app scenario and viewport checks).
+
+### Timings
+
+`speed_gain_staging_waits`, release build, `YES_SPEED_RUNS=3`,
+`YES_SPEED_PRIORITIES="clean;reach"`, on "It's a coat-original-test.wav",
+"Doors Open.wav" and `funk.wav`; offline budget 16. Two fixed copies of the
+bench binary, one built at `b69c7df` (before) and one at `edb3ea5` (after),
+run back to back: round 1 before then after, round 2 after then before.
+Medians in seconds (range). "Off" is the export with the switch off, which
+step 3 does not change: the control for the machine's speed in that run.
+
+| | before 1 | after 1 | after 2 | before 2 |
+| --- | --- | --- | --- | --- |
+| **Coat, Clean** off | 3.36 (3.35-3.40) | 4.08 (3.77-4.11) | 3.17 (2.84-3.22) | 3.30 (3.29-3.37) |
+| exact search alone | 4.28 (4.22-4.60) | 4.56 (4.10-5.00) | 3.56 (3.22-3.95) | 4.17 (4.12-4.38) |
+| export, on, nothing resolved | 4.75 (4.73-4.83) | 4.87 (4.65-5.16) | 3.73 (3.72-4.08) | 4.65 (4.61-4.68) |
+| **Coat, Reach** off | 2.96 (2.93-2.98) | 3.42 (3.34-3.57) | 3.18 (2.98-3.21) | 3.28 (3.24-3.33) |
+| exact search alone | 4.28 (4.25-4.28) | 3.83 (3.80-3.90) | 3.58 (3.27-3.65) | 4.10 (4.06-4.20) |
+| export, on, nothing resolved | 4.79 (4.72-4.84) | 4.34 (4.33-4.59) | 4.09 (3.85-4.14) | 4.65 (4.63-4.70) |
+| **Doors, Clean** off | 2.70 (2.68-2.71) | 3.02 (2.99-3.12) | 2.66 (2.63-2.66) | 3.03 (2.95-3.06) |
+| exact search alone | 4.11 (3.94-4.40) | 3.58 (3.50-3.81) | 3.08 (3.07-3.33) | 4.02 (3.83-4.12) |
+| export, on, nothing resolved | 4.50 (4.48-4.59) | 4.03 (4.02-4.09) | 3.54 (3.52-3.56) | 4.31 (4.31-4.53) |
+| **Doors, Reach** off | 3.05 (3.01-3.08) | 3.07 (2.98-3.16) | 2.67 (2.65-2.71) | 2.99 (2.98-3.07) |
+| exact search alone | 4.09 (4.01-4.16) | 3.45 (3.43-3.50) | 3.09 (3.09-3.15) | 3.93 (3.92-3.96) |
+| export, on, nothing resolved | 4.54 (4.53-4.58) | 3.99 (3.92-4.07) | 3.58 (3.58-3.59) | 4.38 (4.32-4.42) |
+| **Funk, Clean** off | 2.98 (2.96-3.01) | 2.90 (2.89-2.93) | 2.59 (2.55-2.62) | 2.92 (2.87-2.92) |
+| exact search alone | 5.74 (5.72-6.01) | 5.24 (5.17-5.41) | 4.84 (4.84-5.05) | 5.65 (5.53-5.75) |
+| export, on, nothing resolved | 6.15 (6.14-6.20) | 5.71 (5.67-5.79) | 5.16 (5.14-5.28) | 5.94 (5.87-6.00) |
+| **Funk, Reach** off | 2.98 (2.98-4.62) | 2.91 (2.90-2.91) | 2.62 (2.59-2.62) | 2.94 (2.92-2.97) |
+| exact search alone | 12.79 (10.10-22.40) | 9.54 (9.34-9.71) | 9.05 (9.05-9.10) | 9.81 (9.75-9.92) |
+| export, on, nothing resolved | 13.10 (12.55-22.64) | 10.07 (9.85-10.10) | 9.46 (9.40-9.52) | 12.53 (12.30-12.83) |
+
+The PC was shared with other sessions throughout (builds, a disk clean-up,
+a video encode), and the control rows show the machine's speed moving by
+about 0.3 s between runs, more in "after 1" for the first song. An export
+with the switch on after audition (not shown) tracked the control in every
+run and reused audition's answer 3 of 3 times in all six cases.
+
+`speed_reach_target_delivered_pass`, release build at `686df60`, 3 runs,
+`funk.wav`. Both ways in one process, back to back; the delivered files
+are compared and equal.
+
+| | passes | rendered twice | kept |
+| --- | --- | --- | --- |
+| target -9 | 4, the 3rd delivered (drives +3.02, +6.58, +12.58, +18.58 dB; -12.563, -11.766, -11.648, -11.787 LUFS) | 11.651 (11.484-11.817) | 9.474 (9.381-9.516) |
+| target -11 | 5, the 4th delivered (+1.02, +3.32, +7.33, +10.27, +14.75 dB; -13.298, -12.497, -11.691, -11.548, -11.815 LUFS) | 13.396 (13.276-13.663) | 12.483 (11.229-12.671) |
+
+The -11 row's "kept" runs spread widely; a repeat was taken while another
+session compiled at full load (15 to 29 s per export) and is discarded. To
+be re-taken on a quiet machine. On "It's a coat" and "Doors Open" the
+search reached the target in one pass at both targets: nothing to save.
+
+`v2_worker_timeline` from the same two bench copies, `Preview LUFS` on,
+Volume Match off, seconds after the switch-on (estimate playing, real level
+applied, exact numbers, settled): "It's a coat" before 1.22, 5.49, 10.10,
+10.10 and after 1.24, 5.58, 9.26, 9.26; "Doors Open" before 1.18, 3.95,
+8.19, 8.19 and after 1.19, 3.95, 7.64, 7.64. With `Preview LUFS` off
+(estimate playing, settled): "It's a coat" 1.20, 5.74 and 1.26, 4.93;
+"Doors Open" 1.18, 5.37 and 1.07, 4.65.
+
+These timelines agree with step 2's run (estimate playing after 1.1 to
+1.4 s) and not with step 1's record (2.3 to 2.5 s), on two more runs. That
+supports the reading that step 1's timeline runs were taken on a busy
+machine; step 4 re-times the waits for the record.
+
+### Fault checks
+
+Removed or broken in turn, with the test that then failed: a chunk of the
+detector scan loses its history (`detector_level_of_ranges_is_the_whole_scans_level`);
+the helper thread skips a frame of the dynamics stages
+(`offline_stage_capture_matches_the_frame_by_frame_capture_exactly`,
+`the_stage_capture_and_its_readings_are_exact_on_any_budget`); the search
+keeps nothing (`a_peak_check_stop_delivers_its_best_pass`); hands back
+whatever it kept, always replaces the kept pass, ignores the size limit
+(`the_search_keeps_the_pass_a_peak_check_stop_would_deliver`). The first
+form of "hands back whatever it kept" was not caught by
+`a_peak_check_stop_delivers_its_best_pass`, because on that test's signal
+the kept pass is the delivered one; the keeping rule was then made a unit
+(`KeptDelivery`) with its own test.

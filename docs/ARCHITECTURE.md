@@ -70,12 +70,22 @@ Important frontend helpers:
   on the delivered loudness. `render_export` runs the Style stages once,
   then limiter passes over that signal (each through the post-limiter stages,
   the export's sample-rate conversion and its qualified finalizer) and keeps
-  the last pass as the delivered audio. Reach target's peak-check stop is the
-  exception: it delivers its best pass (the loudest, or the lightest within
-  0.1 LU of it), rendered once more, and its peak check never fires below the
-  material's clean cap (`DriveSearch::delivered_pass`,
+  the last pass as the delivered audio. The Style stages run as the offline
+  renderer runs them, the EQ on the calling thread and the dynamics stages
+  one block behind on a helper when the offline budget has a thread
+  (`MasteringChain::process_stages_offline`); the two readings the search
+  starts from, the stages' loudness and the limiter's detector level, are
+  read side by side, the detector scan split across the budget with every
+  frame reading its true history (`Limiter::detector_level_in`). All of it
+  is bit-identical to one thread. Reach target's peak-check stop is the
+  exception to "the last pass": it delivers its best pass (the loudest, or
+  the lightest within 0.1 LU of it), from that pass's own buffers when they
+  were kept (one delivery of up to 256 MiB is, `KeptDelivery`), else
+  rendered once more, and its peak check never fires below the material's
+  clean cap (`DriveSearch::delivered_pass`,
   `DriveSearch::with_peak_check_floor`). A test pins the delivered audio
-  bit-identical to a chain built from the resolved gains. The gains live in
+  bit-identical to a chain built from the resolved gains, kept or rendered
+  again. The gains live in
   `AdvancedSettings::gain_staging_resolved`, backend-only (`serde(skip)`),
   and the chain applies them only through
   `MasteringSettings::active_gain_staging`, so off or inert is bit-identical.

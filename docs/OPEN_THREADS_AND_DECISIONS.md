@@ -26,8 +26,21 @@
 >   sound or file changes: export identity 987 fields, 0 differences; lanes
 >   937 passed each; `npm test` 1282; headless passed. Not timed end to end
 >   in the installed app.
-> - **Next:** step 3 (`perf-4`), the re-time (`perf-6`), then three small
->   truth fixes (F11, F09, the Reach-target settle).
+> - **The 0.9.5 line's new head `37fcbae` is merged in** (`b69c7df`): a
+>   merge, not a rebase, so the pushed follow-up commits and the commit ids
+>   their evidence is bound to stay as they are.
+> - **Step 3, speed part 3 (`perf-4`): done** (`807e17b`; demo engine
+>   rebuilt in `edb3ea5`). The exact search behind ` · refining…`, which an
+>   export also runs when nothing is worked out yet, does its set-up on
+>   more than one core, and a `Reach target` search keeps the pass it will
+>   deliver instead of rendering it twice. About half a second off a
+>   4.1-second search on a 4-minute song (the review guessed 1 s); the
+>   bright test song on `Reach target` exports in about 9.5 to 10 s, not
+>   12.5 s. Bit-identical, pinned by new tests; export identity 987 fields,
+>   0 differences; lanes 943 passed each. Timed on a shared, busy PC: the
+>   figures are "about", and one case is re-taken in step 4.
+> - **Next:** the re-time (`perf-6`), then three small truth fixes (F11,
+>   F09, the Reach-target settle).
 
 > **2026-12-08 — The 0.9.5 fix set on the smart features is on the branch:
 > the re-bounce fix, the first switch-on level step and two copy lines. Not
