@@ -421,27 +421,66 @@ pub async fn prepare_preview_level(
     .map_err(|e| CommandError::Other(format!("preview preparation: {e}")))?
 }
 
+/// The exact auto gain staging gains audition already holds for this file
+/// version and these settings, when it holds them: the Advanced line has shown
+/// its numbers, or the song has played Mastered with the switch on. They are
+/// the gains an export of the same file and settings resolves for itself
+/// (audition runs the export's own search on the same decoded audio, pinned
+/// bit for bit by `audition_resolves_exactly_what_the_export_resolves`), so
+/// the export can skip its search. `None` on any difference in the file
+/// version, the settings or the export format: the export then resolves for
+/// itself, as before.
+pub(crate) fn resolved_gain_staging_for_export(
+    canonical: &Path,
+    mtime: Option<std::time::SystemTime>,
+    settings: &MasteringSettings,
+    source_rate: u32,
+    encoding: ExportEncoding,
+) -> Option<ResolvedGainStaging> {
+    let preview = output_route::preview_settings(settings, source_rate, encoding);
+    let key = gain_staging_live::Key::new(canonical, mtime, &preview)?;
+    gain_staging_live::lookup(&key).map(|entry| entry.exact.gains)
+}
+
 /// Whether the prepared preview level already held is the one these settings
 /// would prepare for this file version: the "already done?" check of
 /// `prepare_preview_level`, before it queues and again once it holds the
 /// preview-worker permit.
+///
+/// With auto gain staging on, the level held was measured for the chain with
+/// its resolved gains, and the settings arriving here never carry any (they
+/// are not on the wire). Compared as they arrive, the two never matched, so
+/// every edit measured the same level again after the audition worker had
+/// just measured it. The gains these settings resolve to are in the shared
+/// cache once anyone has resolved them; with those filled in, the comparison
+/// is of like with like. Nothing resolved yet: no match, and the job
+/// resolves and measures as before.
 fn prepared_result_matches(
     result: &Option<PreparedResult>,
     canonical: &Path,
     mtime: Option<std::time::SystemTime>,
     settings: &MasteringSettings,
-    _album: bool,
+    album: bool,
     encoding: ExportEncoding,
 ) -> bool {
     let Some((cached_path, cached_mtime, cached_settings, _, source_rate)) = result else {
         return false;
     };
-    *cached_path == canonical
-        && *cached_mtime == mtime
-        && matching_landing_settings(
-            cached_settings,
-            &output_route::preview_settings(settings, *source_rate, encoding),
-        )
+    if *cached_path != canonical || *cached_mtime != mtime {
+        return false;
+    }
+    let mut wanted = output_route::preview_settings(settings, *source_rate, encoding);
+    if wanted.auto_gain_staging_enabled()
+        && crate::gain_staging::inert_readout(&wanted, album).is_none()
+    {
+        let resolved = gain_staging_live::Key::new(canonical, mtime, &wanted)
+            .and_then(|key| gain_staging_live::lookup(&key));
+        match resolved {
+            Some(entry) => wanted.advanced.gain_staging_resolved = Some(entry.audition),
+            None => return false,
+        }
+    }
+    matching_landing_settings(cached_settings, &wanted)
 }
 
 /// `prepare_preview_level`'s work, on a blocking thread that holds the
@@ -2538,6 +2577,25 @@ fn pending_can_use_preview_result(
         )
 }
 
+/// The landing (file gain, device correction) the worker has just measured
+/// for the estimate's chain, when the settled settings build that very chain.
+///
+/// With priority Clean the worker measures the estimate chain's real landing
+/// before the exact search. When the exact result keeps the estimate's gains
+/// (their drives are within the refine threshold), the settled chain has the
+/// same coefficients, target and ceiling, so measuring it again reads every
+/// sample of the song a second time to arrive at the same two numbers. Any
+/// difference in the settings (the exact result replaced the gains) and the
+/// settled chain is measured for itself, as before.
+fn landing_measured_for(
+    estimate_landing: Option<(MasteringSettings, (f32, f32))>,
+    settled: &MasteringSettings,
+) -> Option<(f32, f32)> {
+    estimate_landing
+        .filter(|(measured_for, _)| matching_landing_settings(measured_for, settled))
+        .map(|(_, landing)| landing)
+}
+
 /// One worker per current track, with latest-pending settings. Volume Match is
 /// returned first so a cold toggle need not wait for whole-track landing.
 fn try_spawn_lufs_preview_worker(
@@ -2589,6 +2647,9 @@ fn try_spawn_lufs_preview_worker(
             // Volume Match and landing measurements, which then measure the
             // chain with the resolved gains.
             let mut gain_staging = None;
+            // The estimate chain's real landing, once measured, with the
+            // settings it was measured for (see `landing_measured_for`).
+            let mut estimate_landing = None;
             if let Some(GainStagingWork { key, analysis }) = gain_staging_key {
                 // Slice 8: with priority Clean, a fast estimate first, played
                 // at once (it may raise the drive: it is for these very
@@ -2662,6 +2723,9 @@ fn try_spawn_lufs_preview_worker(
                                     .filter(|_| !cancelled.load(Ordering::Relaxed));
                                 let measured =
                                     measured.ok().filter(|_| !cancelled.load(Ordering::Relaxed));
+                                estimate_landing = measured
+                                    .as_ref()
+                                    .map(|m| (playing.clone(), (m.file_gain, m.device_gain)));
                                 let _ = command_tx.send(AudioCommand::PreviewLandingReady {
                                     track_epoch,
                                     generation,
@@ -2739,8 +2803,18 @@ fn try_spawn_lufs_preview_worker(
                 return;
             }
             if landing_enabled && !cancelled.load(Ordering::Relaxed) {
-                let measured =
-                    preparation_cache::measure_for_device(&pcm, &settings, device_rate, &cancelled);
+                let measured = match landing_measured_for(estimate_landing.take(), &settings) {
+                    Some((file_gain, device_gain)) => Ok(preparation_cache::DeviceLanding {
+                        file_gain,
+                        device_gain,
+                    }),
+                    None => preparation_cache::measure_for_device(
+                        &pcm,
+                        &settings,
+                        device_rate,
+                        &cancelled,
+                    ),
+                };
                 let error = measured
                     .as_ref()
                     .err()

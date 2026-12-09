@@ -1759,3 +1759,294 @@ fn v2_worker_timeline() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// Speed set, part 1 (2026-12-08 review, `perf-1` and `perf-2`): work the app
+// has already done is not done again. Every test here is about the answer
+// staying the same.
+// ---------------------------------------------------------------------------
+
+/// The music-like song as a 32-bit float file on disk, for the tests that
+/// export it.
+fn song_on_disk(dir: &std::path::Path) -> PathBuf {
+    let pcm = music_like();
+    let path = dir.join("song.wav");
+    let spec = hound::WavSpec {
+        channels: pcm.channels,
+        sample_rate: pcm.sample_rate,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+    for sample in pcm.samples.iter() {
+        writer.write_sample(*sample).unwrap();
+    }
+    writer.finalize().unwrap();
+    path
+}
+
+/// One Track export: the delivered file's bytes, its measurements and the
+/// stages the render went through.
+fn export_bytes(
+    source: &std::path::Path,
+    settings: &MasteringSettings,
+    out: &std::path::Path,
+) -> (
+    Vec<u8>,
+    crate::types::RenderedMeasurements,
+    Vec<crate::engine::RenderStage>,
+) {
+    std::fs::create_dir_all(out).unwrap();
+    let stages = std::cell::RefCell::new(Vec::new());
+    let job = crate::engine::mastering_render_format_staged(
+        crate::types::TrackId("export".into()),
+        source,
+        settings,
+        out,
+        crate::types::RenderKind::Master,
+        crate::engine::RenderJobOptions::default(),
+        ExportEncoding::Wav,
+        &|stage| stages.borrow_mut().push(stage),
+    )
+    .unwrap();
+    assert!(
+        matches!(job.status, crate::types::JobStatus::Done),
+        "{:?}",
+        job.status
+    );
+    let bytes = std::fs::read(&job.output_paths[0]).unwrap();
+    (
+        bytes,
+        job.measurements.expect("measured"),
+        stages.into_inner(),
+    )
+}
+
+/// `perf-1`. An export whose settings audition has already resolved for the
+/// same file version takes those gains and the plain renderer, and writes
+/// exactly the file the export writes when it resolves for itself: the same
+/// bytes, the same measurements, the same receipt line. Clean, Reach target,
+/// and a delivery at another sample rate.
+#[test]
+fn an_export_reuses_auditions_resolution_and_writes_the_same_file() {
+    use crate::engine::RenderStage;
+    let cases: [(LoudnessPriority, f32, Option<u32>); 3] = [
+        (LoudnessPriority::Clean, -9.0, None),
+        (LoudnessPriority::ReachTarget, -8.5, None),
+        (LoudnessPriority::Clean, -11.0, Some(44_100)),
+    ];
+    for (index, (priority, target, delivery_rate)) in cases.into_iter().enumerate() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = song_on_disk(dir.path());
+        let mut settings = switched_on(target, priority);
+        settings.advanced.target_sample_rate = delivery_rate;
+        let label = format!("case {index}: {priority:?} {target} {delivery_rate:?}");
+
+        // Nothing resolved: the export searches for itself. That render is
+        // its own stage, so the plain render's stages never fire.
+        let (own_bytes, own_measured, own_stages) =
+            export_bytes(&source, &settings, &dir.path().join("own"));
+        assert!(!own_stages.contains(&RenderStage::Verify), "{label}");
+        assert!(
+            own_measured.auto_gain_staging_digest.is_some(),
+            "{label}: the export used the feature"
+        );
+
+        // Audition resolves the same settings (the Advanced line shows its
+        // numbers), then the same export runs again.
+        let song = crate::audio::BenchSong::load(&source);
+        let gains = song.resolve_exact(&settings, ExportEncoding::Wav);
+        let (reused_bytes, reused_measured, reused_stages) =
+            export_bytes(&source, &settings, &dir.path().join("reused"));
+        assert!(
+            reused_stages.contains(&RenderStage::Verify)
+                && reused_stages.contains(&RenderStage::Tail),
+            "{label}: the export took the plain render: {reused_stages:?}"
+        );
+        assert_eq!(reused_measured, own_measured, "{label}");
+        assert!(
+            reused_bytes == own_bytes,
+            "{label}: the delivered file differs"
+        );
+        // The gains it reused are the ones its own search found.
+        let digest = reused_measured.auto_gain_staging_digest.unwrap();
+        let mut with_gains = settings.clone();
+        with_gains.advanced.gain_staging_resolved = Some(gains);
+        assert_eq!(
+            Some(digest),
+            crate::gain_staging::receipt_digest(&with_gains),
+            "{label}"
+        );
+    }
+}
+
+/// `perf-1`, the lock on it: audition's resolution is taken only for the
+/// file version it was made for and for the same settings. A new bounce over
+/// the file, another target or another priority, and the export resolves
+/// for itself.
+#[test]
+fn an_export_resolves_for_itself_when_the_file_or_the_settings_differ() {
+    use crate::engine::RenderStage;
+    let dir = tempfile::tempdir().unwrap();
+    let source = song_on_disk(dir.path());
+    let settings = switched_on(-9.3, LoudnessPriority::Clean);
+    let song = crate::audio::BenchSong::load(&source);
+    song.resolve_exact(&settings, ExportEncoding::Wav);
+    let searched = |stages: &[RenderStage]| !stages.contains(&RenderStage::Verify);
+
+    // The settings audition resolved: reused.
+    let (_, _, stages) = export_bytes(&source, &settings, &dir.path().join("same"));
+    assert!(!searched(&stages), "{stages:?}");
+
+    // Other settings: not reused.
+    for (name, other) in [
+        ("target", switched_on(-9.4, LoudnessPriority::Clean)),
+        ("priority", switched_on(-9.3, LoudnessPriority::ReachTarget)),
+    ] {
+        let (_, _, stages) = export_bytes(&source, &other, &dir.path().join(name));
+        assert!(searched(&stages), "{name}: {stages:?}");
+    }
+
+    // The same audio written again (another modification time): another
+    // file version, so not reused, and the file is the same as before.
+    let (before, _, _) = export_bytes(&source, &settings, &dir.path().join("before"));
+    let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(300);
+    std::fs::File::options()
+        .write(true)
+        .open(&source)
+        .unwrap()
+        .set_modified(earlier)
+        .unwrap();
+    let (after, _, stages) = export_bytes(&source, &settings, &dir.path().join("after"));
+    assert!(searched(&stages), "a new file version: {stages:?}");
+    assert!(after == before);
+}
+
+/// `perf-2`. The prepare job's "already done?" check with auto gain staging
+/// on. The level held was measured with the resolved gains; the settings
+/// that arrive never carry any. Once the gains are in the shared cache the
+/// check must see they are the same chain, and it must still miss for
+/// another file version, other settings, or nothing resolved.
+#[test]
+fn the_prepare_job_sees_a_level_already_measured_with_the_switch_on() {
+    use crate::audio::prepared_result_matches;
+    let on = switched_on(-9.6, LoudnessPriority::Clean);
+    let (path, mtime) = source("prepare-already-done");
+    let key = Key::new(&path, mtime, &on).unwrap();
+    let exact = Resolution {
+        gains: ResolvedGainStaging {
+            level_in_db: 1.5,
+            limiter_drive_db: 4.25,
+            limiter_load_db: 2.0,
+            ..Default::default()
+        },
+        delivered_lufs: -9.6,
+        target_lufs: -9.6,
+    };
+    // What the audition worker leaves: the level of the chain it plays.
+    let mut measured_with = on.clone();
+    measured_with.advanced.gain_staging_resolved = Some(exact.gains);
+    let held = Some((path.clone(), mtime, measured_with, 0.93_f32, 48_000_u32));
+    let check = |settings: &MasteringSettings, path: &std::path::Path, mtime| {
+        prepared_result_matches(
+            &held,
+            path,
+            mtime,
+            settings,
+            false,
+            ExportEncoding::default(),
+        )
+    };
+
+    // Nothing resolved for these settings yet: not done.
+    assert!(!check(&on, &path, mtime));
+
+    super::insert(
+        key,
+        LiveEntry {
+            exact,
+            audition: exact.gains,
+        },
+    );
+    // The same settings, as the frontend sends them (no gains): done.
+    assert!(check(&on, &path, mtime), "the level is already measured");
+    // Volume Match is not part of the level.
+    let mut with_vm = on.clone();
+    with_vm.volume_match = true;
+    assert!(check(&with_vm, &path, mtime));
+
+    // Another file version, other settings, the switch off, Album: not done.
+    let later = Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(9));
+    assert!(!check(&on, &path, later));
+    assert!(!check(
+        &switched_on(-9.7, LoudnessPriority::Clean),
+        &path,
+        mtime
+    ));
+    let mut off = on.clone();
+    off.advanced.auto_gain_staging = None;
+    assert!(!check(&off, &path, mtime));
+    assert!(!prepared_result_matches(
+        &held,
+        &path,
+        mtime,
+        &on,
+        true,
+        ExportEncoding::default()
+    ));
+    assert!(!prepared_result_matches(
+        &None,
+        &path,
+        mtime,
+        &on,
+        false,
+        ExportEncoding::default()
+    ));
+
+    // With the switch off the check is the plain comparison it always was.
+    let held_off = Some((path.clone(), mtime, off.clone(), 0.8_f32, 48_000_u32));
+    assert!(prepared_result_matches(
+        &held_off,
+        &path,
+        mtime,
+        &off,
+        false,
+        ExportEncoding::default()
+    ));
+}
+
+/// `perf-2`. The worker reuses the landing it measured for the estimate's
+/// chain only when the settled settings build that very chain.
+#[test]
+fn the_worker_reuses_the_estimates_landing_only_for_the_same_chain() {
+    use crate::audio::landing_measured_for;
+    let on = switched_on(-9.8, LoudnessPriority::Clean);
+    let with = |level_in_db: f32, limiter_drive_db: f32, load: f32| {
+        let mut s = on.clone();
+        s.advanced.gain_staging_resolved = Some(ResolvedGainStaging {
+            level_in_db,
+            limiter_drive_db,
+            limiter_load_db: load,
+            ..Default::default()
+        });
+        s
+    };
+    let estimate = with(1.5, 4.0, 2.0);
+    let landing = (0.91_f32, 1.02_f32);
+    let measured = || Some((estimate.clone(), landing));
+
+    // The exact result kept the estimate's gains (its own load reading may
+    // differ: the load does not change the chain).
+    assert_eq!(
+        landing_measured_for(measured(), &with(1.5, 4.0, 2.3)),
+        Some(landing)
+    );
+    // The exact result replaced the drive, or the level in: measure again.
+    assert_eq!(landing_measured_for(measured(), &with(1.5, 4.4, 2.0)), None);
+    assert_eq!(landing_measured_for(measured(), &with(1.4, 4.0, 2.0)), None);
+    // Other settings, or no estimate landing at all.
+    let mut other = with(1.5, 4.0, 2.0);
+    other.intensity = 0.6;
+    assert_eq!(landing_measured_for(measured(), &other), None);
+    assert_eq!(landing_measured_for(None, &estimate), None);
+}

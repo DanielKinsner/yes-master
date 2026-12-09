@@ -1428,6 +1428,9 @@ pub fn mastering_render_format_staged(
     };
     let t_stage = std::time::Instant::now();
     on_stage(RenderStage::Decode);
+    // The file version this render decodes, read on both sides of the decode
+    // (used only to accept audition's auto gain staging resolution below).
+    let version_before = crate::profile_store::SourceStamp::of(source_path);
     let pcm = crate::decode::decode_full(source_path)?;
     let decode_ms = stage_ms(t_stage);
     if render_cancelled(options.cancel_flag) {
@@ -1465,7 +1468,36 @@ pub fn mastering_render_format_staged(
     // limiter drive on the delivered loudness and returns the delivered,
     // protected PCM. Inert (switch off, no target, no usable measurement)
     // falls through to the unchanged render below.
-    let staged = if render_settings.auto_gain_staging_enabled() {
+    //
+    // When audition has already resolved exactly these settings for exactly
+    // this file version (the Advanced line shows its numbers), the export
+    // takes those gains and the plain render below, which delivers the same
+    // file: the search here would arrive at the same gains bit for bit, and
+    // its delivered pass is the chain built from them (rule 9, pinned by
+    // `the_export_equals_a_chain_built_from_the_resolved_gains`). That saves
+    // the search and uses the three-lane renderer and its cancel checks.
+    let reused_gains = (render_settings.auto_gain_staging_enabled()
+        && render_settings.album.is_none()
+        && version_before.mtime.is_some()
+        && version_before == crate::profile_store::SourceStamp::of(source_path))
+    .then(|| {
+        crate::audio::resolved_gain_staging_for_export(
+            &version_before.path,
+            version_before.mtime,
+            &render_settings,
+            pcm.sample_rate,
+            encoding,
+        )
+    })
+    .flatten();
+    if let Some(gains) = reused_gains {
+        crate::diagnostics::info(format!(
+            "render {kind:?} job {job_id}: auto gain staging already resolved in audition              (level in {:+.2} dB, drive {:+.2} dB)",
+            gains.level_in_db, gains.limiter_drive_db
+        ));
+        render_settings.advanced.gain_staging_resolved = Some(gains);
+    }
+    let staged = if reused_gains.is_none() && render_settings.auto_gain_staging_enabled() {
         let t_stage = std::time::Instant::now();
         let last_emitted = std::cell::Cell::new(0.0_f32);
         let progress = |fraction: f32| {
