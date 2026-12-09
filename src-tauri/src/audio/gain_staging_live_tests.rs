@@ -2050,3 +2050,69 @@ fn the_worker_reuses_the_estimates_landing_only_for_the_same_chain() {
     assert_eq!(landing_measured_for(measured(), &other), None);
     assert_eq!(landing_measured_for(None, &estimate), None);
 }
+
+/// `perf-5`. The Advanced line's request reads an answer that is already
+/// resolved without the one preview-worker permit, so it answers while
+/// another job holds the permit. A request that needs a search still waits
+/// its turn.
+#[test]
+fn the_advanced_line_reads_a_resolved_answer_while_the_permit_is_held() {
+    use crate::audio::{preview_worker_budget, PreviewWorkerPermit};
+    use crate::types::AutoGainStagingReadout;
+    use std::time::Duration;
+    let dir = tempfile::tempdir().unwrap();
+    let source = song_on_disk(dir.path());
+    let song = Arc::new(crate::audio::BenchSong::load(&source));
+    let resolved = switched_on(-9.3, LoudnessPriority::Clean);
+    let unresolved = switched_on(-10.7, LoudnessPriority::Clean);
+    let gains = song.resolve_exact(&resolved, ExportEncoding::Wav);
+    let ask = |settings: &MasteringSettings| {
+        let (song, settings) = (song.clone(), settings.clone());
+        let (tx, rx) = mpsc::channel();
+        let asking = std::thread::spawn(move || {
+            let _ = tx.send(song.advanced_line(&settings, ExportEncoding::Wav));
+        });
+        (rx, asking)
+    };
+
+    // Another job holds the permit, as the audition worker does while it
+    // measures an edit's level.
+    let budget = preview_worker_budget();
+    let permit = loop {
+        if let Some(permit) = PreviewWorkerPermit::acquire(&budget) {
+            break permit;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    };
+
+    let (answer, asking) = ask(&resolved);
+    let line = answer
+        .recv_timeout(Duration::from_secs(10))
+        .expect("a resolved answer is read without the permit");
+    match line {
+        Some(AutoGainStagingReadout::Settled {
+            level_in_db,
+            limiter_drive_db,
+            ..
+        }) => assert_eq!(
+            (level_in_db, limiter_drive_db),
+            (gains.level_in_db, gains.limiter_drive_db)
+        ),
+        other => panic!("not the resolved answer: {other:?}"),
+    }
+    asking.join().unwrap();
+
+    // Not resolved: that is a search, and the search waits for the permit.
+    let (answer, asking) = ask(&unresolved);
+    assert!(
+        answer.recv_timeout(Duration::from_millis(400)).is_err(),
+        "a search does not start while another job holds the permit"
+    );
+    drop(permit);
+    let line = answer.recv_timeout(Duration::from_secs(120)).unwrap();
+    assert!(
+        matches!(line, Some(AutoGainStagingReadout::Settled { .. })),
+        "{line:?}"
+    );
+    asking.join().unwrap();
+}

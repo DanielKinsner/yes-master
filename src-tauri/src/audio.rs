@@ -701,6 +701,12 @@ pub async fn auto_gain_staging_readout(
 /// preview-worker permit, decode (or reuse the prewarmed audio) and resolve
 /// with the shared cache. `settings` carry the resolved profile and no
 /// resolved gains. `Ok(None)`: the request was superseded.
+///
+/// An answer that is already resolved is read without the permit (the
+/// 2026-12-08 review's `perf-5`): the permit bounds heavy background work,
+/// and a cache read is not that. It needs the file's rate to name the
+/// answer, so it applies while this file version is the prewarmed one,
+/// which the selected song is.
 fn gain_staging_readout_blocking(
     track_id: &TrackId,
     canonical: std::path::PathBuf,
@@ -710,6 +716,24 @@ fn gain_staging_readout_blocking(
     prewarm: &SharedDecodedCache,
     cancelled: &AtomicBool,
 ) -> CommandResult<Option<AutoGainStagingReadout>> {
+    let prewarmed = || {
+        prewarm.lock().ok().and_then(|cache| {
+            cache
+                .as_ref()
+                .filter(|entry| entry.canonical_path == canonical && entry.mtime == mtime)
+                .map(|entry| entry.pcm.clone())
+        })
+    };
+    let ahead = prewarmed();
+    if let Some(pcm) = &ahead {
+        let preview = output_route::preview_settings(&settings, pcm.sample_rate, encoding);
+        let Some(key) = gain_staging_live::Key::new(&canonical, mtime, &preview) else {
+            return Ok(Some(AutoGainStagingReadout::Unusable));
+        };
+        if let Some(entry) = gain_staging_live::lookup(&key) {
+            return Ok(Some(entry.exact.readout()));
+        }
+    }
     let budget = preview_worker_budget();
     let _permit = loop {
         if cancelled.load(Ordering::Relaxed) {
@@ -721,13 +745,7 @@ fn gain_staging_readout_blocking(
         std::thread::sleep(std::time::Duration::from_millis(10));
     };
     let started = std::time::Instant::now();
-    let cached = prewarm.lock().ok().and_then(|cache| {
-        cache
-            .as_ref()
-            .filter(|entry| entry.canonical_path == canonical && entry.mtime == mtime)
-            .map(|entry| entry.pcm.clone())
-    });
-    let pcm = match cached {
+    let pcm = match ahead.or_else(prewarmed) {
         Some(pcm) => pcm,
         None => decode_full(&canonical)?.into(),
     };
@@ -2688,251 +2706,271 @@ fn try_spawn_lufs_preview_worker(
     std::thread::Builder::new()
         .name("lufs-preview-landing".into())
         .spawn(move || {
-            let _permit = permit;
-            let PreviewWorkRequest {
-                mut settings,
-                generation,
-                track_epoch,
-                landing_enabled,
-                device_rate,
-                gain_staging: gain_staging_key,
-            } = request;
-            if cancelled.load(Ordering::Relaxed) {
-                let _ = command_tx.send(AudioCommand::PreviewLandingReady {
-                    track_epoch,
+            // The job's last message is built here and sent by
+            // `finish_preview_work`, after the permit is released.
+            let report_tx = command_tx.clone();
+            let last = (move || -> AudioCommand {
+                let PreviewWorkRequest {
+                    mut settings,
                     generation,
-                    settings,
-                    gain: None,
-                    device_gain: None,
-                    error: None,
-                    vm_gain: None,
-                    finished: true,
-                    gain_staging: None,
-                });
-                return;
-            }
-            // Auto gain staging (Slice 5): resolve on this worker before the
-            // Volume Match and landing measurements, which then measure the
-            // chain with the resolved gains.
-            let mut gain_staging = None;
-            // The estimate chain's real landing, once measured, with the
-            // settings it was measured for (see `landing_measured_for`).
-            let mut estimate_landing = None;
-            if let Some(GainStagingWork { key, analysis }) = gain_staging_key {
-                // Slice 8: with priority Clean, a fast estimate first, played
-                // at once (it may raise the drive: it is for these very
-                // settings and passed F1), then the exact resolution, which
-                // replaces it only when the two differ by the refine
-                // threshold or more. Reach target has no estimate: audition
-                // stays pending (rule 8 as written) until the exact result.
-                let mut estimate = None;
-                if gain_staging_live::lookup(&key).is_none() {
-                    match gain_staging_live::estimate(&key, &pcm, &settings, analysis, &cancelled) {
-                        Ok(Some(found)) if !cancelled.load(Ordering::Relaxed) => {
-                            let crate::gain_staging::Estimate {
-                                resolution: found,
-                                landing_gain_lin,
-                            } = found;
-                            let mut playing = settings.clone();
-                            playing.advanced.gain_staging_resolved = Some(found.gains);
-                            // V2: Volume Match for the chain the estimate
-                            // plays, measured now (an eight-second window),
-                            // so audition is matched from the start and
-                            // nothing steps when the exact result agrees.
-                            // A gain for these very settings is not a
-                            // leftover (rule 8).
-                            let vm_gain = playing
-                                .volume_match
-                                .then(|| {
-                                    crate::engine::preview_volume_match_gain(
-                                        &pcm.samples,
-                                        pcm.sample_rate,
-                                        pcm.channels,
-                                        &playing,
-                                    )
-                                    .unwrap_or(1.0)
-                                })
-                                .filter(|_| !cancelled.load(Ordering::Relaxed));
-                            // V2: with `Preview LUFS` on it plays at once with
-                            // the landing it predicts (not a measurement), ...
-                            let _ = command_tx.send(AudioCommand::PreviewLandingReady {
-                                track_epoch,
-                                generation,
-                                settings: playing.clone(),
-                                gain: None,
-                                device_gain: None,
-                                error: None,
-                                vm_gain,
-                                finished: false,
-                                gain_staging: Some(GainStagingOutcome::Estimated(
-                                    found,
-                                    landing_enabled.then_some(landing_gain_lin),
-                                )),
-                            });
-                            // ... then its chain's real landing, measured
-                            // before the exact search so it always reaches
-                            // the audio thread before the exact result (it
-                            // renders the whole song again: about 6.5 s
-                            // after the estimate on the 4-minute reference
-                            // song, release build). When the exact result
-                            // keeps these gains, settle then reuses this
-                            // measurement: no step.
-                            if landing_enabled && !cancelled.load(Ordering::Relaxed) {
-                                let measured = preparation_cache::measure_for_device(
-                                    &pcm,
-                                    &playing,
-                                    device_rate,
-                                    &cancelled,
-                                );
-                                let error = measured
-                                    .as_ref()
-                                    .err()
-                                    .map(ToString::to_string)
+                    track_epoch,
+                    landing_enabled,
+                    device_rate,
+                    gain_staging: gain_staging_key,
+                } = request;
+                if cancelled.load(Ordering::Relaxed) {
+                    return AudioCommand::PreviewLandingReady {
+                        track_epoch,
+                        generation,
+                        settings,
+                        gain: None,
+                        device_gain: None,
+                        error: None,
+                        vm_gain: None,
+                        finished: true,
+                        gain_staging: None,
+                    };
+                }
+                // Auto gain staging (Slice 5): resolve on this worker before the
+                // Volume Match and landing measurements, which then measure the
+                // chain with the resolved gains.
+                let mut gain_staging = None;
+                // The estimate chain's real landing, once measured, with the
+                // settings it was measured for (see `landing_measured_for`).
+                let mut estimate_landing = None;
+                if let Some(GainStagingWork { key, analysis }) = gain_staging_key {
+                    // Slice 8: with priority Clean, a fast estimate first, played
+                    // at once (it may raise the drive: it is for these very
+                    // settings and passed F1), then the exact resolution, which
+                    // replaces it only when the two differ by the refine
+                    // threshold or more. Reach target has no estimate: audition
+                    // stays pending (rule 8 as written) until the exact result.
+                    let mut estimate = None;
+                    if gain_staging_live::lookup(&key).is_none() {
+                        match gain_staging_live::estimate(
+                            &key, &pcm, &settings, analysis, &cancelled,
+                        ) {
+                            Ok(Some(found)) if !cancelled.load(Ordering::Relaxed) => {
+                                let crate::gain_staging::Estimate {
+                                    resolution: found,
+                                    landing_gain_lin,
+                                } = found;
+                                let mut playing = settings.clone();
+                                playing.advanced.gain_staging_resolved = Some(found.gains);
+                                // V2: Volume Match for the chain the estimate
+                                // plays, measured now (an eight-second window),
+                                // so audition is matched from the start and
+                                // nothing steps when the exact result agrees.
+                                // A gain for these very settings is not a
+                                // leftover (rule 8).
+                                let vm_gain = playing
+                                    .volume_match
+                                    .then(|| {
+                                        crate::engine::preview_volume_match_gain(
+                                            &pcm.samples,
+                                            pcm.sample_rate,
+                                            pcm.channels,
+                                            &playing,
+                                        )
+                                        .unwrap_or(1.0)
+                                    })
                                     .filter(|_| !cancelled.load(Ordering::Relaxed));
-                                let measured =
-                                    measured.ok().filter(|_| !cancelled.load(Ordering::Relaxed));
-                                estimate_landing = measured
-                                    .as_ref()
-                                    .map(|m| (playing.clone(), (m.file_gain, m.device_gain)));
+                                // V2: with `Preview LUFS` on it plays at once with
+                                // the landing it predicts (not a measurement), ...
                                 let _ = command_tx.send(AudioCommand::PreviewLandingReady {
                                     track_epoch,
                                     generation,
-                                    settings: playing,
-                                    gain: measured.as_ref().map(|m| m.file_gain),
-                                    device_gain: measured.as_ref().map(|m| m.device_gain),
-                                    error,
-                                    vm_gain: None,
+                                    settings: playing.clone(),
+                                    gain: None,
+                                    device_gain: None,
+                                    error: None,
+                                    vm_gain,
                                     finished: false,
-                                    gain_staging: None,
+                                    gain_staging: Some(GainStagingOutcome::Estimated(
+                                        found,
+                                        landing_enabled.then_some(landing_gain_lin),
+                                    )),
                                 });
+                                // ... then its chain's real landing, measured
+                                // before the exact search so it always reaches
+                                // the audio thread before the exact result (it
+                                // renders the whole song again: about 6.5 s
+                                // after the estimate on the 4-minute reference
+                                // song, release build). When the exact result
+                                // keeps these gains, settle then reuses this
+                                // measurement: no step.
+                                if landing_enabled && !cancelled.load(Ordering::Relaxed) {
+                                    let measured = preparation_cache::measure_for_device(
+                                        &pcm,
+                                        &playing,
+                                        device_rate,
+                                        &cancelled,
+                                    );
+                                    let error = measured
+                                        .as_ref()
+                                        .err()
+                                        .map(ToString::to_string)
+                                        .filter(|_| !cancelled.load(Ordering::Relaxed));
+                                    let measured = measured
+                                        .ok()
+                                        .filter(|_| !cancelled.load(Ordering::Relaxed));
+                                    estimate_landing = measured
+                                        .as_ref()
+                                        .map(|m| (playing.clone(), (m.file_gain, m.device_gain)));
+                                    let _ = command_tx.send(AudioCommand::PreviewLandingReady {
+                                        track_epoch,
+                                        generation,
+                                        settings: playing,
+                                        gain: measured.as_ref().map(|m| m.file_gain),
+                                        device_gain: measured.as_ref().map(|m| m.device_gain),
+                                        error,
+                                        vm_gain: None,
+                                        finished: false,
+                                        gain_staging: None,
+                                    });
+                                }
+                                estimate = Some(found);
                             }
-                            estimate = Some(found);
+                            Ok(_) => {}
+                            // A failed estimate only means audition waits for the
+                            // exact result, as before Slice 8.
+                            Err(_) => {}
                         }
-                        Ok(_) => {}
-                        // A failed estimate only means audition waits for the
-                        // exact result, as before Slice 8.
-                        Err(_) => {}
                     }
-                }
-                match gain_staging_live::resolve_cached(
-                    &key,
-                    &pcm,
-                    &settings,
-                    estimate.as_ref(),
-                    &cancelled,
-                ) {
-                    Ok(Some(entry)) => {
-                        settings.advanced.gain_staging_resolved = Some(entry.audition);
-                        gain_staging = Some(GainStagingOutcome::Resolved(entry));
-                    }
-                    Ok(None) => {
-                        settings.advanced.gain_staging_resolved = None;
-                        gain_staging = Some(GainStagingOutcome::Inert);
-                    }
-                    Err(error) => {
-                        // A superseded resolution is discarded: nothing
-                        // reaches the caches or the chain.
-                        let cancelled_now = cancelled.load(Ordering::Relaxed);
-                        let _ = command_tx.send(AudioCommand::PreviewLandingReady {
-                            track_epoch,
-                            generation,
-                            settings,
-                            gain: None,
-                            device_gain: None,
-                            error: (!cancelled_now).then(|| format!("auto gain staging: {error}")),
-                            vm_gain: None,
-                            finished: true,
-                            gain_staging: None,
-                        });
-                        return;
-                    }
-                }
-            }
-            let gain_staging = gain_staging.filter(|_| !cancelled.load(Ordering::Relaxed));
-            let vm_gain = crate::engine::preview_volume_match_gain(
-                &pcm.samples,
-                pcm.sample_rate,
-                pcm.channels,
-                &settings,
-            )
-            .unwrap_or(1.0);
-            let _ = command_tx.send(AudioCommand::PreviewLandingReady {
-                track_epoch,
-                generation,
-                settings: settings.clone(),
-                gain: None,
-                device_gain: None,
-                error: None,
-                vm_gain: (!cancelled.load(Ordering::Relaxed)).then_some(vm_gain),
-                finished: !landing_enabled,
-                gain_staging,
-            });
-            if !landing_enabled {
-                return;
-            }
-            if landing_enabled && !cancelled.load(Ordering::Relaxed) {
-                let measured = match landing_measured_for(estimate_landing.take(), &settings) {
-                    Some((file_gain, device_gain)) => Ok(preparation_cache::DeviceLanding {
-                        file_gain,
-                        device_gain,
-                    }),
-                    None => preparation_cache::measure_for_device(
+                    match gain_staging_live::resolve_cached(
+                        &key,
                         &pcm,
                         &settings,
-                        device_rate,
+                        estimate.as_ref(),
                         &cancelled,
-                    ),
-                };
-                let error = measured
-                    .as_ref()
-                    .err()
-                    .map(ToString::to_string)
-                    .filter(|_| !cancelled.load(Ordering::Relaxed));
-                let measured = measured.ok();
-                let gain = measured.as_ref().map(|result| result.file_gain);
-                if let Some(gain) = gain {
-                    if !cancelled.load(Ordering::Relaxed) {
-                        if let Ok(mut cache) = prepared_preview().lock() {
-                            cache.result = Some((
-                                canonical_path,
-                                mtime,
-                                settings.clone(),
-                                gain,
-                                pcm.sample_rate,
-                            ));
+                    ) {
+                        Ok(Some(entry)) => {
+                            settings.advanced.gain_staging_resolved = Some(entry.audition);
+                            gain_staging = Some(GainStagingOutcome::Resolved(entry));
+                        }
+                        Ok(None) => {
+                            settings.advanced.gain_staging_resolved = None;
+                            gain_staging = Some(GainStagingOutcome::Inert);
+                        }
+                        Err(error) => {
+                            // A superseded resolution is discarded: nothing
+                            // reaches the caches or the chain.
+                            let cancelled_now = cancelled.load(Ordering::Relaxed);
+                            return AudioCommand::PreviewLandingReady {
+                                track_epoch,
+                                generation,
+                                settings,
+                                gain: None,
+                                device_gain: None,
+                                error: (!cancelled_now)
+                                    .then(|| format!("auto gain staging: {error}")),
+                                vm_gain: None,
+                                finished: true,
+                                gain_staging: None,
+                            };
                         }
                     }
                 }
-                let _ = command_tx.send(AudioCommand::PreviewLandingReady {
+                let gain_staging = gain_staging.filter(|_| !cancelled.load(Ordering::Relaxed));
+                let vm_gain = crate::engine::preview_volume_match_gain(
+                    &pcm.samples,
+                    pcm.sample_rate,
+                    pcm.channels,
+                    &settings,
+                )
+                .unwrap_or(1.0);
+                let early = AudioCommand::PreviewLandingReady {
                     track_epoch,
                     generation,
-                    settings,
-                    gain: gain.filter(|_| !cancelled.load(Ordering::Relaxed)),
-                    device_gain: measured
-                        .map(|result| result.device_gain)
-                        .filter(|_| !cancelled.load(Ordering::Relaxed)),
-                    error,
-                    vm_gain: None,
-                    finished: true,
-                    gain_staging,
-                });
-            } else {
-                // Cancellation can arrive immediately after the early VM
-                // message. Always release the logical job as well as its permit.
-                let _ = command_tx.send(AudioCommand::PreviewLandingReady {
-                    track_epoch,
-                    generation,
-                    settings,
+                    settings: settings.clone(),
                     gain: None,
                     device_gain: None,
                     error: None,
-                    vm_gain: None,
-                    finished: true,
-                    gain_staging: None,
-                });
-            }
+                    vm_gain: (!cancelled.load(Ordering::Relaxed)).then_some(vm_gain),
+                    finished: !landing_enabled,
+                    gain_staging,
+                };
+                if !landing_enabled {
+                    return early;
+                }
+                let _ = command_tx.send(early);
+                if !cancelled.load(Ordering::Relaxed) {
+                    let measured = match landing_measured_for(estimate_landing.take(), &settings) {
+                        Some((file_gain, device_gain)) => Ok(preparation_cache::DeviceLanding {
+                            file_gain,
+                            device_gain,
+                        }),
+                        None => preparation_cache::measure_for_device(
+                            &pcm,
+                            &settings,
+                            device_rate,
+                            &cancelled,
+                        ),
+                    };
+                    let error = measured
+                        .as_ref()
+                        .err()
+                        .map(ToString::to_string)
+                        .filter(|_| !cancelled.load(Ordering::Relaxed));
+                    let measured = measured.ok();
+                    let gain = measured.as_ref().map(|result| result.file_gain);
+                    if let Some(gain) = gain {
+                        if !cancelled.load(Ordering::Relaxed) {
+                            if let Ok(mut cache) = prepared_preview().lock() {
+                                cache.result = Some((
+                                    canonical_path,
+                                    mtime,
+                                    settings.clone(),
+                                    gain,
+                                    pcm.sample_rate,
+                                ));
+                            }
+                        }
+                    }
+                    AudioCommand::PreviewLandingReady {
+                        track_epoch,
+                        generation,
+                        settings,
+                        gain: gain.filter(|_| !cancelled.load(Ordering::Relaxed)),
+                        device_gain: measured
+                            .map(|result| result.device_gain)
+                            .filter(|_| !cancelled.load(Ordering::Relaxed)),
+                        error,
+                        vm_gain: None,
+                        finished: true,
+                        gain_staging,
+                    }
+                } else {
+                    // Cancellation can arrive immediately after the early VM
+                    // message. Always release the logical job as well as its permit.
+                    AudioCommand::PreviewLandingReady {
+                        track_epoch,
+                        generation,
+                        settings,
+                        gain: None,
+                        device_gain: None,
+                        error: None,
+                        vm_gain: None,
+                        finished: true,
+                        gain_staging: None,
+                    }
+                }
+            })();
+            finish_preview_work(permit, || {
+                let _ = report_tx.send(last);
+            });
         })
         .is_ok()
+}
+
+/// The end of a preview-worker job: release the permit, then report. The
+/// audio thread starts the next queued job the moment it hears "finished",
+/// and that needs the permit; told first, it could find the permit still
+/// held and leave the song waiting for the next 50 ms tick (the 2026-12-08
+/// review's `rob-1`).
+fn finish_preview_work(permit: PreviewWorkerPermit, report: impl FnOnce()) {
+    drop(permit);
+    report();
 }
 
 fn publish_preview_coeffs(s: &mut AudioThreadState, settings: &MasteringSettings, generation: u64) {
@@ -6147,6 +6185,71 @@ mod tests {
                 }
             }
             assert!(rx.try_recv().is_err());
+        }
+    }
+
+    /// `rob-1`. The audio thread starts the next queued job the moment it
+    /// hears "finished", and that takes the permit. So the permit is
+    /// released first, on every way a job can end.
+    #[test]
+    fn the_worker_releases_the_permit_before_it_reports_finished() {
+        // The order itself.
+        let budget = Arc::new(AtomicBool::new(false));
+        let permit = PreviewWorkerPermit::acquire(&budget).unwrap();
+        let mut free_when_reported = false;
+        finish_preview_work(permit, || {
+            free_when_reported = PreviewWorkerPermit::acquire(&budget).is_some();
+        });
+        assert!(
+            free_when_reported,
+            "the permit is free by the time the job reports"
+        );
+
+        // A real worker on each of its endings: with the whole-track
+        // landing, without it, and superseded before it starts.
+        let sample_rate = 44_100;
+        let channels: u16 = 2;
+        let entry = DecodedCacheEntry {
+            canonical_path: PathBuf::from("/fake/canonical/permit.wav"),
+            mtime: Some(std::time::SystemTime::UNIX_EPOCH),
+            pcm: DecodedPcm {
+                samples: sine_signal(sample_rate as usize, sample_rate, channels),
+                sample_rate,
+                channels,
+            }
+            .into(),
+        };
+        for (landing_enabled, superseded) in [(true, false), (false, false), (true, true)] {
+            let budget = Arc::new(AtomicBool::new(false));
+            let (tx, rx) = mpsc::channel::<AudioCommand>();
+            assert!(try_spawn_lufs_preview_worker(
+                Some(&entry),
+                PreviewWorkRequest {
+                    settings: settings_with_intensity(0.5),
+                    generation: 3,
+                    track_epoch: 5,
+                    landing_enabled,
+                    device_rate: 48000,
+                    gain_staging: None,
+                },
+                &tx,
+                &budget,
+                Arc::new(AtomicBool::new(superseded)),
+            ));
+            loop {
+                match rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap() {
+                    AudioCommand::PreviewLandingReady { finished: true, .. } => break,
+                    AudioCommand::PreviewLandingReady { .. } => assert!(
+                        PreviewWorkerPermit::acquire(&budget).is_none(),
+                        "the permit is held while the job runs"
+                    ),
+                    _ => panic!("unexpected command"),
+                }
+            }
+            assert!(
+                PreviewWorkerPermit::acquire(&budget).is_some(),
+                "landing {landing_enabled}, superseded {superseded}: the next job can start"
+            );
         }
     }
 
