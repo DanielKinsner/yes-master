@@ -2065,11 +2065,27 @@ impl Limiter {
     /// `max(0, 20 log10(g * level / ceiling))`. Auto gain staging uses it to
     /// cap the limiter drive at the clean limit without trial renders.
     pub fn detector_level(samples: &[f32], channels: usize) -> f32 {
+        let frames = samples.len() / channels.max(1);
+        Self::detector_level_in(samples, channels, 0..frames)
+    }
+
+    /// [`Self::detector_level`] over the frames of `range` alone. Every frame
+    /// still reads its own history from `samples`, exactly as the whole scan
+    /// does, so the level of the whole signal is the largest of the levels of
+    /// any ranges that cover it, whichever thread computes each: the split
+    /// changes no arithmetic, only the order the maximum is taken in.
+    // The website demo includes this file but never splits the scan.
+    #[allow(dead_code)]
+    pub(crate) fn detector_level_in(
+        samples: &[f32],
+        channels: usize,
+        range: std::ops::Range<usize>,
+    ) -> f32 {
         let ch = channels.max(1);
         let frames = samples.len() / ch;
         let filter = true_peak_filter();
         let mut level = 0.0_f32;
-        for i in 0..frames {
+        for i in range.start.min(frames)..range.end.min(frames) {
             for c in 0..ch {
                 level = level.max(samples[i * ch + c].abs());
             }
@@ -3163,6 +3179,105 @@ impl MasteringChain {
                 if let Err(panic) = stage.join() {
                     std::panic::resume_unwind(panic);
                 }
+            }
+            Some(completed)
+        })
+    }
+
+    /// The stages ahead of the limiter over a whole buffer: exactly
+    /// `process_stages_inplace` on every frame, in blocks of `block_frames`,
+    /// checking `cancelled` before each block (always on the calling thread,
+    /// so it may also report progress). With a spare thread the EQ runs here
+    /// and the dynamics stages on a helper, one block behind. The two keep
+    /// separate state and each sees the same frames in the same order, so
+    /// every sample and the chain's state afterwards are bit-identical to
+    /// one thread, which is what happens with none. The limiter is not
+    /// touched. Returns `false` when cancelled; the partly processed buffer
+    /// must then be discarded. Auto gain staging's resolver captures the
+    /// signal that reaches the limiter with it.
+    // The website demo includes this file but renders on one thread.
+    #[allow(dead_code)]
+    pub(crate) fn process_stages_offline(
+        &mut self,
+        samples: &mut [f32],
+        channels: usize,
+        block_frames: usize,
+        cancelled: &dyn Fn() -> bool,
+        spare_threads: usize,
+    ) -> bool {
+        if channels == 0 || self.states.is_empty() {
+            return true;
+        }
+        let block = block_frames.max(1) * channels;
+        if spare_threads >= 1 {
+            if let Some(completed) = self.stages_on_two_threads(samples, channels, block, cancelled)
+            {
+                return completed;
+            }
+        }
+        for chunk in samples.chunks_mut(block) {
+            if cancelled() {
+                return false;
+            }
+            for frame in chunk.chunks_mut(channels) {
+                self.process_frame_before_limiter(frame);
+            }
+        }
+        true
+    }
+
+    /// EQ here, the dynamics stages on a helper thread. `None` (nothing
+    /// processed) when the thread could not be started.
+    #[allow(dead_code)]
+    fn stages_on_two_threads(
+        &mut self,
+        samples: &mut [f32],
+        channels: usize,
+        block: usize,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Option<bool> {
+        let Self {
+            coeffs,
+            states,
+            gr_snapshots,
+            ..
+        } = self;
+        let coeffs: &ChainCoeffs = coeffs;
+        let gr_snapshots: &GrSnapshotSlots = gr_snapshots;
+        let (mut eq, mut dynamics): (Vec<&mut EqChannelState>, Vec<&mut DynamicsChannelState>) =
+            states
+                .iter_mut()
+                .map(|state| (&mut state.eq, &mut state.dynamics))
+                .unzip();
+        std::thread::scope(|scope| {
+            let (to_dynamics, from_eq) = std::sync::mpsc::sync_channel::<&mut [f32]>(4);
+            let dynamics_stage = std::thread::Builder::new()
+                .name("capture-dynamics".into())
+                .spawn_scoped(scope, move || {
+                    for chunk in from_eq {
+                        for frame in chunk.chunks_mut(channels) {
+                            dynamics_frame(coeffs, &mut dynamics[..], gr_snapshots, frame);
+                        }
+                    }
+                })
+                .ok()?;
+            let mut completed = true;
+            for chunk in samples.chunks_mut(block) {
+                if cancelled() {
+                    completed = false;
+                    break;
+                }
+                for frame in chunk.chunks_mut(channels) {
+                    eq_frame(coeffs, &mut eq[..], frame);
+                }
+                if to_dynamics.send(chunk).is_err() {
+                    completed = false;
+                    break;
+                }
+            }
+            drop(to_dynamics);
+            if let Err(panic) = dynamics_stage.join() {
+                std::panic::resume_unwind(panic);
             }
             Some(completed)
         })
@@ -7290,6 +7405,148 @@ mod tests {
                             );
                         }
                     }
+                }
+            }
+        }
+    }
+
+    /// `perf-4`. The stages ahead of the limiter on two threads give, to the
+    /// bit, the samples and the chain state of the frame-by-frame capture
+    /// auto gain staging's resolver used to run on one.
+    #[test]
+    fn offline_stage_capture_matches_the_frame_by_frame_capture_exactly() {
+        let mut variants = Vec::new();
+        for preset in [
+            Preset::Universal,
+            Preset::Punch,
+            Preset::Warmth,
+            Preset::Clarity,
+        ] {
+            let mut settings = flush_test_settings();
+            settings.preset = preset;
+            settings.intensity = 0.8;
+            variants.push(settings);
+        }
+        let mut wide = flush_test_settings();
+        wide.preset = Preset::Universal;
+        wide.intensity = 1.0;
+        wide.advanced.width = Some(1.4);
+        wide.advanced.compression_density = Some(1.0);
+        wide.eq_low_db = 4.0;
+        variants.push(wide);
+        let mut quiet = flush_test_settings();
+        quiet.advanced.compression_mode = CompressionMode::Off;
+        quiet.input_gain_db = -12.0;
+        variants.push(quiet);
+        for (index, settings) in variants.iter().enumerate() {
+            for rate in [44_100, 96_000] {
+                for channels in [1, 2] {
+                    for frames in [0, 1, 300, 4_096, 4_097, 3 * 4_096 + 77] {
+                        for (block_frames, spare_threads) in
+                            [(4_096, 0), (4_096, 1), (1_000, 1), (4_096, 2)]
+                        {
+                            let input: Vec<f32> = (0..frames * channels)
+                                .map(|i| {
+                                    let t = (i / channels) as f32 / rate as f32;
+                                    1.3 * (std::f32::consts::TAU * 180.0 * t).sin()
+                                        + 0.4 * (std::f32::consts::TAU * 7_000.0 * t).sin()
+                                        + if i % 997 == 0 { 0.9 } else { 0.0 }
+                                })
+                                .collect();
+                            let mut serial = input.clone();
+                            let mut threaded = input;
+                            let mut serial_chain = MasteringChain::new(rate, channels, settings);
+                            let mut threaded_chain = MasteringChain::new(rate, channels, settings);
+                            for frame in serial.chunks_exact_mut(channels) {
+                                serial_chain.process_stages_inplace(frame);
+                            }
+                            assert!(threaded_chain.process_stages_offline(
+                                &mut threaded,
+                                channels,
+                                block_frames,
+                                &|| false,
+                                spare_threads,
+                            ));
+                            assert_eq!(
+                                serial.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+                                threaded.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+                                "variant {index}, {rate} Hz, {channels} ch, {frames} frames, block {block_frames}, {spare_threads} spare"
+                            );
+                            assert_eq!(
+                                format!("{:?}", serial_chain.states),
+                                format!("{:?}", threaded_chain.states)
+                            );
+                            // The limiter has seen nothing either way.
+                            assert_eq!(
+                                format!("{:?}", serial_chain.limiter),
+                                format!("{:?}", threaded_chain.limiter)
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn offline_stage_capture_stops_between_blocks_when_cancelled() {
+        let settings = flush_test_settings();
+        for spare_threads in [0, 1] {
+            let mut chain = MasteringChain::new(48_000, 2, &settings);
+            let mut samples = vec![0.25_f32; 2 * 10 * 1_000];
+            let checks = std::sync::atomic::AtomicUsize::new(0);
+            let cancelled = || checks.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 3;
+            assert!(!chain.process_stages_offline(
+                &mut samples,
+                2,
+                1_000,
+                &cancelled,
+                spare_threads
+            ));
+            assert_eq!(checks.load(std::sync::atomic::Ordering::Relaxed), 4);
+        }
+    }
+
+    /// `perf-4`. The detector level of a signal is the largest of the levels
+    /// of any ranges of frames that cover it, to the bit, wherever the cuts
+    /// fall (inside the filter's reach of the start, mid-signal, at the end).
+    #[test]
+    fn detector_level_of_ranges_is_the_whole_scans_level() {
+        for channels in [1_usize, 2] {
+            for frames in [0_usize, 1, 7, 63, 64, 65, 4_000] {
+                let samples: Vec<f32> = (0..frames * channels)
+                    .map(|i| {
+                        let t = (i / channels) as f32;
+                        0.7 * (t * 0.37).sin()
+                            + 0.25 * (t * 2.9).sin()
+                            + if i % 613 == 0 { -0.95 } else { 0.0 }
+                            + if i % 2 == 1 { 0.01 } else { 0.0 }
+                    })
+                    .collect();
+                let whole = Limiter::detector_level(&samples, channels);
+                for cuts in [
+                    vec![],
+                    vec![1],
+                    vec![3, 4, 5],
+                    vec![frames / 2],
+                    vec![frames / 3, frames / 3, 2 * frames / 3],
+                    vec![frames.saturating_sub(1)],
+                    vec![frames + 10],
+                ] {
+                    let mut edges = vec![0];
+                    edges.extend(cuts.iter().map(|&c| c.min(frames)));
+                    edges.push(frames);
+                    let split = edges
+                        .windows(2)
+                        .map(|pair| {
+                            Limiter::detector_level_in(&samples, channels, pair[0]..pair[1])
+                        })
+                        .fold(0.0_f32, f32::max);
+                    assert_eq!(
+                        split.to_bits(),
+                        whole.to_bits(),
+                        "{channels} ch, {frames} frames, cuts {cuts:?}"
+                    );
                 }
             }
         }

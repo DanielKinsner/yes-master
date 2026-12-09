@@ -405,16 +405,36 @@ fn capture_stages(
     pre.extend_from_slice(&samples[..frames * channels]);
     pre.resize((frames + lookahead) * channels, 0.0);
     let total = frames + lookahead;
-    for (chunk_index, chunk) in pre.chunks_mut(PROGRESS_CHUNK_FRAMES * channels).enumerate() {
+    // Exactly `process_stages_inplace` on every frame. With a thread to
+    // spare from the offline budget, the EQ runs here and the dynamics
+    // stages one block behind on a helper: bit-identical to one thread
+    // (`MasteringChain::process_stages_offline`). The check before each
+    // block runs here, so it also reports the blocks handed on so far.
+    let started = std::cell::Cell::new(0_usize);
+    let before_block = || {
         if cancelled(cancel) {
-            return Err(cancel_error());
+            return true;
         }
-        for frame in chunk.chunks_exact_mut(channels) {
-            chain.process_stages_inplace(frame);
+        let done = (started.get() * PROGRESS_CHUNK_FRAMES).min(total);
+        if done > 0 {
+            progress(CAPTURE_PROGRESS * done as f32 / total.max(1) as f32);
         }
-        let done = ((chunk_index + 1) * PROGRESS_CHUNK_FRAMES).min(total);
-        progress(CAPTURE_PROGRESS * done as f32 / total.max(1) as f32);
+        started.set(started.get() + 1);
+        false
+    };
+    let workers = crate::peak_meter::lease_offline_workers(1);
+    let completed = chain.process_stages_offline(
+        &mut pre,
+        channels,
+        PROGRESS_CHUNK_FRAMES,
+        &before_block,
+        workers.extra(),
+    );
+    drop(workers);
+    if !completed {
+        return Err(cancel_error());
     }
+    progress(CAPTURE_PROGRESS);
     Ok(StageCapture {
         pre,
         frames,
@@ -422,6 +442,108 @@ fn capture_stages(
         channels,
     })
 }
+
+/// Below this many frames per thread the detector scan is not worth
+/// splitting.
+const DETECTOR_MIN_FRAMES_PER_WORKER: usize = 1 << 17;
+
+/// `Limiter::detector_level` of the whole capture, split across the thread
+/// budget. Exact for any split: every frame's level is computed as the whole
+/// scan computes it, and the result is their maximum
+/// (`Limiter::detector_level_in`).
+fn detector_level_on_budget(pre: &[f32], channels: usize) -> f32 {
+    let frames = pre.len() / channels.max(1);
+    crate::peak_meter::map_ranges_on_budget(frames, DETECTOR_MIN_FRAMES_PER_WORKER, |range| {
+        Limiter::detector_level_in(pre, channels, range)
+    })
+    .into_iter()
+    .fold(0.0_f32, f32::max)
+}
+
+/// The loudness of the stages with the limiter idle (the capture without the
+/// ring-out frames).
+fn stage_loudness(stage: &StageCapture, sample_rate: u32, channels: u16) -> f32 {
+    crate::engine::measure_integrated_lufs(
+        &stage.pre[..stage.frames * stage.channels],
+        sample_rate,
+        channels,
+    )
+    .unwrap_or(f32::NEG_INFINITY)
+}
+
+/// The two readings the search starts from: the loudness of the stages with
+/// the limiter idle, and the level the limiter will react to. Both only read
+/// the capture, so with a thread to spare the loudness is read beside the
+/// detector scan instead of before it. Each is the same computation over the
+/// same samples as before.
+fn stage_readings(stage: &StageCapture, sample_rate: u32, channels: u16) -> (f32, f32) {
+    let detector = || detector_level_on_budget(&stage.pre, stage.channels);
+    let workers = crate::peak_meter::lease_offline_workers(1);
+    if workers.extra() == 0 {
+        return (stage_loudness(stage, sample_rate, channels), detector());
+    }
+    std::thread::scope(|scope| {
+        let beside = std::thread::Builder::new()
+            .name("gain-staging-loudness".into())
+            .spawn_scoped(scope, || stage_loudness(stage, sample_rate, channels));
+        match beside {
+            Ok(reading) => {
+                let level = detector();
+                let lufs = reading
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                (lufs, level)
+            }
+            // No thread to be had: one after the other, as before.
+            Err(_) => (stage_loudness(stage, sample_rate, channels), detector()),
+        }
+    })
+}
+
+/// The one finished delivery a search keeps beside the pass it is
+/// rendering. Reach target's peak-check stop delivers its best pass, not its
+/// last ([`DriveSearch::delivered_pass`]); kept, that pass need not be
+/// rendered a second time.
+struct KeptDelivery {
+    limit_bytes: usize,
+    pass: Option<(usize, Vec<f32>, ProtectedPcm)>,
+}
+
+impl KeptDelivery {
+    fn new(limit_bytes: usize) -> Self {
+        Self {
+            limit_bytes,
+            pass: None,
+        }
+    }
+
+    /// After pass `index`, when the search goes on: `choice` is the pass a
+    /// peak-check stop would deliver now. The pass already kept stays if it
+    /// is that choice; otherwise this pass takes its place (the choice
+    /// itself, or the most recent one). A delivery over the limit is not
+    /// kept, and nothing is.
+    fn offer(&mut self, choice: usize, index: usize, delivered: Vec<f32>, measured: ProtectedPcm) {
+        if matches!(self.pass, Some((kept, _, _)) if kept == choice) {
+            return;
+        }
+        self.pass = (std::mem::size_of_val(&delivered[..]) <= self.limit_bytes)
+            .then_some((index, delivered, measured));
+    }
+
+    /// The delivery of pass `index`, if that is the one kept. Never another
+    /// pass's.
+    fn take(&mut self, index: usize) -> Option<(Vec<f32>, ProtectedPcm)> {
+        match self.pass.take() {
+            Some((kept, delivered, measured)) if kept == index => Some((delivered, measured)),
+            _ => None,
+        }
+    }
+}
+
+/// The largest delivery a search keeps beside the pass it is rendering
+/// (about 11 minutes of 48 kHz stereo). A longer one is rendered once more
+/// when it turns out to be the delivered pass, as every one was before.
+const KEEP_DELIVERY_MAX_BYTES: usize = 256 << 20;
 
 /// One limiter pass: the drive, a fresh limiter and the post-limiter stages,
 /// aligned with the source as the export's tail flush aligns it. Returns the
@@ -510,6 +632,38 @@ pub fn render_with_level(
     cancel: Option<&AtomicBool>,
     progress: &dyn Fn(f32),
 ) -> CommandResult<Option<ExportOutcome>> {
+    render_keeping(
+        samples,
+        sample_rate,
+        channels,
+        settings,
+        level,
+        delivery_rate,
+        bits,
+        KEEP_DELIVERY_MAX_BYTES,
+        cancel,
+        progress,
+    )
+}
+
+/// [`render_with_level`] with the size up to which a finished pass's
+/// delivery is kept in case the search ends up delivering it (a Reach
+/// target peak-check stop). With 0 nothing is kept and that pass is rendered
+/// once more, which gives the same audio: every pass is a pure function of
+/// its drive. Tests compare the two.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_keeping(
+    samples: &[f32],
+    sample_rate: u32,
+    channels: u16,
+    settings: &mut MasteringSettings,
+    level: Option<&SourceLevel>,
+    delivery_rate: u32,
+    bits: u16,
+    keep_limit_bytes: usize,
+    cancel: Option<&AtomicBool>,
+    progress: &dyn Fn(f32),
+) -> CommandResult<Option<ExportOutcome>> {
     Ok(search_drive(
         samples,
         sample_rate,
@@ -519,6 +673,7 @@ pub fn render_with_level(
         delivery_rate,
         bits,
         true,
+        keep_limit_bytes,
         cancel,
         progress,
     )?
@@ -552,9 +707,11 @@ struct Searched {
 /// pass's gains to `settings.advanced.gain_staging_resolved`. With
 /// `deliver`, also returns that pass's audio: the last pass's own buffers,
 /// or, when the delivered pass is an earlier one (Reach target's peak-check
-/// stop), that pass rendered once more, which is bit-identical because every
+/// stop), that pass's own buffers if they were kept (one delivery of up to
+/// `keep_limit_bytes` is, the one such a stop would choose at that moment),
+/// else that pass rendered once more, which is bit-identical because every
 /// pass is a pure function of its drive. Audition needs only the gains and
-/// the loudness, so it skips that render.
+/// the loudness, so it neither keeps nor renders again.
 #[allow(clippy::too_many_arguments)]
 fn search_drive(
     samples: &[f32],
@@ -565,6 +722,7 @@ fn search_drive(
     delivery_rate: u32,
     bits: u16,
     deliver: bool,
+    keep_limit_bytes: usize,
     cancel: Option<&AtomicBool>,
     progress: &dyn Fn(f32),
 ) -> CommandResult<Option<Searched>> {
@@ -601,13 +759,7 @@ fn search_drive(
 
     let ceiling_dbtp = settings.effective_ceiling_dbtp();
     let ceiling_db = 20.0 * chain.coeffs.ceiling_lin.log10();
-    let stage_lufs = crate::engine::measure_integrated_lufs(
-        &stage.pre[..stage.frames * ch],
-        sample_rate,
-        channels,
-    )
-    .unwrap_or(f32::NEG_INFINITY);
-    let detector = Limiter::detector_level(&stage.pre, ch);
+    let (stage_lufs, detector) = stage_readings(&stage, sample_rate, channels);
     let mut search = drive_search(priority, target, clean_cap_db(ceiling_db, detector));
     let usable_stage = stage_lufs.is_finite() && stage_lufs > UNUSABLE_LUFS;
     let mut drive = search.first_drive(stage_lufs);
@@ -639,6 +791,7 @@ fn search_drive(
     };
 
     let mut history = Vec::new();
+    let mut kept = KeptDelivery::new(keep_limit_bytes);
     loop {
         if cancelled(cancel) {
             return Err(cancel_error());
@@ -663,6 +816,15 @@ fn search_drive(
         };
         let stop = match next {
             Ok(next_drive) => {
+                // Only Reach target can deliver a pass that is not its last.
+                if deliver && priority == LoudnessPriority::ReachTarget {
+                    kept.offer(
+                        search.delivered_pass(DriveStop::PeakCheck),
+                        history.len() - 1,
+                        delivered,
+                        measured,
+                    );
+                }
                 drive = next_drive;
                 continue;
             }
@@ -678,6 +840,13 @@ fn search_drive(
             None
         } else if delivered_pass + 1 == history.len() {
             Some((delivered, measured))
+        } else if let Some((kept_audio, kept_measured)) = kept.take(delivered_pass) {
+            // That pass's own buffers, as it was rendered and measured.
+            debug_assert_eq!(
+                kept_measured.lufs.to_bits(),
+                chosen.delivered_lufs.to_bits()
+            );
+            Some((kept_audio, kept_measured))
         } else {
             drop(delivered);
             if cancelled(cancel) {
@@ -788,6 +957,7 @@ pub fn resolve_preview(
         delivery_rate,
         bits,
         false,
+        0,
         cancel,
         &|_| {},
     )?;
@@ -1445,6 +1615,176 @@ pub fn inert_readout(settings: &MasteringSettings, album: bool) -> Option<AutoGa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Universal at 80% with its compressor engaged and some EQ, so every
+    /// stage ahead of the limiter does work.
+    fn capture_test_settings() -> MasteringSettings {
+        MasteringSettings {
+            preset: crate::types::Preset::Universal,
+            intensity: 0.8,
+            eq_sub_db: 0.0,
+            eq_low_db: 2.0,
+            eq_low_mid_db: 0.0,
+            eq_mid_db: -1.0,
+            eq_high_mid_db: 0.0,
+            eq_high_db: 1.5,
+            eq_sparkle_db: 0.0,
+            eq_bands: crate::types::EqBandFrequencies::default(),
+            volume_match: false,
+            source_lufs_integrated: None,
+            input_gain_db: 0.0,
+            output_gain_db: 0.0,
+            delivery_profile: crate::types::DeliveryProfile::Custom,
+            album: None,
+            advanced: Default::default(),
+        }
+    }
+
+    /// `perf-4`. The stage capture (EQ and dynamics on two threads when one
+    /// is free) and the two readings the search starts from (read side by
+    /// side, the detector scan split across the budget) are, to the bit,
+    /// the one-thread capture and readings the search used before.
+    #[test]
+    fn the_stage_capture_and_its_readings_are_exact_on_any_budget() {
+        let (rate, ch) = (48_000_u32, 2_usize);
+        // Long enough that the detector scan really splits (four ranges).
+        let frames = 4 * DETECTOR_MIN_FRAMES_PER_WORKER + 12_345;
+        let mut seed = 0x2545_f491_u32;
+        let samples: Vec<f32> = (0..frames * ch)
+            .map(|i| {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                let noise = (seed >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0;
+                let t = (i / ch) as f32 / rate as f32;
+                0.25 * noise
+                    + 0.5 * (std::f32::consts::TAU * 110.0 * t).sin()
+                    + if i % 40_009 == 0 { 0.9 } else { 0.0 }
+            })
+            .collect();
+        let settings = capture_test_settings();
+
+        // One thread, frame by frame.
+        let mut chain = MasteringChain::new(rate, ch, &settings);
+        let lookahead = chain.latency_frames();
+        let mut reference = samples.clone();
+        reference.resize((frames + lookahead) * ch, 0.0);
+        for frame in reference.chunks_exact_mut(ch) {
+            chain.process_stages_inplace(frame);
+        }
+        let reference_lufs =
+            crate::engine::measure_integrated_lufs(&reference[..frames * ch], rate, ch as u16)
+                .unwrap();
+        let reference_level = Limiter::detector_level(&reference, ch);
+        assert!(reference_lufs.is_finite() && reference_level > 0.0);
+
+        let mut chain = MasteringChain::new(rate, ch, &settings);
+        let reported = std::cell::RefCell::new(Vec::new());
+        let stage = capture_stages(&mut chain, &samples, ch, None, &|f| {
+            reported.borrow_mut().push(f)
+        })
+        .unwrap();
+        assert_eq!((stage.frames, stage.lookahead), (frames, lookahead));
+        assert!(stage
+            .pre
+            .iter()
+            .zip(&reference)
+            .all(|(a, b)| a.to_bits() == b.to_bits()));
+        assert_eq!(stage.pre.len(), reference.len());
+        // The bar: never back, ends at the capture's share.
+        let reported = reported.into_inner();
+        assert!(reported.windows(2).all(|w| w[1] >= w[0]));
+        assert_eq!(reported.last(), Some(&CAPTURE_PROGRESS));
+
+        for budget in [1, 2, 3, 4, 9] {
+            let _pinned = crate::peak_meter::PinnedRangeBudget::pin(budget);
+            assert_eq!(
+                detector_level_on_budget(&stage.pre, ch).to_bits(),
+                reference_level.to_bits(),
+                "budget {budget}"
+            );
+            let (lufs, level) = stage_readings(&stage, rate, ch as u16);
+            assert_eq!(lufs.to_bits(), reference_lufs.to_bits(), "budget {budget}");
+            assert_eq!(
+                level.to_bits(),
+                reference_level.to_bits(),
+                "budget {budget}"
+            );
+        }
+    }
+
+    /// `perf-4`. What the search keeps while it goes on: the pass a
+    /// peak-check stop would deliver at that moment, one delivery at most,
+    /// and it hands back only the pass asked for.
+    #[test]
+    fn the_search_keeps_the_pass_a_peak_check_stop_would_deliver() {
+        let pass = |tag: f32, len: usize| {
+            (
+                vec![tag; len],
+                ProtectedPcm {
+                    gain_lin: 1.0,
+                    lufs: tag,
+                    lra: 0.0,
+                    true_peak_dbtp: -1.0,
+                    peak_upper: 0.5,
+                    interval_db: 0.0,
+                    used_fresh_meter: false,
+                },
+            )
+        };
+        let offer = |kept: &mut KeptDelivery, choice: usize, index: usize, len: usize| {
+            let (audio, measured) = pass(index as f32, len);
+            kept.offer(choice, index, audio, measured);
+        };
+        let which = |kept: &KeptDelivery| kept.pass.as_ref().map(|(index, _, _)| *index);
+
+        // Pass 0 is the choice and stays the choice while later passes come.
+        let mut kept = KeptDelivery::new(1 << 20);
+        offer(&mut kept, 0, 0, 8);
+        offer(&mut kept, 0, 1, 8);
+        offer(&mut kept, 0, 2, 8);
+        assert_eq!(which(&kept), Some(0));
+        // The stop delivers pass 0: its own audio and measurement.
+        let (audio, measured) = kept.take(0).expect("the kept pass");
+        assert_eq!((audio, measured.lufs), (vec![0.0; 8], 0.0));
+        assert_eq!(which(&kept), None);
+
+        // A louder pass becomes the choice: it replaces the one kept.
+        let mut kept = KeptDelivery::new(1 << 20);
+        offer(&mut kept, 0, 0, 8);
+        offer(&mut kept, 1, 1, 8);
+        assert_eq!(which(&kept), Some(1));
+        // The choice is a pass that was not kept (it left with an earlier
+        // offer): the most recent pass is kept instead, and a stop that
+        // delivers any other pass gets nothing, so it renders that pass.
+        offer(&mut kept, 0, 2, 8);
+        assert_eq!(which(&kept), Some(2));
+        assert!(kept.take(0).is_none(), "never another pass's audio");
+        assert_eq!(which(&kept), None);
+
+        // Over the limit: not kept, and what was kept goes too, so the
+        // memory held never exceeds one delivery within the limit.
+        let mut kept = KeptDelivery::new(8 * std::mem::size_of::<f32>());
+        offer(&mut kept, 0, 0, 8);
+        assert_eq!(which(&kept), Some(0));
+        offer(&mut kept, 1, 1, 9);
+        assert_eq!(which(&kept), None);
+        // With no room at all nothing is ever kept (the old behaviour).
+        let mut kept = KeptDelivery::new(0);
+        offer(&mut kept, 0, 0, 1);
+        assert_eq!(which(&kept), None);
+        assert!(kept.take(0).is_none());
+    }
+
+    /// A cancelled capture stops between blocks and reports it.
+    #[test]
+    fn a_cancelled_stage_capture_is_an_error() {
+        let settings = capture_test_settings();
+        let mut chain = MasteringChain::new(48_000, 2, &settings);
+        let samples = vec![0.1_f32; 2 * 48_000];
+        let cancel = AtomicBool::new(true);
+        assert!(capture_stages(&mut chain, &samples, 2, Some(&cancel), &|_| {}).is_err());
+    }
 
     /// Slice 8: by construction, a Clean search never tries a drive past its
     /// cap (the clean limit), whatever loudness its passes report. So no peak

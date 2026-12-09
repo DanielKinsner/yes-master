@@ -1524,9 +1524,15 @@ fn reach_target_on_bright_material_has_no_estimate() {
 /// loudness it reports describe that pass, its audio is exactly the chain
 /// built from those gains (rule 9), and audition resolves the same gains
 /// without rendering the pass again.
+///
+/// `perf-4` (2026-12-08): the export delivers that pass from the buffers it
+/// was rendered into, kept while the search went on, instead of rendering it
+/// a second time. A delivery too large to keep is still rendered again.
+/// Both ways give the same audio, measurements, history and gains, and both
+/// equal the rule 9 chain.
 #[test]
 fn a_peak_check_stop_delivers_its_best_pass() {
-    use crate::gain_staging::{render_export, DriveStop, NO_PROGRESS_LOUDNESS_LU};
+    use crate::gain_staging::{render_export, render_keeping, DriveStop, NO_PROGRESS_LOUDNESS_LU};
     let pcm = music_like();
     let target = -6.0;
     let settings = switched_on(target, LoudnessPriority::ReachTarget);
@@ -1535,6 +1541,26 @@ fn a_peak_check_stop_delivers_its_best_pass() {
     export.volume_match = false;
     let rate = encoding.delivery_rate(export.effective_sample_rate(pcm.sample_rate));
     let bits = encoding.delivery_bits(export.effective_bit_depth());
+
+    // The same export with nothing kept: the delivered pass is rendered
+    // once more, as every one was before `perf-4`.
+    let mut export_twice = export.clone();
+    let trace_twice = std::cell::RefCell::new(Vec::new());
+    let rendered_twice = render_keeping(
+        &pcm.samples,
+        pcm.sample_rate,
+        pcm.channels,
+        &mut export_twice,
+        None,
+        rate,
+        bits,
+        0,
+        None,
+        &|f| trace_twice.borrow_mut().push(f),
+    )
+    .unwrap()
+    .expect("active");
+
     let trace = std::cell::RefCell::new(Vec::new());
     let outcome = render_export(
         &pcm.samples,
@@ -1549,14 +1575,48 @@ fn a_peak_check_stop_delivers_its_best_pass() {
     .unwrap()
     .expect("active");
     assert_eq!(outcome.stop, DriveStop::PeakCheck);
-    // The progress bar keeps moving through the render of the delivered
-    // pass, below 100% until it ends.
+    // Kept or rendered again: the same file, numbers and search.
+    assert_eq!(rendered_twice.samples.len(), outcome.samples.len());
+    assert!(rendered_twice
+        .samples
+        .iter()
+        .zip(&outcome.samples)
+        .all(|(a, b)| a.to_bits() == b.to_bits()));
+    let facts = |m: &crate::output_protection::ProtectedPcm| {
+        (
+            m.gain_lin.to_bits(),
+            m.lufs.to_bits(),
+            m.lra.to_bits(),
+            m.true_peak_dbtp.to_bits(),
+            m.peak_upper.to_bits(),
+            m.interval_db.to_bits(),
+            m.used_fresh_meter,
+        )
+    };
+    assert_eq!(facts(&rendered_twice.measured), facts(&outcome.measured));
+    assert_eq!(rendered_twice.history, outcome.history);
+    assert_eq!(
+        (rendered_twice.stop, rendered_twice.delivered_pass),
+        (outcome.stop, outcome.delivered_pass)
+    );
+    assert_eq!(
+        export_twice.advanced.gain_staging_resolved,
+        export.advanced.gain_staging_resolved
+    );
+    // The bar never goes back and ends at 100%. With the pass kept nothing
+    // is rendered after the search, so the bar goes straight to the end;
+    // rendered again, the bar keeps moving through that render.
+    let searched = 0.4 + 0.6 / 9.0 * outcome.passes as f32;
+    let after_the_search = |trace: &[f32]| trace.iter().any(|&f| f > searched + 1e-4 && f < 1.0);
     let trace = trace.into_inner();
     assert!(trace.windows(2).all(|w| w[1] >= w[0]), "monotonic");
     assert_eq!(trace.last(), Some(&1.0));
-    let searched = 0.4 + 0.6 / 9.0 * outcome.passes as f32;
+    assert!(!after_the_search(&trace), "nothing is rendered again");
+    let trace_twice = trace_twice.into_inner();
+    assert!(trace_twice.windows(2).all(|w| w[1] >= w[0]), "monotonic");
+    assert_eq!(trace_twice.last(), Some(&1.0));
     assert!(
-        trace.iter().any(|&f| f > searched + 1e-4 && f < 1.0),
+        after_the_search(&trace_twice),
         "the extra render moves the bar"
     );
     let passes = &outcome.history;
