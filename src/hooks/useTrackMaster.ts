@@ -3766,32 +3766,94 @@ export function useTrackMaster() {
   // real failure for these settings (the file moved, would not decode or
   // resolve): the line then says there is no usable measurement (V10), never
   // the previous settings' numbers, and the next settings change tries again.
+  //
+  // The line's request and the live chain share one worker ticket (the
+  // 2026-12-08 review's `perf-3`). While the live chain is working on this
+  // song (its line reads measuring or refining) no request is sent from
+  // here: it would ask for the answer the live chain is about to report, and
+  // could take the ticket ahead of the sound. Once the live line has settled,
+  // or there is none (Original, stopped, not loaded), the line is asked for
+  // as before; settled, that is a read of the shared cache, which needs no
+  // ticket. A request already running for the very same question is left to
+  // finish when the live chain takes over: its answer goes into the cache
+  // the live chain reads, and stopping it would only start that work again.
+  const liveGainStaging =
+    autoGainStagingLive &&
+    selectedTrackId !== null &&
+    autoGainStagingLive.track_id === selectedTrackId &&
+    loadedTrackId === selectedTrackId
+      ? autoGainStagingLive.readout
+      : null;
+  const liveGainStagingBusy =
+    liveGainStaging !== null &&
+    (liveGainStaging.state === "measuring" || liveGainStaging.state === "estimated");
+  const readoutQuestion = [selectedTrack?.id, selectedTrack?.path, selectedAnalysis, selectedSettings, mode, previewEncoding];
+  const readoutQuestionRef = useRef(readoutQuestion);
+  readoutQuestionRef.current = readoutQuestion;
+  // The request the engine is answering now, and the question it was sent for.
+  const readoutInFlightRef = useRef<{ requestId: string; asked: unknown[] } | null>(null);
+  // The question the stored answer (`autoGainStagingReadout`) belongs to.
+  const readoutAnsweredRef = useRef<unknown[] | null>(null);
+  if (autoGainStagingReadout === null) readoutAnsweredRef.current = null;
   useEffect(() => {
+    const question = readoutQuestionRef.current;
+    const inFlight = readoutInFlightRef.current;
+    const stillAsked =
+      inFlight !== null && inFlight.asked.every((value, index) => value === question[index]);
+    if (inFlight && !stillAsked) {
+      // Superseded: nobody asks that question now.
+      readoutInFlightRef.current = null;
+      void api.cancelAutoGainStagingReadout?.(inFlight.requestId).catch(() => {});
+    }
     const enabled = selectedSettings?.advanced.auto_gain_staging?.enabled === true;
     if (!enabled || !selectedTrack || !selectedAnalysis || !api.autoGainStagingReadout) {
       setAutoGainStagingMeasuring(false);
       return;
     }
-    let active = true;
+    // Already answered (the live chain went busy and settled again without
+    // the question changing): the answer stands, as it did before `perf-3`.
+    const answered = readoutAnsweredRef.current;
+    if (answered && answered.every((value, index) => value === question[index])) {
+      setAutoGainStagingMeasuring(false);
+      return;
+    }
+    // Unanswered from here on. The flag stays up while the live chain is
+    // busy too, so the previous settings' answer is never shown for a frame
+    // when the live line goes away mid-measurement.
+    setAutoGainStagingMeasuring(true);
+    if (stillAsked || liveGainStagingBusy) return;
     const trackId = selectedTrack.id;
     const requestId = `gain-staging-${Date.now()}-${Math.random()}`;
-    setAutoGainStagingMeasuring(true);
     const timer = setTimeout(() => {
+      readoutInFlightRef.current = { requestId, asked: question };
+      const current = () => readoutInFlightRef.current?.requestId === requestId;
       void api.autoGainStagingReadout(requestId, trackId, selectedTrack.path, selectedSettings, mode === "album", ...previewEncodingArgs(previewEncoding))
-        .then((readout) => { if (active) setAutoGainStagingReadout({ trackId, readout }); })
+        .then((readout) => {
+          if (!current()) return;
+          // `null`: the engine dropped the request as superseded. Not an answer.
+          if (readout) readoutAnsweredRef.current = question;
+          setAutoGainStagingReadout({ trackId, readout });
+        })
         .catch((err) => {
-          if (!active) return;
+          if (!current()) return;
           console.warn("Auto gain staging readout failed", err);
+          readoutAnsweredRef.current = question;
           setAutoGainStagingReadout({ trackId, readout: { state: "unusable" } });
         })
-        .finally(() => { if (active) setAutoGainStagingMeasuring(false); });
+        .finally(() => {
+          if (!current()) return;
+          readoutInFlightRef.current = null;
+          setAutoGainStagingMeasuring(false);
+        });
     }, 180);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-      void api.cancelAutoGainStagingReadout?.(requestId).catch(() => {});
-    };
-  },[selectedTrack?.id,selectedTrack?.path,selectedAnalysis,selectedSettings,mode,previewEncoding]);
+    return () => clearTimeout(timer);
+  },[selectedTrack?.id,selectedTrack?.path,selectedAnalysis,selectedSettings,mode,previewEncoding,liveGainStagingBusy]);
+  // Leaving the screen stops a request still running.
+  useEffect(() => () => {
+    const inFlight = readoutInFlightRef.current;
+    readoutInFlightRef.current = null;
+    if (inFlight) void api.cancelAutoGainStagingReadout?.(inFlight.requestId).catch(() => {});
+  }, []);
 
   const clearError = useCallback(() => setError(null), []);
   const clearProjectFeedback = useCallback(() => setProjectFeedback(null), []);
@@ -4197,13 +4259,6 @@ export function useTrackMaster() {
 
   // The loaded Mastered song's live line wins: it is what the audio plays
   // now, `Measuring` while the chain holds pending gains (rule 8).
-  const liveGainStaging =
-    autoGainStagingLive &&
-    selectedTrackId !== null &&
-    autoGainStagingLive.track_id === selectedTrackId &&
-    loadedTrackId === selectedTrackId
-      ? autoGainStagingLive.readout
-      : null;
   const autoGainStaging: AutoGainStagingView = autoGainStagingView({
     settings: selectedSettings,
     readout:

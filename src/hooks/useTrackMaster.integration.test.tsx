@@ -6051,15 +6051,15 @@ describe("Auto gain staging (plan Slices 5 and 6)", () => {
     expect(harness.current().autoGainStaging.state).toBe("measuring");
     expect(harness.current().autoGainStaging.pending).toBe(true);
 
-    // Slice 8: the estimate plays first, with its numbers and refining…,
-    // even while the readout command is still in flight.
-    const slow = deferred<AutoGainStagingReadout | null>();
-    mocks.api.autoGainStagingReadout.mockReturnValueOnce(slow.promise);
+    // While the live chain is busy on this song, an edit sends no request of
+    // its own (perf-3): the live chain resolves the edit and reports the line.
     const callsBefore = mocks.api.autoGainStagingReadout.mock.calls.length;
     await act(async () => harness.current().setLoudnessPriority("reach_target"));
-    await waitFor(() =>
-      expect(mocks.api.autoGainStagingReadout.mock.calls.length).toBe(callsBefore + 1),
-    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 260));
+    });
+    expect(mocks.api.autoGainStagingReadout.mock.calls.length).toBe(callsBefore);
+    // Slice 8: the estimate plays first, with its numbers and refining….
     await act(async () => {
       statusHandler?.({
         track_id: track.id,
@@ -6070,20 +6070,167 @@ describe("Auto gain staging (plan Slices 5 and 6)", () => {
     expect(harness.current().autoGainStaging.line).toBe(
       "Level in −3.3 dB · limiter drive +1.4 dB · limiting up to 2.0 dB · refining…",
     );
-    await act(async () => { slow.resolve(settled()); });
+    expect(mocks.api.autoGainStagingReadout.mock.calls.length).toBe(callsBefore);
 
+    // Settled: the line is asked for now. The engine reads the answer from
+    // the cache it shares with the live chain; it is what shows when the
+    // live line goes away.
     await act(async () => {
       statusHandler?.({ track_id: track.id, readout: settled({ limiter_drive_db: 0, limiter_load_db: 0, level_in_db: -3.3 }) });
     });
     expect(harness.current().autoGainStaging.line).toBe(
       "Level in −3.3 dB · limiter drive 0.0 dB · no limiting needed.",
     );
-    // Another song's line never paints this one.
+    await waitFor(() =>
+      expect(mocks.api.autoGainStagingReadout.mock.calls.length).toBe(callsBefore + 1),
+    );
+    expect(mocks.api.autoGainStagingReadout.mock.calls.at(-1)?.[3].advanced.auto_gain_staging).toEqual({
+      enabled: true,
+      priority: "reach_target",
+    });
     await act(async () => {
-      statusHandler?.({ track_id: "other" as TrackId, readout: { state: "measuring" } });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    // Another song's line never paints this one: this song's own answer shows.
+    await act(async () => {
+      statusHandler?.({ track_id: "other" as TrackId, readout: { state: "unusable" } });
     });
     expect(harness.current().autoGainStaging.state).toBe("limiting");
     await act(async () => harness.root.unmount());
+  });
+
+  // The 2026-12-08 review's `perf-3`: the line's own request and the live
+  // chain share one worker ticket, so the request stands down while the live
+  // line reports.
+  describe("the line's request and the live line (perf-3)", () => {
+    const loadedTick = (trackId: string) => ({
+      track_id: trackId, position_sec: 3, is_playing: true, is_loaded: true,
+      peak_dbfs: -6, peak_left_dbfs: -6, peak_right_dbfs: -6,
+      gr_low_db: -120, gr_mid_db: -120, gr_high_db: -120,
+      lufs_momentary: -10, lufs_integrated: -10, spectrum_db: [-120],
+    });
+
+    async function switchedOn(id: string) {
+      let playbackHandler: ((tick: unknown) => void) | undefined;
+      mocks.onPlaybackTick.mockImplementation((handler: (tick: unknown) => void) => {
+        playbackHandler = handler;
+        return Promise.resolve(() => {});
+      });
+      let statusHandler: ((status: AutoGainStagingStatus) => void) | undefined;
+      mocks.api.onAutoGainStagingStatus.mockImplementation(
+        (handler: (status: AutoGainStagingStatus) => void) => {
+          statusHandler = handler;
+          return Promise.resolve(() => {});
+        },
+      );
+      const track = makeTrack(id, `/in/${id}.wav`);
+      mocks.api.importTracks.mockResolvedValueOnce([track]);
+      const harness = await renderHookHarness();
+      await act(async () => { await harness.current().importFiles([track.path]); });
+      await waitFor(() => expect(statusHandler).toBeDefined());
+      return {
+        harness,
+        track,
+        load: () => act(async () => playbackHandler?.(loadedTick(track.id))),
+        live: (readout: AutoGainStagingReadout | null) =>
+          act(async () => statusHandler?.({ track_id: track.id, readout })),
+      };
+    }
+
+    it("lets a request in flight finish when the live chain takes over for the same settings", async () => {
+      const { harness, load, live } = await switchedOn("ags-takeover");
+      const inFlight = deferred<AutoGainStagingReadout | null>();
+      mocks.api.autoGainStagingReadout.mockReturnValueOnce(inFlight.promise);
+      await act(async () => harness.current().toggleAutoGainStaging());
+      await waitFor(() => expect(mocks.api.autoGainStagingReadout).toHaveBeenCalledTimes(1));
+      const requestId = mocks.api.autoGainStagingReadout.mock.calls[0][0];
+
+      // Mastered starts playing the song: the live line reports Measuring.
+      await load();
+      await live({ state: "measuring" });
+      expect(harness.current().autoGainStaging.state).toBe("measuring");
+      // The same question is still being answered: not cancelled, not asked again.
+      expect(mocks.api.cancelAutoGainStagingReadout).not.toHaveBeenCalledWith(requestId);
+      expect(mocks.api.autoGainStagingReadout).toHaveBeenCalledTimes(1);
+
+      // Its answer is this question's answer. The live chain reads the same
+      // cache and settles; nothing is asked twice, and the answer shows the
+      // moment the live line goes away (Original).
+      await act(async () => { inFlight.resolve(settled({ level_in_db: 0.7 })); });
+      await live(settled({ level_in_db: 0.7 }));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 260));
+      });
+      expect(mocks.api.autoGainStagingReadout).toHaveBeenCalledTimes(1);
+      await live(null);
+      expect(harness.current().autoGainStaging.line).toBe(
+        "Level in +0.7 dB · limiter drive +4.5 dB · limiting up to 3.1 dB.",
+      );
+      await act(async () => harness.root.unmount());
+    });
+
+    it("stops a request in flight once the settings change under a busy live chain", async () => {
+      const { harness, load, live } = await switchedOn("ags-superseded");
+      const inFlight = deferred<AutoGainStagingReadout | null>();
+      mocks.api.autoGainStagingReadout.mockReturnValueOnce(inFlight.promise);
+      await act(async () => harness.current().toggleAutoGainStaging());
+      await waitFor(() => expect(mocks.api.autoGainStagingReadout).toHaveBeenCalledTimes(1));
+      const requestId = mocks.api.autoGainStagingReadout.mock.calls[0][0];
+      await load();
+      await live({ state: "measuring" });
+
+      // That request answers a question nobody asks now, and it holds the
+      // one worker ticket the live chain needs for the new settings.
+      await act(async () => harness.current().setLoudnessPriority("reach_target"));
+      expect(mocks.api.cancelAutoGainStagingReadout).toHaveBeenCalledWith(requestId);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 260));
+      });
+      expect(mocks.api.autoGainStagingReadout).toHaveBeenCalledTimes(1);
+      // Its late answer is not this question's answer.
+      await act(async () => { inFlight.resolve(settled({ level_in_db: 9.9 })); });
+      await live(null);
+      expect(harness.current().autoGainStaging.state).toBe("measuring");
+      expect(harness.current().autoGainStaging.line).not.toContain("+9.9");
+      await act(async () => harness.root.unmount());
+    });
+
+    it("asks for the line when the live line goes away mid-measurement, never showing the old numbers", async () => {
+      const { harness, load, live } = await switchedOn("ags-back-to-original");
+      mocks.api.autoGainStagingReadout.mockResolvedValue(settled());
+      await act(async () => harness.current().toggleAutoGainStaging());
+      await waitFor(() => expect(harness.current().autoGainStaging.state).toBe("limiting"));
+      await load();
+      await live(settled({ level_in_db: 1.0 }));
+      expect(harness.current().autoGainStaging.line).toContain("Level in +1.0 dB");
+
+      // An edit; the live chain goes to work on it. No request from here.
+      const calls = mocks.api.autoGainStagingReadout.mock.calls.length;
+      const answer = deferred<AutoGainStagingReadout | null>();
+      mocks.api.autoGainStagingReadout.mockReturnValueOnce(answer.promise);
+      await act(async () => {
+        harness.current().setLoudnessPriority("reach_target");
+      });
+      await live({ state: "measuring" });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 260));
+      });
+      expect(mocks.api.autoGainStagingReadout.mock.calls.length).toBe(calls);
+
+      // Original before it settled: no live chain, so no live line. The line
+      // reads Measuring at once (not the previous settings' numbers) and is
+      // asked for.
+      await live(null);
+      expect(harness.current().autoGainStaging.state).toBe("measuring");
+      await waitFor(() =>
+        expect(mocks.api.autoGainStagingReadout.mock.calls.length).toBe(calls + 1),
+      );
+      await act(async () => { answer.resolve(settled({ level_in_db: 2.5 })); });
+      await waitFor(() =>
+        expect(harness.current().autoGainStaging.line).toContain("Level in +2.5 dB"),
+      );
+      await act(async () => harness.root.unmount());
+    });
   });
 
   it("is disabled in Album mode and the switch does nothing there", async () => {
