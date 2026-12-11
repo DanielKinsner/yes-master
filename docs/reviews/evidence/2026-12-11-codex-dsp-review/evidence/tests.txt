@@ -1,0 +1,124 @@
+PUBLIC TAG ENGINE · e22a63f (built from 4ff5990)
+tests\album_render.rs
+test album_render_output_is_byte_identical_with_volume_match_on_or_off ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.07s
+tests\audio_invariants.rs
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.48s
+tests\export_volume_match.rs
+test track_export_is_identical_with_volume_match_on_or_off ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+tests\filter_precision.rs
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.92s
+tests\landing_matrix.rs
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.90s
+tests\realtime_meter.rs
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.83s
+tests\track_master_e2e.rs
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.56s
+
+MAIN · 37fcbae
+tests\album_render.rs
+test album_render_output_is_byte_identical_with_volume_match_on_or_off ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.97s
+tests\audio_invariants.rs
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.14s
+tests\contracts.rs
+Fixture file: Doors Open.wav
+test mastering_render_processes_real_fixture_if_present ... ok
+test phase_12_1_real_fixture_metering_snapshot ... ok
+test result: ok. 54 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.76s
+tests\eq_response_parity.rs
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+tests\export_cancellation.rs
+test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.63s
+tests\export_volume_match.rs
+test track_export_is_identical_with_volume_match_on_or_off ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+tests\filter_precision.rs
+tests\landing_matrix.rs
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.65s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.32s
+tests\realtime_meter.rs
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.70s
+tests\smart_match_chain.rs
+test moved_band_frequencies_never_give_the_wrong_sign ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.50s
+tests\smart_match_readout.rs
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.18s
+tests\source_rebounce.rs
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+tests\track_master_e2e.rs
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+MP3 · a211cd8
+tests\mp3_export.rs
+test mp3_master_encodes_the_same_processed_float_pcm_and_measures_delivered_bytes ... ok
+test album_mp3_preserves_sequence_overrides_gaps_and_uses_one_encode_for_continuous_audio ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.28s
+
+FOLLOW-UPS · 7b454e2 · First five completed suites only
+unittests src\lib.rs
+Analysis exactness fixture file: Doors Open.wav
+Welch exactness fixture file: Doors Open.wav
+test audio::gain_staging_live::tests::the_first_switch_on_changes_nothing_until_a_verified_result ... ok
+test audio::gain_staging_live::tests::a_lossy_exports_receipt_is_judged_on_the_delivered_loudness ... ok
+test dsp::tests::limiter_output_and_state_match_the_reference_scan_exactly ... ok
+test dsp::tests::dynamics_stage_matches_the_original_stage_exactly ... ok
+test audio::gain_staging_live::tests::the_estimate_is_the_same_at_every_worker_budget ... ok
+test dsp::tests::offline_threaded_render_matches_process_interleaved_exactly ... ok
+test audio::gain_staging_live::tests::an_export_reuses_auditions_resolution_and_writes_the_same_file ... ok
+test result: ok. 626 passed; 0 failed; 44 ignored; 0 measured; 0 filtered out; finished in 44.39s
+tests\album_render.rs
+test album_render_output_is_byte_identical_with_volume_match_on_or_off ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.00s
+tests\audio_invariants.rs
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.24s
+tests\auto_gain_staging.rs
+test reach_target_delivers_its_best_pass_on_the_bright_song has been running for over 60 seconds
+full song at -9: pass 1 drive +2.91 dB, limiting 4.72 dB, -12.50 LUFS
+full song at -9: pass 2 drive +6.42 dB, limiting 8.22 dB, -11.72 LUFS
+full song at -9: pass 3 drive +12.42 dB, limiting 14.22 dB, -11.59 LUFS (delivered)
+full song at -9: pass 4 drive +18.42 dB, limiting 20.22 dB, -11.77 LUFS
+full song at -9: PeakCheck, delivered -11.59 LUFS; Clean -12.19 LUFS (CleanLimit)
+test reach_target_delivers_its_best_pass_on_the_bright_song ... ok
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 79.49s
+tests\contracts.rs
+Fixture file: Doors Open.wav
+test mastering_render_processes_real_fixture_if_present ... ok
+test phase_12_1_real_fixture_metering_snapshot ... ok
+test result: ok. 54 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.05s
+
+FOLLOW-UPS · 7b454e2 · Remaining suites
+tests\smart_match_readout.rs
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.24s
+tests\source_rebounce.rs
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.65s
+tests\track_master_e2e.rs
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+FOLLOW-UPS · 7b454e2 · Serial rerun and additional suites
+tests\eq_response_parity.rs
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+tests\export_cancellation.rs
+test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.60s
+tests\export_volume_match.rs
+test track_export_is_identical_with_volume_match_on_or_off ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+tests\filter_precision.rs
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.67s
+tests\landing_matrix.rs
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.41s
+tests\realtime_meter.rs
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.73s
+tests\smart_match_chain.rs
+test moved_band_frequencies_never_give_the_wrong_sign ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.51s
+
+FRONTEND · 37fcbae
+Test Files  6 passed (6)
+Tests  307 passed (307)
+
+FRONTEND · 7b454e2
+Test Files  7 passed (7)
+Tests  314 passed (314)
+

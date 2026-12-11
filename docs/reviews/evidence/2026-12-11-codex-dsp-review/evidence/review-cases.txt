@@ -1,0 +1,53 @@
+  it("review queued playback during focus reanalysis", async () => {
+    const { harness, track, tick } = await importOne("race");
+    await act(async () => {await harness.current().togglePlay()});
+    await tick(tickFor(track.id, 42, false));
+    mocks.api.playTrack.mockClear();
+    const answer=deferred<AnalysisResult[]>();
+    mocks.api.changedSources.mockResolvedValueOnce([track.id]);
+    mocks.api.analyzeTracks.mockReturnValueOnce(answer.promise);
+    await windowBecomesActive();
+    await waitFor(()=>expect(mocks.api.analyzeTracks).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      const play=harness.current().togglePlay();
+      answer.resolve([bounced(track.id)]);
+      await play;
+    });
+    console.log("review focus + Play", {screen:harness.current().selectedAnalysis?.lufs_integrated,resume:mocks.api.resumePlayback.mock.calls.length,reload:mocks.api.playTrack.mock.calls.length});
+    await act(async()=>harness.root.unmount());
+    expect(mocks.api.resumePlayback).not.toHaveBeenCalled();
+    expect(mocks.api.playTrack).toHaveBeenCalledWith(track.id,track.path,42);
+  });
+  it("review focus during export dialog", async () => {
+    const {harness,track}=await importOne("export-race");
+    const save=deferred<string>();
+    mocks.save.mockReturnValueOnce(save.promise);
+    mocks.api.renderTrackMaster.mockResolvedValue(makeRenderJob("C:/out/master.wav"));
+    mocks.api.runExportChecks.mockResolvedValue([]);
+    let job;
+    await act(async()=>{job=harness.current().exportMaster()});
+    await waitFor(()=>expect(mocks.save).toHaveBeenCalled());
+    bounceOver(track);
+    await windowBecomesActive();
+    await waitFor(()=>expect(harness.current().selectedAnalysis?.lufs_integrated).toBe(-9));
+    await act(async()=>{save.resolve("C:/out/master.wav");await job});
+    const receipt=harness.current().lastExportReceipt?.analysis.lufs_integrated;
+    console.log("review focus + export", {screen:harness.current().selectedAnalysis?.lufs_integrated,checks:mocks.api.runExportChecks.mock.calls[0]?.[1].lufs_integrated,receipt});
+    await act(async()=>harness.root.unmount());
+    expect(receipt).toBe(-9);
+  });
+  it("review shortened bounce at new EOF",async()=>{
+    const {harness,track,tick}=await importOne("shortened");
+    bounceOver(track);
+    mocks.api.prepareWaveform.mockResolvedValue({track_id:track.id,channels:[[0.1]],total_samples:1440000,samples_per_pixel:1200,sample_rate:48000});
+    await windowBecomesActive();
+    await waitFor(()=>expect(harness.current().selectedAnalysis?.lufs_integrated).toBe(-9));
+    await act(async()=>{await harness.current().togglePlay()});
+    await tick(tickFor(track.id,30,false));
+    mocks.api.playTrack.mockClear();
+    await act(async()=>{await harness.current().togglePlay()});
+    console.log("review EOF", {duration:harness.current().selectedTrack?.duration_seconds,resume:mocks.api.resumePlayback.mock.calls.length,reload:mocks.api.playTrack.mock.calls.length});
+    await act(async()=>harness.root.unmount());
+    expect(mocks.api.playTrack).toHaveBeenCalledWith(track.id,track.path,0);
+  });
+

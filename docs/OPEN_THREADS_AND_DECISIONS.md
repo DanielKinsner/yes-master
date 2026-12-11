@@ -1,5 +1,76 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-12-11 — The smart features are on `main`; Codex's DSP review held
+> 0.9.5 for four fixes, which are on a branch with version 0.9.5. Not
+> merged, no release, no deployment.**
+>
+> - **The merge.** Pull request #67 (the smart features and their fix set)
+>   was merged by fast-forward: `main` is `37fcbae`, the commit all 11
+>   checks passed on. The owner on the installed fix-set build `71e4b1f`
+>   that day: "i hand tested it and everything is smooth and sounds great".
+>   His word for the merge was the earlier "Yes, merge both".
+> - **Codex's review** ([note, verdicts and the fixes](reviews/2026-12-11-codex-dsp-review.md);
+>   its report is kept in `reviews/evidence/2026-12-11-codex-dsp-review/`).
+>   Seven findings, each read against the code by the release session: all
+>   real. Offered A (fix findings 1, 2, 3 and 5, then ship), B (2, 3 and 5
+>   only) or C (ship as is), the owner answered **"Yes, fix all four"**.
+> - **Finding 1, playback above full scale when cached gains swap in**
+>   (`17acc5c`). A live edit's chain inherits the prior chain's state and
+>   applied its gains after the limiter at once, so audio stored at the old
+>   level left through the new landing gain. Two stores: the limiter's
+>   lookahead (named by the review) and the filter and follower memory
+>   ahead of it (found by the test: +15 to +25 dB with the first alone
+>   fixed). Now each frame in the lookahead leaves with the gains it entered
+>   under, and inherited memory is rescaled on an input gain change. Only a
+>   chain that inherited runs either; an offline render never does. Test
+>   through the production Mastered route, 48 cases at three rates: peak
+>   after an edit at most +0.08 dB over the steady renders (was up to
+>   +25 dB). Public 0.9.4 has the same defect on a large input gain step
+>   with `Preview LUFS` on.
+> - **Findings 2, 3 and 5, a re-bounce found by one check and missed by a
+>   caller that was waiting** (`1d920b8`). Play pressed while the
+>   window-focus check analysed resumed the old mix; an export or album
+>   whose dialog was open reported and planned from the old analysis; a
+>   bounce of another length kept the old duration, rate and channels. The
+>   checks now keep a version per song outside React state, every load
+>   records the version it read, and the check asks the engine for a
+>   changed file's length and format. Eight new tests, each failing before.
+> - **Listed, not in 0.9.5:** finding 4 (Smart Match's direction can
+>   reverse when two EQ bands are dragged almost onto each other; it
+>   sharpens V4), finding 6 (a replacement that keeps its timestamp),
+>   finding 7 (the tonal analysis drops the last partial window, in every
+>   release; changing it moves every analysis, an owner decision).
+> - **Version 0.9.5** (`85890b2`, the nine files) and the captures
+>   (`a471d5b`: 583 pixels differ in the Standard capture, the other two
+>   byte-identical; the Album capture's state depends on timing and one
+>   take was discarded). The try-it engine was rebuilt for the `dsp.rs`
+>   change (`bed9f77`).
+> - **Local checks on `a471d5b`, office PC, Rust 1.100.0.**
+>   `npm run verify:landing-assets`: passed. `npm test`: 105 files, 1,287
+>   tests. `npm run verify:headless`: passed (landing suite, 100 app
+>   checks). `cargo metadata --locked`: exit 0 for the desktop, iPhone and
+>   Android lockfiles. `cargo fmt --check` and `cargo clippy --all-targets
+>   -- -D warnings`: clean. `cargo test`: 56 programs, 934 passed, 0
+>   failed. Bridge suites: Android 26 passed, iPhone 46 passed.
+> - **Rendered audio is unchanged.** The export-identity harness on
+>   `a471d5b`, same encoder and private fixtures as the recorded runs: 987
+>   fields, 0 differences against `main` before the smart features
+>   (`export-fe4a076.json`), against the fix set (`export-c64292c.json`)
+>   and against the original baseline; the comparator's controls passed.
+>   Kept as `reviews/evidence/2026-12-11-release-095/export-a471d5b.json`.
+> - **Not checked:** the fixes in the installed app, anything by ear, a
+>   physical output, real songs through finding 1's test, anything on a Mac.
+>   CI has not run on these commits.
+> - **The follow-ups restarted the same day**, on the owner's "yes you can
+>   restart on it." and, for the decision brief on branch
+>   `claude/loving-raman-8a1bf0`, "Yes, go" to option A on steps 6 and 7.
+>   Step 8 (the sound questions) is held for this review. Steps 1, 2, 3 and
+>   5 on that branch are its session's report and are not yet checked by
+>   the release session; none of it is in 0.9.5.
+> - **Next:** a pull request for the branch, an unsigned test build of its
+>   head installed on the office PC for the owner's re-test, the merge on
+>   green checks and his pass, then the release run from `main`.
+
 > **2026-12-08 — The 0.9.5 fix set on the smart features is on the branch:
 > the re-bounce fix, the first switch-on level step and two copy lines. Not
 > merged to `main`.** Owner decisions, both 2026-12-08. Asked "Fix the
