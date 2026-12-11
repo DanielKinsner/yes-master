@@ -514,3 +514,14 @@ Executor: an Opus session in worktree `advanced-layout-06d0cc`, branch
   `npm run build`, `npm run verify:landing-assets` (after the recapture it
   asked for) and `npm run verify:headless` (94 checks, 82 before plus the
   six layout scenarios at the two new sizes) pass.
+
+## Amendment after the plan was executed (2026-12-11)
+
+**L4 is replaced** on the owner's decision of 2026-12-11 (the follow-ups'
+decision brief, 6a, option A): the gain staging tabs have a visible heading,
+"If it can't get this loud cleanly:", and read `Stay clean` and `Push to
+target`. The heading takes one small line above the tabs; the tabs' padding
+is tighter and their names do not wrap. Measured at 1360x740: heading 11.5
+px, tabs 14.7 px, and the status line keeps the two lines it has without the
+heading. The headless lane checks that the heading is visible and whole and
+that no tab name wraps, at every layout size.

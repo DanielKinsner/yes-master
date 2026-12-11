@@ -1,22 +1,25 @@
 # YES Master — Open Threads & Owner Decisions
 
-> **2026-12-08 — Follow-ups after the 0.9.5 line: PAUSED on the owner's word
-> (evening of 2026-12-08), with steps 1, 2, 3 and 5 done and proven. Not
-> merged to `main`.** Owner, on what is left of the week's usage: "Let's do
-> your recommendation bro. The follow ups can resume if I'm good to go after
-> my office day. It depends on video editing usage." The resume is on his
-> word, not automatic. Left for the resume: step 4 (the re-time, not
-> taken: its run was stopped for the pause), the owner's answers to
-> [the decision brief](reviews/2026-12-08-followups-decisions.md) (steps 6 to
-> 8), and housekeeping (two unused leftovers the review named,
+> **2026-12-11 — Follow-ups after the 0.9.5 line: RESUMED on the owner's word
+> ("yes you can restart on it."). Steps 1, 2, 3, 5 and 6 are done and
+> proven; step 7 is being built; step 8 is held; step 4 waits for a quiet
+> machine. Not merged to `main`.** Asked "go with option A on steps 6 and 7,
+> and hold the sound questions until Codex's review lands?", the owner
+> answered "Yes, go". The work was paused on the evening of 2026-12-08
+> (owner: "Let's do your recommendation bro. The follow ups can resume if
+> I'm good to go after my office day. It depends on video editing usage.").
+> Still left: step 4 (the re-time), step 7, step 8 once a decision is
+> relayed, and housekeeping (two unused leftovers the review named,
 > `MasteringChain::apply_limiter_drive` and the `.ags-controls` CSS rule,
 > are still in; the research tools are not yet behind a cargo feature; the
 > one version-aware analysis resolver is not written). Owner: "go with A but lets follow up
-> immediately with everything else." The 0.9.5 line is frozen at `f71292e`
-> (pull request #67); these sit after it on `claude/loving-raman-8a1bf0`,
-> each step as its own commits ([running note](reviews/2026-12-08-followups.md)).
-> Steps 1 to 5 change no sound and no wording; steps 6 to 8 wait for owner
-> decisions.
+> immediately with everything else." The 0.9.5 line is on `main` since
+> 2026-12-11 (`37fcbae`, pull request #67, merged after the owner's hand
+> test of build `71e4b1f`: "i hand tested it and everything is smooth and
+> sounds great"); these sit after it on `claude/loving-raman-8a1bf0`, each
+> step as its own commits ([running note](reviews/2026-12-08-followups.md)).
+> No step changes the sound. Steps 1 to 5 change no wording; step 6 changes
+> wording and, in one unusual case, the numbers Smart Match reports.
 >
 > - **Step 1, speed part 1 (`perf-1`, `perf-2`): done** (`d3c188c`,
 >   `dfca0a8`). With Auto gain staging on, an export takes the gains
@@ -68,11 +71,35 @@
 >   being compiled on the other cores) and is not recorded; the clean run
 >   on `eb75e24` was stopped ten minutes in for the pause. The method is in
 >   the running note's hand-over.
-> - **Steps 6 to 8 wait for the owner:** the wording items, two features
->   and the sound questions, with lettered options and a recommendation
->   each, are in
->   [the decision brief](reviews/2026-12-08-followups-decisions.md).
->   Nothing in it is built.
+> - **Step 6, the six wording items: done** (`7dd6b9e`, `f62de90`,
+>   `2a1137b`), at option A on every item of
+>   [the decision brief](reviews/2026-12-08-followups-decisions.md). The
+>   gain staging tabs have a visible heading and read `Stay clean` and
+>   `Push to target`; a search that stops short says so; a `Reach target`
+>   export that limited by more than 6 dB carries an advisory note; Smart
+>   Match's partial notice is plainer, a withheld boost is marked, Standard
+>   says "at half strength"; and the Smart Match numbers are the move the
+>   EQ made (they differ from the decided move only with two EQ bands
+>   dragged onto each other: Mid at 3 kHz delivers 2.24 dB of a 4.0 dB
+>   cut). No audio changes. Engine suite 952 passed; `npm test` 1293;
+>   headless 100 checks; 17 of 17 fault checks caught.
+> - **Two owner questions from step 6, both built as approved meanwhile.**
+>   (1) The heading is on its own line above the tabs, not on the tabs'
+>   line (it does not fit there), and in the deck's shortest wide windows
+>   (1760x820, 1920x820) it gives way to the status line. My
+>   recommendation: keep. (2) The approved export note names the tabs by
+>   their old names ("Reach target limited… Clean stops at 6 dB") while
+>   the tabs now read `Push to target` and `Stay clean`. My
+>   recommendation: change the note to the tab names; not done, because
+>   that is a sentence the owner has not seen. Options are in the running
+>   note, step 6.
+> - **Step 7, two features at option A: under way.** 7a's short plan is
+>   written first, as asked:
+>   [reference loudness](plans/2026-12-11-reference-loudness-plan.md),
+>   with how a project saved by the new build opens in 0.9.5 and 0.9.4.
+> - **Step 8, the sound questions: held,** the A options included, until
+>   the owner's decision is relayed. Reason given: a Codex review of the
+>   DSP code is under way and "we might have changes".
 
 > **2026-12-08 — The 0.9.5 fix set on the smart features is on the branch:
 > the re-bounce fix, the first switch-on level step and two copy lines. Not

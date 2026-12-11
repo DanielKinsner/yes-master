@@ -476,3 +476,119 @@ selector (headless lane); put the two research tools behind a cargo
 feature (needs the phone bridge lanes); one version-aware resolver for the
 analysis read sites that still trust the app's own check. None has a user
 effect.
+
+## Resumed 2026-12-11 on the owner's word
+
+Owner, 2026-12-11: "yes you can restart on it." Asked "go with option A on
+steps 6 and 7, and hold the sound questions until Codex's review lands?", he
+answered "Yes, go". So: step 6 and step 7 at option A on every item; step 8
+is held, its A options included; step 4 (the re-time) waits for a quiet
+machine. The 0.9.5 line (`37fcbae`) is on `main` since the same day; this
+branch already contained it.
+
+## Step 6: wording and small product items. Done.
+
+**Bottom line.** Six places now say more plainly what the two features did.
+No audio changes anywhere: the last item changes numbers on screen and in
+the receipt in one unusual case, and nothing else.
+
+Two things came out differently from what the decision brief said. Both
+are yours to overrule (see "For you to check" below).
+
+**What changed** (all at the option you approved).
+
+- **6a. The gain staging tabs have a visible heading and plain names.**
+  "If it can't get this loud cleanly:" above the tabs, which now read
+  **Stay clean** and **Push to target**. The engine, the receipt and the
+  docs keep the names Clean and Reach target.
+- **6b. A clearer "partial" notice,** "Some bands moved as far as Smart
+  Match allows. Check it by ear.", and a reason for a band that closed
+  nothing: its Closed cell carries a `*`, and under the strip it says "Not
+  boosted: this track has almost nothing there."
+- **6c. Standard says it matches at half strength:** `Matching "Song" at
+  half strength: cleared 1.2 dB of mud.`
+- **6d. A reason when the search stops short:** "Reached -9.6 LUFS of -9.0.
+  This is as close as auto gain staging gets on this song.", in the
+  Advanced line and under the receipt's line.
+- **6e. An advisory note on a heavily limited `Reach target` export:**
+  "Reach target limited this song by up to 9.4 dB to get to -9.0 LUFS.
+  Check it by ear. Clean stops at 6 dB." It appears when that mode limited
+  by more than 6 dB. Advice only; nothing is blocked.
+- **6f. The Smart Match numbers are what the EQ really did.** With two EQ
+  bands dragged onto each other the EQ cannot deliver the whole move.
+  Measured: with Mid dragged to 3 kHz, a decided 4.0 dB midrange cut is
+  delivered as 2.24 dB, and the line, the strip and the receipt now say
+  2.2. With the bands where the Style puts them the numbers are exactly
+  what they were (the whole engine suite passed unchanged before any new
+  test was written).
+
+**For you to check.**
+
+1. **The heading is not on the tabs' own line, and in short wide windows
+   it is not drawn.** The brief said it "sits on the tabs' own line". It
+   cannot: the block is 190 px wide at 1360x740 and the heading alone is
+   136 px. It has its own small line above the tabs. At 1360x740 that
+   costs nothing (measured: the status line keeps its two lines; I made the
+   tabs a little tighter so "Push to target" does not wrap). In the deck's
+   shortest wide sizes (1760x820 and 1920x820 in the checks) it would take
+   the status line's only line, so there it gives way, like the "compare by
+   ear" hint, and the tabs keep their new names.
+   - **A (my recommendation):** keep it as built.
+   - **B:** always draw the heading, and let the status line go to the
+     tooltip at those sizes.
+   - **C:** drop the heading, keep only the new tab names.
+2. **Two approved sentences name the old tab names.** The export note (6e)
+   says "Reach target limited… Clean stops at 6 dB", as approved, while the
+   tabs now read "Push to target" and "Stay clean" (6a). I built both
+   exactly as approved and did not write a sentence you have not seen.
+   - **A (my recommendation):** change the note to the tab names: "Push to
+     target limited this song by up to 9.4 dB to get to -9.0 LUFS. Check it
+     by ear. Stay clean stops at 6 dB."
+   - **B:** keep it as approved.
+3. Smaller: the brief's example for 6c read "Matched to "Song" at half
+   strength"; the app's sentence starts "Matching", so only the three
+   approved words were added. The "Not boosted" sentence sits under the
+   strip with a `*` on the band, because a sentence does not fit under one
+   column of six.
+
+**Proof.**
+
+Commits: `7dd6b9e` (the reported move and the withheld flag, engine and
+demo engine), `f62de90` (the export note), `2a1137b` (the wording, its
+tests, the headless checks and the re-made landing screenshots).
+
+- **Engine:** `cargo fmt --check` and `cargo clippy --all-targets -D
+  warnings` clean, also with `--features gain-staging-research`; the whole
+  suite 56 test programs, 952 passed, 0 failed. Before any new engine test
+  was written the suite passed unchanged (949), which is the evidence that
+  the default-position numbers did not move.
+- **The delivered move, measured** (`the_line_and_the_receipt_report_the_
+  move_the_eq_made`): with Mid dragged to 3 kHz, decided -4.00 dB in the
+  mids, delivered -2.24 dB (spill into the neighbours -0.30, -0.38 and
+  +0.19 dB); the other two dragged layouts deliver -3.99 dB and still
+  report -4.0.
+- **App:** `npx tsc --noEmit` clean; `npm test` 106 files, 1293 passed.
+- **Screens:** `npm run verify:headless` passed, 100 scenario and size
+  checks. Its first run failed, usefully: with the heading always drawn,
+  1760x820 and 1920x820 reported "the gain staging line shows no whole
+  line while on". That is what the give-way rule fixes, and the lane now
+  requires the heading to give way at exactly those sizes and nowhere
+  else.
+- **Room at 1360x740**, measured in the browser preview: heading 11.5 px
+  on one line (136 px of text in a 190 px block), tabs 14.7 px on one
+  line, status line two lines (27.5 px), the same two lines it has
+  without the heading.
+- **Fault checks:** each fix taken out in turn, its test must fail, the
+  fix put back: 17 of 17 caught (11 in the app, 6 in the engine). One was
+  not caught at first (Standard's use of the "at half strength" sentence);
+  a unit test was added for it and it is caught now.
+- **Landing screenshots** re-made (`npm run capture:landing`), because the
+  interface they are bound to changed; `npm run verify:landing-assets`
+  passes. These are the branch's own captures, not the 0.9.5 release's.
+
+- **Fixture lanes and export identity:** run on the committed tree after
+  this note was written; the result is in
+  [the evidence note](evidence/2026-12-08-followups/README.md), step 6.
+
+**Not run:** Mac; anything by ear (nothing audible changed); a hand check
+in the installed app; no timing (none of this is on a timed path).

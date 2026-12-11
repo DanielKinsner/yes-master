@@ -1153,6 +1153,18 @@ cargo run --release --example auto_gain_staging_research -- --library "<free-cc 
     chain, moves the drive on every coefficient edit and runs the estimate
     and then the exact resolution as the concurrent worker; compare its
     deadline misses with the same run without the variable.
+- **The 2026-12-11 wording items (follow-ups step 6):** each is pinned by a
+  test that fails when the item is taken out (seventeen fault checks, all
+  caught): the heading and tab names, the stop-short sentence on the line
+  and the receipt, and the 0.25 LU allowance's parity with the engine
+  (`auto-gain-staging.test.ts`, `AutoGainStagingRow.test.tsx`,
+  `ExportReceiptCard.test.tsx`, `smart-feature-parity.test.ts`); the
+  partial notice, the withheld mark and note, and Standard's "at half
+  strength" (`smart-match.test.ts`, `SmartMatchRow.test.tsx`,
+  `StandardView.test.tsx`); in the engine, the reported move and the
+  withheld flag (`tests/smart_match_readout.rs`), the heavy-limiting export
+  note (`exports.rs`) and the limiting figure read back from the receipt
+  line (`gain_staging.rs`).
 - **Interface (Slice 6):** `src/lib/auto-gain-staging.test.ts` (every copy-table
   state), `src/components/AutoGainStagingRow.test.tsx`,
   `src/lib/standard-managed.test.ts`, and the hook's pending, superseded,
@@ -1160,9 +1172,12 @@ cargo run --release --example auto_gain_staging_research -- --library "<free-cc 
   headless lane's `auto-gain-staging-advanced` and
   `auto-gain-staging-advanced-stopped` scenarios check the row in the
   Loudness Target block (advanced layout plan, 2026-11-30) at 1440×900,
-  1360×740 and 1760×1125: reachability, the line and tabs, Loudness priority
-  as the tabs' name and not visible text, the one-row off state, an axe
-  scan, Reach target and the switch. The on scenario also drives the
+  1360×740 and 1760×1125: reachability, the line and tabs, the tabs'
+  heading ("If it can't get this loud cleanly:", visible text since
+  2026-12-11) as their name, whole and on one line, with neither tab name
+  wrapped, the one-row off state, an axe scan, Reach target and the switch.
+  In the deck's shortest wide sizes (1760×820, 1920×820) the heading must
+  give way to the status line's one line, and nowhere else. The on scenario also drives the
   Loudness priority radios from the keyboard against the real transport
   (since-beta V5): one Tab stop, the arrows choosing and moving focus with
   wrapping, Space and Enter choosing, and neither Space nor an arrow playing

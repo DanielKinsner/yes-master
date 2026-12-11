@@ -12,6 +12,29 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
+## 2026-12-11 — Follow-ups, step 6: plainer words on the smart features (branch)
+
+Internal entry, not a release. On `claude/loving-raman-8a1bf0`; not merged
+to `main`. Owner, 2026-12-11: "Yes, go" to option A on every item of step 6
+in the decision brief. No audio changes.
+
+- Auto gain staging's two tabs have a visible heading, "If it can't get
+  this loud cleanly:", and read `Stay clean` and `Push to target`. In the
+  deck's shortest wide windows the heading gives way to the status line.
+- When the search stops short of the target for no nameable reason, the
+  line and the export receipt say "This is as close as auto gain staging
+  gets on this song."
+- A `Reach target` export that limited by more than 6 dB carries an
+  advisory note saying by how much.
+- Smart Match's partial notice reads "Some bands moved as far as Smart
+  Match allows. Check it by ear."; a band whose boost was withheld is
+  marked, with "Not boosted: this track has almost nothing there."; and
+  Standard says it matches "at half strength".
+- The Smart Match line, strip and receipt report the move the EQ made, not
+  the one decided, in the one case where they differ: two EQ bands dragged
+  onto each other (Mid at 3 kHz delivers 2.2 dB of a 4.0 dB cut). With the
+  Style's band positions every number is as before.
+
 ## 2026-12-08 — Follow-ups after the 0.9.5 line (branch, under way)
 
 Internal entry, not a release. On `claude/loving-raman-8a1bf0`, after the

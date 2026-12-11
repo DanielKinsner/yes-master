@@ -1604,3 +1604,26 @@ the owner's hand test. Approved on the planning session's recommendation:
     playing keeps playing and the line reads `Measuring`. With an estimate
     playing nothing changes (V2). Test:
     `an_exact_result_nothing_played_arrives_with_its_level`.
+76. **The tabs' heading is visible and the tabs are renamed on screen
+    (2026-12-11, owner: option A of the follow-ups' decision brief, 6a).**
+    The copy table's `Loudness priority`, `Clean` and `Reach target` become
+    the visible heading "If it can't get this loud cleanly:" and the tabs
+    `Stay clean` and `Push to target`. The priority values, the engine, the
+    receipt's stop phrases and this plan keep Clean and Reach target. It
+    replaces the layout plan's L4 (the heading was the group's accessible
+    name only). The tabs' padding is tighter and their names do not wrap,
+    so at 1360x740 the status line keeps the two lines it had.
+77. **A third stop sentence (2026-12-11, owner: 6d; verification item V7).**
+    When the delivered loudness is more than the export's
+    `TARGET_NOT_REACHED_LU` (0.25 LU) under the target and neither stop flag
+    is set, the line reads `Reached X LUFS of Y. This is as close as auto
+    gain staging gets on this song.` and the receipt adds the same sentence
+    under its line.
+78. **An advisory export note for heavy Reach target limiting (2026-12-11,
+    owner: 6e; verification item V13).** Export check
+    `reach_target_heavy_limiting`, level Info: "Reach target limited this
+    song by up to 9.4 dB to get to -9.0 LUFS. Check it by ear. Clean stops
+    at 6 dB." It fires when the priority is Reach target and the receipt
+    line's own limiting figure is over the clean limit
+    (`gain_staging::receipt_limiting_db` reads it back from the line, so the
+    note never quotes another number).

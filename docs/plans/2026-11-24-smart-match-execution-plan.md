@@ -1125,3 +1125,26 @@ Open at Checkpoint C:
   build before a Mac release.
 - **O2 at release time:** the owner's real-session landing plates predate
   Smart Match (deviation 55).
+
+## Amendments after the plan was executed (2026-12-11)
+
+Owner decision 2026-12-11, option A of the follow-ups' decision brief
+(`docs/reviews/2026-12-08-followups-decisions.md`), items 6b, 6c and 6f:
+
+- **The partial notice** in the copy table is now " Some bands moved as far
+  as Smart Match allows. Check it by ear." Rule 10 is unchanged: it shows
+  exactly when a cap limited a band.
+- **A withheld boost is marked.** The band readout carries `withheld`: a
+  boost was wanted, one the line would name, and the missing-band rule
+  (rule 6) held it back to nothing. The strip marks that band's Closed cell
+  with `*` and a note reads "Not boosted: this track has almost nothing
+  there." The decision is unchanged.
+- **Standard's applied sentence** reads `Matching "<name>" at half strength:
+  …`, because Standard matches at the default amount.
+- **The reported moves are the moves the EQ made** (verification item V4).
+  `smart_match::reported_correction_db` replaces a band's decided correction
+  with the meter's power change between the chain's EQ with and without the
+  match, at the readout's canonical 48 kHz, wherever the two differ by more
+  than 0.1 dB. With the Style's band positions they never do, so every
+  number recorded in this plan stands. The chain is not touched (M17 holds:
+  the numbers still come from the chain's own coefficients).

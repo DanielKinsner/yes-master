@@ -1,7 +1,14 @@
 # Follow-ups that need your call (2026-12-08)
 
+> **Decided 2026-12-11.** Asked "go with option A on steps 6 and 7, and hold
+> the sound questions until Codex's review lands?", the owner answered
+> **"Yes, go"**. Step 6 is built at option A on every item
+> ([running note](2026-12-08-followups.md), step 6); step 7 follows at
+> option A; step 8 is held, the A options included.
+
 Steps 1 to 5 of the follow-ups are done and needed no decision
 ([running note](2026-12-08-followups.md)). **Nothing on this page is built.**
+(True when written, 2026-12-08; see the note above.)
 Each item has lettered options and my recommendation. A short answer per
 item is enough ("6a B, 6b A, ...").
 

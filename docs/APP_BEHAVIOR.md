@@ -292,9 +292,17 @@ picks a reference song) replaces it. What it is and its limits are in
   - track analysed without a six-band profile: "Not enough audio to analyze
     this track.";
   - applied: `Matching "<name>": cleared 1.2 dB of mud, added 0.8 dB of air.`,
-    naming up to three moves of 0.3 dB or more, largest first, with " Your
-    reference is very different from this track, so the match is partial."
-    added when a cap limited a band;
+    naming up to three moves of 0.3 dB or more, largest first, with " Some
+    bands moved as far as Smart Match allows. Check it by ear." added when a
+    cap limited a band (a 4 dB cut or a 3 dB boost; wording since
+    2026-12-11). In Standard, which always matches at the default amount,
+    the sentence reads `Matching "<name>" at half strength: …` (2026-12-11);
+  - the numbers are the moves the EQ made. With the EQ bands where the Style
+    puts them that is the decided correction. With two bands dragged onto
+    each other the EQ cannot deliver all of it (Mid dragged to 3 kHz
+    delivers about 2.2 dB of a 4.0 dB midrange cut), and the line, the strip
+    and the receipt then report what it delivered (2026-12-11; before, they
+    named the decided number). Reporting only: the audio is the same;
   - nothing to move: `Already close to "<name>". Nothing to change.`;
   - switched off: `Match to "<name>" is off.`;
   - Match amount at 0: "Match amount is at 0, so Smart Match is idle.";
@@ -314,7 +322,11 @@ picks a reference song) replaces it. What it is and its limits are in
   shows up to four lines.
 - **Advanced strip.** Per band (Sub, Bass, Low mids, Mids, Presence, Air): the
   gap to the reference and the correction applied, with capped bands marked.
-  Three captions: "Tone only. Loudness and width are not matched.", "Moves
+  A band whose boost was withheld because the track has almost nothing
+  there (the "never boost what the track lacks" rule) carries a `*` in its
+  Closed cell, and a note under the strip reads "* Not boosted: this track
+  has almost nothing there." (2026-12-11; before, the band showed a gap and
+  0.0 closed with no reason.) Three captions: "Tone only. Loudness and width are not matched.", "Moves
   are applied before the compressor and limiter, so the final change can be
   smaller on loud material." and "On the graph, the outline is the gap and
   the solid bar is what was closed." The Match amount slider runs 0–100%
@@ -358,9 +370,12 @@ plan's locked copy
 - **Where.** Advanced only, in the deck's Loudness Target block under the
   loudness profile select, after a hairline (advanced layout plan,
   2026-11-30): a head row with the label `Auto gain staging`, a Beta tag and
-  an on/off switch; while the switch is on, its line and the `Clean` /
-  `Reach target` tabs. `Loudness priority` names the tabs for screen readers
-  and is not shown. The tabs are a radio group: one Tab stop on the chosen
+  an on/off switch; while the switch is on, its line and two tabs under the
+  visible heading "If it can't get this loud cleanly:", named `Stay clean`
+  and `Push to target` (2026-12-11; they are the priorities `Clean` and
+  `Reach target`, the names the engine, the receipt's stop phrases and the
+  rest of this document keep). The heading and both names stay on one line
+  each at every console size. The tabs are a radio group: one Tab stop on the chosen
   one, ← → ↑ ↓ choose the other and move focus with it, Space chooses the
   focused one and Enter and click still work; while focus is in the group,
   Space and the arrows never reach the transport (radios keep Space, the
@@ -404,6 +419,12 @@ plan's locked copy
     needs more than 6 dB of limiting.`;
   - stopped by the peak check (Reach target): `Reached −11.3 LUFS of −9.0.
     This song's peaks stop it going louder under your ceiling.`;
+  - stopped short for neither reason (the search ran out of tries or of
+    range; seen on 60-second clips and at −6 LUFS): `Reached −9.6 LUFS of
+    −9.0. This is as close as auto gain staging gets on this song.`, when
+    the delivered loudness is more than 0.25 LU under the target, the
+    export's own "target not reached" allowance (2026-12-11). The export
+    receipt adds the same reason sentence under its gain staging line;
   - no loudness target: "Choose a loudness target to use auto gain
     staging.";
   - no usable measurement: "Not enough audio to measure this track." This
