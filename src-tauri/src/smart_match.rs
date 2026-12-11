@@ -225,6 +225,45 @@ pub fn decide_with(
     enabled: bool,
     amount: f32,
 ) -> SmartMatchDecision {
+    decide_bands(params, track, reference, enabled, amount).0
+}
+
+/// Per band: true when the track wanted a boost there, one the result line
+/// would name, and the missing-band rule (contract rule 6) held it back to
+/// nothing because the track has almost nothing in that band. The strip says
+/// so: "Gap +6.0, Closed 0.0" alone gives no reason. All false when the
+/// match is inactive.
+pub fn withheld_boosts_for_settings(settings: &MasteringSettings) -> [bool; BAND_COUNT] {
+    let state = settings.advanced.smart_match.as_ref();
+    let track = settings
+        .advanced
+        .source_profile
+        .as_ref()
+        .map(|p| &p.spectral_6);
+    let reference = state
+        .and_then(|s| s.reference.as_ref())
+        .map(|r| &r.spectral_6);
+    let (enabled, amount) = state.map_or((false, 0.0), |s| (s.enabled, s.amount));
+    decide_bands(
+        &SmartMatchParams::DEFAULT,
+        track,
+        reference,
+        enabled,
+        amount,
+    )
+    .1
+}
+
+/// The decision, and beside it which bands had a boost withheld
+/// ([`withheld_boosts_for_settings`]).
+fn decide_bands(
+    params: &SmartMatchParams,
+    track: Option<&SpectralBalance6>,
+    reference: Option<&SpectralBalance6>,
+    enabled: bool,
+    amount: f32,
+) -> (SmartMatchDecision, [bool; BAND_COUNT]) {
+    let none = [false; BAND_COUNT];
     let amount = if amount.is_finite() {
         amount.clamp(0.0, 1.0)
     } else {
@@ -239,22 +278,40 @@ pub fn decide_with(
     let gap_f32 = gap.map(|g| g.map(|v| v as f32));
 
     if reference.is_none() {
-        return SmartMatchDecision::inert(SmartMatchInactive::NoReference, amount, None);
+        return (
+            SmartMatchDecision::inert(SmartMatchInactive::NoReference, amount, None),
+            none,
+        );
     }
     if reference_db.is_none() {
-        return SmartMatchDecision::inert(SmartMatchInactive::InvalidReference, amount, None);
+        return (
+            SmartMatchDecision::inert(SmartMatchInactive::InvalidReference, amount, None),
+            none,
+        );
     }
     if !enabled {
-        return SmartMatchDecision::inert(SmartMatchInactive::SwitchedOff, amount, gap_f32);
+        return (
+            SmartMatchDecision::inert(SmartMatchInactive::SwitchedOff, amount, gap_f32),
+            none,
+        );
     }
     if amount <= 0.0 {
-        return SmartMatchDecision::inert(SmartMatchInactive::ZeroAmount, amount, gap_f32);
+        return (
+            SmartMatchDecision::inert(SmartMatchInactive::ZeroAmount, amount, gap_f32),
+            none,
+        );
     }
     if track.is_none() {
-        return SmartMatchDecision::inert(SmartMatchInactive::NoTrackProfile, amount, None);
+        return (
+            SmartMatchDecision::inert(SmartMatchInactive::NoTrackProfile, amount, None),
+            none,
+        );
     }
     let (Some(track_db), Some(gap)) = (track_db, gap) else {
-        return SmartMatchDecision::inert(SmartMatchInactive::InvalidTrack, amount, None);
+        return (
+            SmartMatchDecision::inert(SmartMatchInactive::InvalidTrack, amount, None),
+            none,
+        );
     };
 
     let below_typical = below_typical_db(&track_db);
@@ -262,6 +319,7 @@ pub fn decide_with(
     let boost_cap = f64::from(params.boost_cap_db.max(0.0));
     let mut correction_db = [0.0_f32; BAND_COUNT];
     let mut capped = [false; BAND_COUNT];
+    let mut withheld = none;
     for b in 0..BAND_COUNT {
         let intended = f64::from(amount) * gap[b];
         let faded = if intended > 0.0 {
@@ -277,15 +335,90 @@ pub fn decide_with(
         } else {
             value
         };
+        // The boost this band would have had with content in it, and
+        // nothing left of it: the fade is what took it away.
+        withheld[b] = intended > 0.0
+            && correction_db[b] == 0.0
+            && (intended.min(boost_cap) as f32) >= params.dead_zone_db;
     }
-    SmartMatchDecision {
-        inactive: None,
-        amount,
-        gap_db: gap_f32,
-        correction_db,
-        capped,
-        partial: capped.iter().any(|c| *c),
+    (
+        SmartMatchDecision {
+            inactive: None,
+            amount,
+            gap_db: gap_f32,
+            correction_db,
+            capped,
+            partial: capped.iter().any(|c| *c),
+        },
+        withheld,
+    )
+}
+
+// ---------------------------------------------------------------------------
+// What is reported (the result line, the strip, the receipt)
+// ---------------------------------------------------------------------------
+
+/// The rate the reported moves are computed at: the readout's canonical
+/// rate (`guardrails::readout_for_surface`), so the line and the receipt
+/// always show the same numbers.
+pub const REPORT_SAMPLE_RATE: u32 = 48_000;
+/// A band is reported as the EQ delivered it when that differs from the
+/// decided correction by more than this, in dB: one step of the displayed
+/// decimal. Within it the EQ delivered what was decided, and the decided
+/// number is reported.
+pub const REPORT_TOLERANCE_DB: f32 = 0.1;
+/// Measurement density for the reported moves: finer than the solver's own
+/// grid, so this checks the solver instead of repeating it.
+const REPORT_GRID_PER_BAND: usize = 48;
+
+/// The six-band moves to report for these settings (2026-12-11, verification
+/// item V4). They are the decision's corrections, except where the chain's
+/// EQ could not deliver one: with two EQ bands dragged onto each other the
+/// solver reaches only a partial fit (`realize`), and the line used to name
+/// a 4.0 dB move the EQ delivered 2.2 dB of. There the move the EQ made is
+/// reported instead: the meter's power change, for pink noise, between this
+/// chain's EQ with the match and without it, which is the quantity the
+/// solver aims at. With the bands where the Style puts them the two agree to
+/// a few hundredths of a dB, and the decided numbers are reported unchanged.
+/// Reporting only: the chain is not touched.
+pub fn reported_correction_db(settings: &MasteringSettings) -> [f32; BAND_COUNT] {
+    let decision = decide_for_settings(settings);
+    if !decision.changes_anything() {
+        return decision.correction_db;
     }
+    let eq = |s: &MasteringSettings| {
+        let c = crate::dsp::ChainCoeffs::from_settings(REPORT_SAMPLE_RATE, s);
+        [
+            c.sub_highpass,
+            c.sub_highpass,
+            c.sub,
+            c.low,
+            c.low_mid,
+            c.mid,
+            c.high_mid,
+            c.high,
+            c.sparkle,
+            c.warmth,
+            c.presence_air,
+            c.smart_match_bass,
+        ]
+    };
+    let mut plain = settings.clone();
+    plain.advanced.smart_match = None;
+    let delivered = band_power_change_db(
+        REPORT_SAMPLE_RATE,
+        &eq(&plain),
+        &eq(settings),
+        REPORT_GRID_PER_BAND,
+    );
+    let mut reported = decision.correction_db;
+    for (out, delivered) in reported.iter_mut().zip(delivered) {
+        let delivered = delivered as f32;
+        if delivered.is_finite() && (delivered - *out).abs() > REPORT_TOLERANCE_DB {
+            *out = delivered;
+        }
+    }
+    reported
 }
 
 /// Measure six band shares through the app's own meter, exactly as the
@@ -404,10 +537,17 @@ pub enum SmartMatchState {
 pub struct SmartMatchBandReadout {
     /// Reference minus track, offset removed; `None` until both are measured.
     pub gap_db: Option<f32>,
-    /// The correction the chain applies, in dB.
+    /// The move the chain's EQ makes in this band, in dB: the decided
+    /// correction, or, where the EQ could not deliver it (two EQ bands
+    /// dragged onto each other), the move it did deliver
+    /// ([`reported_correction_db`]).
     pub correction_db: f32,
     /// True when a cap limited this band.
     pub capped: bool,
+    /// True when a boost was wanted here and withheld because the track has
+    /// almost nothing in this band ([`withheld_boosts_for_settings`]).
+    #[serde(default)]
+    pub withheld: bool,
 }
 
 /// What the readout reports about Smart Match.
@@ -451,11 +591,15 @@ pub fn readout_for_settings(
         gap_db: None,
         correction_db: 0.0,
         capped: false,
+        withheld: false,
     }; BAND_COUNT];
+    let reported = reported_correction_db(settings);
+    let withheld = withheld_boosts_for_settings(settings);
     for (b, band) in bands.iter_mut().enumerate() {
         band.gap_db = decision.gap_db.map(|g| g[b]);
-        band.correction_db = decision.correction_db[b];
+        band.correction_db = reported[b];
         band.capped = decision.capped[b];
+        band.withheld = withheld[b];
     }
     Some(SmartMatchReadout {
         state,
@@ -518,7 +662,7 @@ pub fn receipt_digest(settings: &MasteringSettings) -> Option<String> {
         return Some("Smart Match: off".to_string());
     }
     let percent = (decision.amount * 100.0).round() as i32;
-    let moves = named_moves(&decision.correction_db);
+    let moves = named_moves(&reported_correction_db(settings));
     let detail = if moves.is_empty() {
         "already close".to_string()
     } else {

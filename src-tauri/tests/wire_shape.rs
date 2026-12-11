@@ -317,6 +317,7 @@ fn guardrail_readout_sample() -> GuardrailReadout {
                 gap_db: Some(-2.5),
                 correction_db: -1.25,
                 capped: false,
+                withheld: false,
             }; 6],
         }),
     }

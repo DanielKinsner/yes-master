@@ -447,9 +447,14 @@ export type SmartMatchState =
 export interface SmartMatchBandReadout {
   /// Reference minus track, offset removed; null until both are measured.
   gap_db: number | null;
-  /// The correction the chain applies, in dB.
+  /// The move the chain's EQ makes in this band, in dB: the decided
+  /// correction, or, where the EQ could not deliver it (two EQ bands dragged
+  /// onto each other), the move it did deliver.
   correction_db: number;
   capped: boolean;
+  /// A boost was wanted here and withheld because the track has almost
+  /// nothing in this band. Absent on readouts from before 2026-12-11.
+  withheld?: boolean;
 }
 
 /// Mirrors `smart_match::SmartMatchReadout`.

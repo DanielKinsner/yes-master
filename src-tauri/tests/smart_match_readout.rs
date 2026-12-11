@@ -315,3 +315,173 @@ fn the_signal_chain_never_shows_a_borrowed_slot_as_the_users_control() {
     assert!(matched.eq_active);
     assert!(!matched.warmth_active && !matched.air_active);
 }
+
+/// The EQ cascade the chain runs for these settings at the reporting rate.
+fn eq_cascade(s: &MasteringSettings) -> Vec<yes_master_lib::dsp::BiquadCoeffs> {
+    let c = yes_master_lib::dsp::ChainCoeffs::from_settings(
+        yes_master_lib::smart_match::REPORT_SAMPLE_RATE,
+        s,
+    );
+    vec![
+        c.sub_highpass,
+        c.sub_highpass,
+        c.sub,
+        c.low,
+        c.low_mid,
+        c.mid,
+        c.high_mid,
+        c.high,
+        c.sparkle,
+        c.warmth,
+        c.presence_air,
+        c.smart_match_bass,
+    ]
+}
+
+/// What the EQ delivers for these settings, measured apart from the
+/// reporting code: the meter's power change between the chain's EQ with the
+/// match and without it, on a much finer grid.
+fn delivered_db(s: &MasteringSettings) -> [f64; 6] {
+    let mut plain = s.clone();
+    plain.advanced.smart_match = None;
+    yes_master_lib::smart_match::band_power_change_db(
+        yes_master_lib::smart_match::REPORT_SAMPLE_RATE,
+        &eq_cascade(&plain),
+        &eq_cascade(s),
+        384,
+    )
+}
+
+/// V4 (2026-12-11). With two EQ bands dragged onto each other the EQ cannot
+/// deliver the decided move, and the line and the receipt used to name the
+/// decided number all the same (4.0 dB where the EQ delivered about half).
+/// They now report the move the EQ made. With the bands where the Style puts
+/// them, nothing changes: the reported numbers are the decided ones.
+#[test]
+fn the_line_and_the_receipt_report_the_move_the_eq_made() {
+    use yes_master_lib::smart_match::{reported_correction_db, REPORT_TOLERANCE_DB};
+    let track = with_offsets([0.0; 6]);
+    // A reference with much less midrange: at 50% the decision is the 4 dB
+    // cut cap in the mids band (800 Hz to 2.5 kHz).
+    let reference = with_offsets([0.0, 0.0, 0.0, -12.0, 0.0, 0.0]);
+    let mut s = settings(Some(track), state(Some(reference), true, 0.5));
+    let decided = decide_for_settings(&s).correction_db;
+    assert_eq!(decided[3], -4.0);
+
+    // The Style's band positions: the EQ delivers what was decided, and the
+    // decided numbers are reported unchanged, to the bit.
+    let delivered = delivered_db(&s);
+    for b in 0..6 {
+        assert!(
+            (delivered[b] as f32 - decided[b]).abs() <= REPORT_TOLERANCE_DB,
+            "band {b}: decided {} delivered {}",
+            decided[b],
+            delivered[b]
+        );
+    }
+    assert_eq!(reported_correction_db(&s), decided);
+    assert!(receipt_digest(&s)
+        .unwrap()
+        .contains("eased 4.0 dB midrange"));
+
+    // Mid dragged up to 3 kHz, High-mid down to 2 kHz, and both: the
+    // decision is the same (it never looks at the EQ), the EQ delivers less.
+    for (mid_hz, high_mid_hz) in [
+        (3_000.0_f32, 3_500.0_f32),
+        (1_500.0, 2_000.0),
+        (3_000.0, 2_000.0),
+    ] {
+        s.eq_bands.mid_hz = mid_hz;
+        s.eq_bands.high_mid_hz = high_mid_hz;
+        let case = format!("mid {mid_hz} Hz, high-mid {high_mid_hz} Hz");
+        assert_eq!(decide_for_settings(&s).correction_db, decided, "{case}");
+        let delivered = delivered_db(&s);
+        let reported = reported_correction_db(&s);
+        eprintln!("{case}: decided {decided:?} delivered {delivered:.2?} reported {reported:.2?}");
+        for b in 0..6 {
+            let apart = (delivered[b] as f32 - decided[b]).abs();
+            if apart > REPORT_TOLERANCE_DB + 0.02 {
+                // The EQ could not deliver this one: its own move is reported.
+                assert!(
+                    (f64::from(reported[b]) - delivered[b]).abs() < 0.02,
+                    "{case}, band {b}: reported {} delivered {}",
+                    reported[b],
+                    delivered[b]
+                );
+            } else if apart < REPORT_TOLERANCE_DB - 0.02 {
+                assert_eq!(reported[b], decided[b], "{case}, band {b}");
+            }
+        }
+        // The readout's bands and the receipt carry the reported numbers.
+        let readout = readout_for(&s).smart_match.expect("a readout");
+        for b in 0..6 {
+            assert_eq!(readout.bands[b].correction_db, reported[b], "{case}");
+        }
+        let receipt = receipt_digest(&s).unwrap();
+        for (_, value) in yes_master_lib::smart_match::named_moves(&reported) {
+            assert!(
+                receipt.contains(&format!("{:.1} dB", value.abs())),
+                "{case}: {receipt} lacks {value}"
+            );
+        }
+    }
+    // With Mid at 3 kHz the mids cut is delivered only in part.
+    s.eq_bands.mid_hz = 3_000.0;
+    s.eq_bands.high_mid_hz = 3_500.0;
+    let reported = reported_correction_db(&s);
+    assert!(
+        (reported[3] - decided[3]).abs() > 0.5 && reported[3].abs() < decided[3].abs(),
+        "{reported:?}"
+    );
+    assert!(!receipt_digest(&s)
+        .unwrap()
+        .contains("eased 4.0 dB midrange"));
+}
+
+/// 2026-12-11 (review `product-5`). A band where a boost was wanted and the
+/// missing-band rule held it back to nothing is marked, so the strip can
+/// say why "Gap +6.0, Closed 0.0" closed nothing.
+#[test]
+fn a_withheld_boost_is_marked_in_the_readout() {
+    // The track has almost nothing in its air band; the reference is typical.
+    let reference = with_offsets([0.0; 6]);
+    let track = with_offsets([0.0, 0.0, 0.0, 0.0, 0.0, -30.0]);
+    let s = settings(Some(track), state(Some(reference), true, 0.5));
+    let readout = readout_for(&s).smart_match.expect("a readout");
+    let air = readout.bands[5];
+    assert!(air.gap_db.unwrap() > 6.0, "{air:?}");
+    assert_eq!(air.correction_db, 0.0);
+    assert!(air.withheld, "{air:?}");
+    assert!(!air.capped);
+    assert!(
+        readout.bands[..5].iter().all(|b| !b.withheld),
+        "{readout:?}"
+    );
+
+    // A band the track does have, with the same wish: boosted, not marked.
+    let track = with_offsets([0.0, 0.0, 0.0, 0.0, 0.0, -6.0]);
+    let s = settings(Some(track), state(Some(reference), true, 0.5));
+    let air = readout_for(&s).smart_match.unwrap().bands[5];
+    assert!(air.correction_db > 0.0 && !air.withheld, "{air:?}");
+
+    // A wish too small to name is not a withheld boost, and neither is a cut.
+    for offsets in [
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.4],
+        [0.0, 0.0, 0.0, 0.0, 0.0, -8.0],
+    ] {
+        let s = settings(
+            Some(with_offsets([0.0; 6])),
+            state(Some(with_offsets(offsets)), true, 0.5),
+        );
+        let readout = readout_for(&s).smart_match.unwrap();
+        assert!(readout.bands.iter().all(|b| !b.withheld), "{readout:?}");
+    }
+
+    // Switched off and at 0 nothing is marked.
+    let track = with_offsets([0.0, 0.0, 0.0, 0.0, 0.0, -30.0]);
+    for (enabled, amount) in [(false, 0.5), (true, 0.0)] {
+        let s = settings(Some(track), state(Some(reference), enabled, amount));
+        let readout = readout_for(&s).smart_match.unwrap();
+        assert!(readout.bands.iter().all(|b| !b.withheld), "{readout:?}");
+    }
+}

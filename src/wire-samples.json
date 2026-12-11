@@ -505,32 +505,38 @@
         {
           "capped": false,
           "correction_db": -1.25,
-          "gap_db": -2.5
+          "gap_db": -2.5,
+          "withheld": false
         },
         {
           "capped": false,
           "correction_db": -1.25,
-          "gap_db": -2.5
+          "gap_db": -2.5,
+          "withheld": false
         },
         {
           "capped": false,
           "correction_db": -1.25,
-          "gap_db": -2.5
+          "gap_db": -2.5,
+          "withheld": false
         },
         {
           "capped": false,
           "correction_db": -1.25,
-          "gap_db": -2.5
+          "gap_db": -2.5,
+          "withheld": false
         },
         {
           "capped": false,
           "correction_db": -1.25,
-          "gap_db": -2.5
+          "gap_db": -2.5,
+          "withheld": false
         },
         {
           "capped": false,
           "correction_db": -1.25,
-          "gap_db": -2.5
+          "gap_db": -2.5,
+          "withheld": false
         }
       ],
       "partial": true,
