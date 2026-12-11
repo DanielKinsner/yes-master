@@ -547,6 +547,8 @@ export function useTrackMaster() {
   const [changedSourceReload, setChangedSourceReload] = useState<TrackId[] | null>(null);
   const [playbackDeviceLost, setPlaybackDeviceLost] = useState<PlaybackDeviceLost | null>(null);
   const [regionByTrack, setRegionByTrack] = useState<Record<TrackId, LoopRegion | null>>({});
+  const regionByTrackRef = useRef(regionByTrack);
+  regionByTrackRef.current = regionByTrack;
   // Phase 12.1 render progress: backend emits "render:progress" with a 0-1
   // fraction during render_track_preview / render_track_master. Used to
   // render a real progress bar instead of an indeterminate "Rendering…".
@@ -2186,6 +2188,37 @@ export function useTrackMaster() {
   // One check at a time: a second caller waits for the first and then finds
   // nothing left to do.
   const sourceRefreshQueue = useRef<Promise<unknown>>(Promise.resolve());
+  // What the checks have found so far, kept outside React state. A caller
+  // that was already waiting when another caller's check found the change (a
+  // Play pressed while the window-focus check was analysing, an export whose
+  // save dialog was open) gets an empty answer from its own check, and its
+  // own captured state is from before the change. `version` counts the
+  // changes found for a song; `analysis` is the fresh analysis of the latest
+  // one, `null` while it is not in or when the file could not be analysed.
+  const sourceChanges = useRef(
+    new Map<TrackId, { version: number; analysis: AnalysisResult | null }>(),
+  );
+  const sourceVersionOf = useCallback(
+    (id: TrackId) => sourceChanges.current.get(id)?.version ?? 0,
+    [],
+  );
+  // The source version the engine's loaded audio was read at, per song.
+  const loadedSourceVersion = useRef(new Map<TrackId, number>());
+  // A song's analysis if its file changed since `sinceVersion`, whoever's
+  // check found it: `undefined` when it did not change, `null` when it
+  // changed and could not be analysed.
+  const changedAnalysisSince = useCallback(
+    (
+      id: TrackId,
+      sinceVersion: number,
+      refreshed: Map<TrackId, AnalysisResult | null>,
+    ): AnalysisResult | null | undefined => {
+      if (refreshed.has(id)) return refreshed.get(id) ?? null;
+      const seen = sourceChanges.current.get(id);
+      return seen && seen.version !== sinceVersion ? seen.analysis : undefined;
+    },
+    [],
+  );
   const refreshChangedSources = useCallback(
     (
       targets: ImportedTrack[],
@@ -2215,12 +2248,61 @@ export function useTrackMaster() {
         const refreshed = nothing();
         for (const track of changed) {
           refreshed.set(track.id, null);
+          sourceChanges.current.set(track.id, {
+            version: sourceVersionOf(track.id) + 1,
+            analysis: null,
+          });
           markStale(track.id);
+        }
+        // The new file's own length and format. A bounce can be shorter,
+        // longer or at another rate; the old numbers would set where the
+        // song ends for Play, the seek limit and an album plan's durations.
+        try {
+          const probed = await api.importTracks(changed.map((t) => t.path));
+          if (!stillCurrent()) return nothing();
+          const fresh = new Map(changed.map((t, i) => [t.id, probed?.[i]] as const));
+          const withFormat = (t: ImportedTrack): ImportedTrack => {
+            const now = fresh.get(t.id);
+            return now
+              ? {
+                  ...t,
+                  source_format: now.source_format,
+                  duration_seconds: now.duration_seconds,
+                  sample_rate: now.sample_rate,
+                  channels: now.channels,
+                }
+              : t;
+          };
+          tracksRef.current = tracksRef.current.map(withFormat);
+          setTracks((prev) => prev.map(withFormat));
+          // A loop region that ends past the new end cannot be played.
+          const pastTheEnd = (id: TrackId, region: LoopRegion | null | undefined) => {
+            const duration = fresh.get(id)?.duration_seconds;
+            return !!region && typeof duration === "number" && region.end_sec > duration;
+          };
+          const selectedId = selectedTrackIdRef.current;
+          if (selectedId && pastTheEnd(selectedId, regionByTrackRef.current[selectedId])) {
+            setTransport((t) => (t.loop ? { ...t, loop: false } : t));
+            void Promise.resolve(api.setLoopRegion(null)).catch(() => {});
+          }
+          setRegionByTrack((prev) => {
+            const gone = Object.keys(prev).filter((id) => pastTheEnd(id, prev[id]));
+            if (gone.length === 0) return prev;
+            const next = { ...prev };
+            for (const id of gone) delete next[id];
+            return next;
+          });
+        } catch {
+          // Unreadable now: the analysis below says so.
         }
         try {
           const results = await analyzeKnownTracks(changed, stillCurrent);
           if (!stillCurrent()) return nothing();
-          for (const result of results) refreshed.set(result.track_id, result);
+          for (const result of results) {
+            refreshed.set(result.track_id, result);
+            const seen = sourceChanges.current.get(result.track_id);
+            if (seen) seen.analysis = result;
+          }
           const missing = missingAnalysisTracks(changed, results);
           if (missing.length > 0) setError(`${analysisGapSummary(missing)}.`);
         } catch (err) {
@@ -2245,7 +2327,7 @@ export function useTrackMaster() {
       sourceRefreshQueue.current = next.catch(() => {});
       return next;
     },
-    [captureProject, markStale, analyzeKnownTracks, rebuildWaveforms],
+    [captureProject, markStale, analyzeKnownTracks, rebuildWaveforms, sourceVersionOf],
   );
   const refreshChangedSourcesRef = useRef(refreshChangedSources);
   refreshChangedSourcesRef.current = refreshChangedSources;
@@ -2811,17 +2893,26 @@ export function useTrackMaster() {
           "Analyze all tracks before exporting the album (some are missing analysis).",
         );
       }
-      const durations = tracks.map((t) => t.duration_seconds ?? 0);
+      const versionsAtClick = tracks.map((t) => sourceVersionOf(t.id));
       const outputDir = await chooseAlbumExportFolder();
       if (!outputDir || !stillCurrent()) return;
       // A song bounced over since its analysis is analysed first, so the
-      // album is planned from the files on disk now.
+      // album is planned from the files on disk now. That includes a change
+      // the window-focus check found while the folder dialog was open: the
+      // analyses captured above predate it.
       const refreshed = await refreshChangedSources(tracks);
       if (!stillCurrent()) return;
-      if ([...refreshed.values()].some((fresh) => fresh === null)) return;
-      for (const [index, track] of tracks.entries()) {
-        analyses[index] = refreshed.get(track.id) ?? analyses[index];
+      const fresh = tracks.map((t, index) =>
+        changedAnalysisSince(t.id, versionsAtClick[index], refreshed),
+      );
+      if (fresh.some((analysis) => analysis === null)) return;
+      for (const [index, analysis] of fresh.entries()) {
+        analyses[index] = analysis ?? analyses[index];
       }
+      // Durations as the files are now (a re-bounce can change the length).
+      const durations = tracks.map(
+        (t) => (tracksRef.current.find((open) => open.id === t.id) ?? t).duration_seconds ?? 0,
+      );
       // A receipt describes the previous attempt. Keep it if the picker is
       // dismissed, but never show its cancelled/success state during a new job.
       setAlbumExportReport(null);
@@ -3021,6 +3112,9 @@ export function useTrackMaster() {
   const runExport = useCallback(
     async (exportSettings: MasteringSettings) => {
       if (!selectedTrackId || !selectedAnalysis) return;
+      // The file version `selectedAnalysis` describes, as far as the
+      // changed-source checks know at this click.
+      const versionAtClick = sourceVersionOf(selectedTrackId);
       // Repair R4: one export at a time, from this click until this call
       // ends; a second click returns here without opening a dialog.
       const owner = claimExport();
@@ -3061,9 +3155,15 @@ export function useTrackMaster() {
         // (The engine holds the same lock for the master itself.)
         const refreshed = await refreshChangedSources([selectedTrack]);
         if (!stillCurrent()) return;
-        const freshAnalysis = refreshed.get(selectedTrackId);
+        // Also a change the window-focus check found while the save dialog
+        // was open: this export's own `selectedAnalysis` predates it.
+        const freshAnalysis = changedAnalysisSince(selectedTrackId, versionAtClick, refreshed);
         if (freshAnalysis === null) return;
         const sourceAnalysis = freshAnalysis ?? selectedAnalysis;
+        const sourceFormat =
+          tracksRef.current.find((t) => t.id === selectedTrackId)?.source_format ??
+          selectedTrack.source_format ??
+          "unknown";
         setIsExporting(true);
         setRenderFeedback(null);
         setCancelRequestedJobId(null);
@@ -3107,7 +3207,7 @@ export function useTrackMaster() {
           outputPath,
           job,
           sourceAnalysis,
-          sourceFormat: selectedTrack?.source_format ?? "unknown",
+          sourceFormat,
           exportSettings,
         });
         const checks = await api.runExportChecks(report, sourceAnalysis, exportSettings);
@@ -3183,9 +3283,13 @@ export function useTrackMaster() {
       // Every load of a song goes through here. A new bounce over the same
       // file is analysed before it plays, so what plays is the new file with
       // its own level and tone profile.
+      const versionAtCall = sourceVersionOf(selectedTrackId);
       const refreshed = refreshedByCaller ?? (await refreshChangedSources([selectedTrack]));
       if (!stillCurrent()) return;
-      const freshAnalysis = refreshed.get(selectedTrackId);
+      // Also a change another check found while this one waited behind it.
+      const freshAnalysis = changedAnalysisSince(selectedTrackId, versionAtCall, refreshed);
+      // The file is read by the load below: at this version or a later one.
+      const versionLoaded = sourceVersionOf(selectedTrackId);
       if (kind === "source") {
         await api.playTrack(selectedTrackId, selectedTrack.path, positionSec);
       } else {
@@ -3225,6 +3329,7 @@ export function useTrackMaster() {
         // playback) and no transport state.
         return;
       }
+      loadedSourceVersion.current.set(selectedTrackId, versionLoaded);
       setLoadedKindByTrack((prev) => ({ ...prev, [selectedTrackId]: kind }));
       setPlaybackDeviceLost(null);
       setTransport((t) => ({ ...t, deviceLost: false }));
@@ -3240,6 +3345,8 @@ export function useTrackMaster() {
       previewEncoding,
       captureProject,
       refreshChangedSources,
+      sourceVersionOf,
+      changedAnalysisSince,
     ],
   );
 
@@ -3251,12 +3358,17 @@ export function useTrackMaster() {
     setChangedSourceReload(null);
     if (!selectedTrackId || !changedSourceReload.includes(selectedTrackId)) return;
     if (loadedTrackId !== selectedTrackId || !transport.isPlaying) return;
-    void playWithKind(transport.playbackKind, estimatedPlaybackPositionSec()).catch((err) =>
-      setError(messageOf(err)),
-    );
+    // The same spot, or the start when the new file ends before it.
+    const position = estimatedPlaybackPositionSec();
+    const duration = selectedTrack?.duration_seconds ?? Infinity;
+    void playWithKind(
+      transport.playbackKind,
+      isPausedAtEffectiveEnd(position, duration, false) ? 0 : position,
+    ).catch((err) => setError(messageOf(err)));
   }, [
     changedSourceReload,
     selectedTrackId,
+    selectedTrack?.duration_seconds,
     loadedTrackId,
     transport.isPlaying,
     transport.playbackKind,
@@ -3296,8 +3408,23 @@ export function useTrackMaster() {
         // is loaded at the same spot.
         const refreshed = await refreshChangedSources([selectedTrack]);
         if (!stillCurrent()) return;
-        if (refreshed.has(selectedTrackId)) {
-          await playWithKind(transport.playbackKind, transport.currentTimeSec, refreshed);
+        // Changed, by this check or by one this Play waited behind (the
+        // window-focus check, whose answer this Play's own state predates):
+        // the engine's loaded audio is then an older version of the file.
+        const loadedVersion = loadedSourceVersion.current.get(selectedTrackId) ?? 0;
+        if (refreshed.has(selectedTrackId) || loadedVersion !== sourceVersionOf(selectedTrackId)) {
+          const answer = refreshed.has(selectedTrackId)
+            ? refreshed
+            : new Map([
+                [selectedTrackId, sourceChanges.current.get(selectedTrackId)?.analysis ?? null],
+              ]);
+          // The same spot, or the start when the new file ends before it.
+          const newDuration =
+            tracksRef.current.find((t) => t.id === selectedTrackId)?.duration_seconds ?? Infinity;
+          const position = isPausedAtEffectiveEnd(transport.currentTimeSec, newDuration, false)
+            ? 0
+            : transport.currentTimeSec;
+          await playWithKind(transport.playbackKind, position, answer);
           return;
         }
         await api.resumePlayback();
