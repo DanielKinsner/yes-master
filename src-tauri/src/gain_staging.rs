@@ -118,6 +118,16 @@ pub fn receipt_digest(settings: &MasteringSettings) -> Option<String> {
     })
 }
 
+/// The limiter's load as [`receipt_digest`] printed it, in dB: the figure
+/// after "limiting", to the decimal shown. `None` for a line without one
+/// (`Auto gain staging: off`, or a line that is not this feature's). The
+/// export's checks read the load from the receipt line itself, so a note
+/// about it can never quote a different number.
+pub fn receipt_limiting_db(digest: &str) -> Option<f32> {
+    let figure = digest.split_once("limiting ")?.1.split(" dB").next()?;
+    figure.replace('\u{2212}', "-").parse().ok()
+}
+
 /// The target, so the receipt can show the delivered loudness against it,
 /// present only when the render fell short of it: the drive stopped at the
 /// clean limit or by the peak check, or, whatever the stop reason, the
@@ -1854,6 +1864,40 @@ mod tests {
         offer(&mut kept, 0, 0, 1);
         assert_eq!(which(&kept), None);
         assert!(kept.take(0).is_none());
+    }
+
+    /// The export's heavy-limiting note reads the load back from the receipt
+    /// line: what it reads is what the line shows.
+    #[test]
+    fn the_receipt_lines_limiting_figure_reads_back() {
+        let mut settings = capture_test_settings();
+        settings.advanced.lufs_offset_db = Some(-9.0);
+        settings.advanced.auto_gain_staging = Some(crate::types::AutoGainStagingSettings {
+            enabled: true,
+            priority: LoudnessPriority::ReachTarget,
+        });
+        assert_eq!(receipt_limiting_db("Auto gain staging: off"), None);
+        assert_eq!(receipt_limiting_db("Smart Match: off"), None);
+        for (load, shown) in [
+            (0.0_f32, 0.0_f32),
+            (3.24, 3.2),
+            (6.04, 6.0),
+            (6.06, 6.1),
+            (9.44, 9.4),
+            (12.0, 12.0),
+        ] {
+            for (clean, peak) in [(false, false), (true, false), (false, true)] {
+                settings.advanced.gain_staging_resolved = Some(ResolvedGainStaging {
+                    level_in_db: -1.5,
+                    limiter_drive_db: 7.25,
+                    limiter_load_db: load,
+                    stopped_at_clean_limit: clean,
+                    stopped_by_peak_check: peak,
+                });
+                let digest = receipt_digest(&settings).expect("the feature is on");
+                assert_eq!(receipt_limiting_db(&digest), Some(shown), "{digest}");
+            }
+        }
     }
 
     /// A cancelled capture stops between blocks and reports it.

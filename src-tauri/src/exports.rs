@@ -120,6 +120,36 @@ pub fn export_checks_for_report(
         }
     }
 
+    // Auto gain staging on Reach target may limit far past the 6 dB where
+    // Clean stops, to get to the target (verification item V13). The line
+    // shows the figure while auditioning; the export says so too. Advice,
+    // never a block: Reach target is the mode the user chose. The load is
+    // the receipt line's own figure.
+    if report.measurements_are_rendered {
+        let reach_target = settings.is_some_and(|s| {
+            s.advanced
+                .auto_gain_staging
+                .is_some_and(|a| a.enabled && a.priority == LoudnessPriority::ReachTarget)
+        });
+        let load = report
+            .auto_gain_staging_digest
+            .as_deref()
+            .and_then(crate::gain_staging::receipt_limiting_db);
+        let target = settings.and_then(MasteringSettings::effective_target_lufs);
+        if let (true, Some(load), Some(target)) = (reach_target, load, target) {
+            if load > crate::gain_staging::CLEAN_LIMIT_DB {
+                checks.push(QualityCheck {
+                    level: QualityLevel::Info,
+                    code: "reach_target_heavy_limiting".to_string(),
+                    message: format!(
+                        "Reach target limited this song by up to {load:.1} dB to get to {target:.1} LUFS. Check it by ear. Clean stops at {:.0} dB.",
+                        crate::gain_staging::CLEAN_LIMIT_DB
+                    ),
+                });
+            }
+        }
+    }
+
     if report.measured_dynamic_range_lu < 5.0 {
         // LRA describes longer-term loudness variation, not transient dynamics
         // or proof of compression. Identify delivered versus fallback values.
@@ -421,6 +451,60 @@ mod tests {
         assert!(matches!(lra.level, QualityLevel::Info));
         assert!(lra.message.contains("LRA"));
         assert!(!lra.message.contains("compressed"));
+    }
+
+    /// V13 (2026-12-11): a Reach target export that limited past the 6 dB
+    /// where Clean stops says so, as advice. The figure is the receipt
+    /// line's own.
+    #[test]
+    fn reach_target_heavy_limiting_is_noted_on_the_export() {
+        let line = |limiting: &str, stop: &str| {
+            Some(format!(
+                "Auto gain staging: level in +1.2 dB \u{b7} limiter drive +9.0 dB \u{b7} limiting {limiting} dB{stop}"
+            ))
+        };
+        let with_priority = |priority: LoudnessPriority| {
+            let mut s = settings(Some(-9.0), Some(-1.0));
+            s.advanced.auto_gain_staging = Some(AutoGainStagingSettings {
+                enabled: true,
+                priority,
+            });
+            s
+        };
+        let reach = with_priority(LoudnessPriority::ReachTarget);
+        let note = |digest: Option<String>, s: &MasteringSettings| {
+            let mut exported = report(-9.0, -1.2, true);
+            exported.auto_gain_staging_digest = digest;
+            export_checks_for_report(&exported, None, Some(s))
+                .into_iter()
+                .find(|c| c.code == "reach_target_heavy_limiting")
+        };
+
+        let found = note(line("9.4", ""), &reach).expect("the note");
+        assert!(matches!(found.level, QualityLevel::Info));
+        assert_eq!(
+            found.message,
+            "Reach target limited this song by up to 9.4 dB to get to -9.0 LUFS. Check it by ear. Clean stops at 6 dB."
+        );
+        // Also when the search stopped by the peak check.
+        assert!(note(line("11.0", " \u{b7} stopped by the peak check"), &reach).is_some());
+        // At or under Clean's limit: nothing to say.
+        assert!(note(line("6.0", ""), &reach).is_none());
+        assert!(note(line("2.3", ""), &reach).is_none());
+        // Clean never limits past it, and says so itself when it stops there.
+        let clean = with_priority(LoudnessPriority::Clean);
+        assert!(note(line("9.4", ""), &clean).is_none());
+        // The switch off, no line, or a song that never used the feature.
+        assert!(note(Some("Auto gain staging: off".into()), &reach).is_none());
+        assert!(note(None, &reach).is_none());
+        assert!(note(line("9.4", ""), &settings(Some(-9.0), Some(-1.0))).is_none());
+        // A report whose numbers are not the render's own says nothing.
+        let mut legacy = report(-9.0, -1.2, false);
+        legacy.auto_gain_staging_digest = line("9.4", "");
+        assert!(
+            !codes(&export_checks_for_report(&legacy, None, Some(&reach)))
+                .contains(&"reach_target_heavy_limiting")
+        );
     }
 
     /// The inquiry scenario: -9 target, -1 ceiling, delivered -10.26 LUFS with
