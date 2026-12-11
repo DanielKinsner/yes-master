@@ -9020,9 +9020,11 @@ describe("a new bounce over the same file is noticed (2026-12-08)", () => {
     });
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
 
-    // The dialog is open; the window-focus check finds the bounce and
-    // analyses it. The export's own check then finds nothing left to do.
+    // The dialog is open; the window-focus check finds the bounce (another
+    // length) and analyses it. The export's own check then finds nothing
+    // left to do.
     bounceOver(track);
+    mocks.api.importTracks.mockResolvedValueOnce([{ ...track, duration_seconds: 95 }]);
     await windowBecomesActive();
     await waitFor(() => {
       expect(harness.current().selectedAnalysis?.lufs_integrated).toBe(-9);
@@ -9035,6 +9037,82 @@ describe("a new bounce over the same file is noticed (2026-12-08)", () => {
     expect(mocks.api.renderTrackMaster).toHaveBeenCalledTimes(1);
     expect(mocks.api.runExportChecks.mock.calls[0][1].lufs_integrated).toBe(-9);
     expect(harness.current().lastExportReceipt?.analysis.lufs_integrated).toBe(-9);
+    // Found in the installed app, 2026-12-11: the receipt showed 3:29 for a
+    // 4:04 file, the length the song had when Export was clicked.
+    expect(harness.current().lastExportReceipt?.track.duration_seconds).toBe(95);
+    await act(async () => harness.root.unmount());
+  });
+
+  // Found in the installed app, 2026-12-11. The engine keeps the old mix
+  // loaded until the next Play, and its live line (level in and drive of
+  // the loaded audio) was shown beside the new file's waveform and loudness:
+  // "Level in +2.2 dB · limiter drive -6.5 dB" for a song whose export said
+  // 0.0 and -6.7.
+  it("after a bounce is found, the Auto gain staging line is the new file's until Play loads it", async () => {
+    let status: ((status: AutoGainStagingStatus) => void) | undefined;
+    mocks.api.onAutoGainStagingStatus.mockImplementation(
+      (handler: (status: AutoGainStagingStatus) => void) => {
+        status = handler;
+        return Promise.resolve(() => {});
+      },
+    );
+    const line = (level_in_db: number, limiter_drive_db: number): AutoGainStagingReadout => ({
+      state: "settled",
+      level_in_db,
+      limiter_drive_db,
+      limiter_load_db: 0,
+      stopped_at_clean_limit: false,
+      stopped_by_peak_check: false,
+      delivered_lufs: -14,
+      target_lufs: -14,
+    });
+    const { harness, track, tick } = await importOne("rebounce-ags-line");
+    await waitFor(() => expect(status).toBeDefined());
+    mocks.api.autoGainStagingReadout.mockResolvedValue(line(0, -6.7));
+    await act(async () => harness.current().toggleAutoGainStaging());
+    await act(async () => {
+      await harness.current().setPlaybackKind("master");
+    });
+    await act(async () => {
+      await harness.current().togglePlay();
+    });
+    await waitFor(() => expect(mocks.api.playMaster).toHaveBeenCalledTimes(1));
+    await tick(tickFor(track.id, 30, false));
+    await act(async () => {
+      status?.({ track_id: track.id, readout: line(0, -6.7) });
+    });
+    expect(harness.current().autoGainStaging.line).toBe(
+      "Level in 0.0 dB · limiter drive −6.7 dB · no limiting needed.",
+    );
+
+    // The bounce is found. The engine still holds the old mix and says so
+    // again; the line for the file on disk answers with the new numbers.
+    mocks.api.autoGainStagingReadout.mockResolvedValue(line(2.2, -6.5));
+    bounceOver(track);
+    await windowBecomesActive();
+    await waitFor(() => {
+      expect(harness.current().selectedAnalysis?.lufs_integrated).toBe(-9);
+    });
+    await act(async () => {
+      status?.({ track_id: track.id, readout: line(0, -6.7) });
+    });
+    await waitFor(() =>
+      expect(harness.current().autoGainStaging.line).toBe(
+        "Level in +2.2 dB · limiter drive −6.5 dB · no limiting needed.",
+      ),
+    );
+
+    // Play loads the new file; from then on its live line wins again.
+    await act(async () => {
+      await harness.current().togglePlay();
+    });
+    await waitFor(() => expect(mocks.api.playMaster).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      status?.({ track_id: track.id, readout: line(2.2, -6.4) });
+    });
+    expect(harness.current().autoGainStaging.line).toBe(
+      "Level in +2.2 dB · limiter drive −6.4 dB · no limiting needed.",
+    );
     await act(async () => harness.root.unmount());
   });
 

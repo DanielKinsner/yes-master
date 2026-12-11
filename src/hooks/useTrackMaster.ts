@@ -3221,7 +3221,9 @@ export function useTrackMaster() {
           divertedFrom,
           // Beta-fix S4: this call's own values, as they were at submission.
           settings: exportSettings,
-          track: selectedTrack,
+          // The song as the changed-source check left it: a bounce found
+          // while the save dialog was open has its own length and format.
+          track: tracksRef.current.find((t) => t.id === selectedTrackId) ?? selectedTrack,
           analysis: sourceAnalysis,
         });
       } catch (err) {
@@ -4323,12 +4325,21 @@ export function useTrackMaster() {
   });
 
   // The loaded Mastered song's live line wins: it is what the audio plays
-  // now, `Measuring` while the chain holds pending gains (rule 8).
+  // now, `Measuring` while the chain holds pending gains (rule 8). Not while
+  // the loaded audio is an older version of the file (a new bounce was found
+  // and the song has not been loaded again): the engine's line then
+  // describes the old mix, so the line for the file on disk shows until the
+  // next Play loads it. Both versions change together with state the render
+  // already follows (the fresh analysis, the loaded kind).
+  const loadedAudioIsCurrent =
+    selectedTrackId !== null &&
+    (loadedSourceVersion.current.get(selectedTrackId) ?? 0) === sourceVersionOf(selectedTrackId);
   const liveGainStaging =
     autoGainStagingLive &&
     selectedTrackId !== null &&
     autoGainStagingLive.track_id === selectedTrackId &&
-    loadedTrackId === selectedTrackId
+    loadedTrackId === selectedTrackId &&
+    loadedAudioIsCurrent
       ? autoGainStagingLive.readout
       : null;
   const autoGainStaging: AutoGainStagingView = autoGainStagingView({
