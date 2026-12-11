@@ -79,6 +79,7 @@ fn state(
         reference: reference.map(|spectral_6| SmartMatchReference {
             name: "LANDR-It’s a coat-original-test-Warm-High".into(),
             spectral_6,
+            loudness_lufs: None,
         }),
         enabled,
         amount,

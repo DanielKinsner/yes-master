@@ -29,6 +29,7 @@
       "amount": 0.5,
       "enabled": true,
       "reference": {
+        "loudness_lufs": -8.5,
         "name": "Wire sample",
         "spectral_6": {
           "air": 0.125,
@@ -179,6 +180,7 @@
           "amount": 0.5,
           "enabled": true,
           "reference": {
+            "loudness_lufs": -8.5,
             "name": "Wire sample",
             "spectral_6": {
               "air": 0.125,
@@ -581,6 +583,7 @@
         "amount": 0.5,
         "enabled": true,
         "reference": {
+          "loudness_lufs": -8.5,
           "name": "Wire sample",
           "spectral_6": {
             "air": 0.125,
@@ -720,6 +723,7 @@
           "amount": 0.5,
           "enabled": true,
           "reference": {
+            "loudness_lufs": -8.5,
             "name": "Wire sample",
             "spectral_6": {
               "air": 0.125,
@@ -845,6 +849,7 @@
             "amount": 0.5,
             "enabled": true,
             "reference": {
+              "loudness_lufs": -8.5,
               "name": "Wire sample",
               "spectral_6": {
                 "air": 0.125,
@@ -978,6 +983,7 @@
             "amount": 0.5,
             "enabled": true,
             "reference": {
+              "loudness_lufs": -8.5,
               "name": "Wire sample",
               "spectral_6": {
                 "air": 0.125,
@@ -1103,6 +1109,7 @@
               "amount": 0.5,
               "enabled": true,
               "reference": {
+                "loudness_lufs": -8.5,
                 "name": "Wire sample",
                 "spectral_6": {
                   "air": 0.125,
@@ -1261,6 +1268,7 @@
   },
   "smart_match_reference_measurement": {
     "reference": {
+      "loudness_lufs": -8.5,
       "name": "Wire sample",
       "spectral_6": {
         "air": 0.125,
@@ -1312,6 +1320,7 @@
           "amount": 0.5,
           "enabled": true,
           "reference": {
+            "loudness_lufs": -8.5,
             "name": "Wire sample",
             "spectral_6": {
               "air": 0.125,

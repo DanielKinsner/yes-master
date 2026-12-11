@@ -88,6 +88,7 @@ fn main() {
                     presence: r[4],
                     air: r[5],
                 },
+                loudness_lufs: None,
             }),
             ..SmartMatchSettings::default()
         });

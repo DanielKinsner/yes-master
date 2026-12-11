@@ -5529,6 +5529,7 @@ mod tests {
                 reference: Some(SmartMatchReference {
                     name: "Ref".into(),
                     spectral_6: shares(air),
+                    loudness_lufs: None,
                 }),
                 enabled,
                 amount,

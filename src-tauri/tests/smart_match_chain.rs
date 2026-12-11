@@ -102,6 +102,7 @@ fn with_match(
         reference: Some(SmartMatchReference {
             name: "Reference".into(),
             spectral_6: reference,
+            loudness_lufs: None,
         }),
         enabled,
         amount,
@@ -616,4 +617,144 @@ fn a_project_without_a_reference_keeps_the_old_shape() {
         "a project with no Smart Match state must be written exactly as before"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// --- 2026-12-11, follow-ups step 7a: the reference's loudness ---------------
+
+/// The reference as 0.9.5 reads and writes it: the same two fields and the
+/// same derive, with nothing strict. It stands in for that build below.
+#[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq)]
+struct ReferenceAs095 {
+    name: String,
+    spectral_6: SpectralBalance6,
+}
+
+fn with_loudness(mut settings: MasteringSettings, loudness_lufs: Option<f32>) -> MasteringSettings {
+    let state = settings
+        .advanced
+        .smart_match
+        .as_mut()
+        .expect("a Smart Match state");
+    state.reference.as_mut().expect("a reference").loudness_lufs = loudness_lufs;
+    settings
+}
+
+/// The loudness is shown and offered; the chain never reads it. An active
+/// match renders the same samples with the number and without it.
+#[test]
+fn the_references_loudness_changes_no_audio() {
+    let reference = shares_from_db([-9.0, -4.0, -6.0, -11.0, -17.0, -18.0]);
+    let input = pink_stereo(12_000);
+    for preset in all_presets() {
+        let without = with_match(
+            settings_for(preset.clone(), track_shares()),
+            reference,
+            true,
+            0.5,
+        );
+        let with = with_loudness(without.clone(), Some(-8.3));
+        assert_ne!(
+            with.advanced.smart_match, without.advanced.smart_match,
+            "the two settings do differ"
+        );
+        assert_eq!(decide_for_settings(&with), decide_for_settings(&without));
+        for sr in RATES {
+            assert_eq!(
+                ChainCoeffs::from_settings(sr, &with),
+                ChainCoeffs::from_settings(sr, &without),
+                "{preset:?} @ {sr}: the loudness changed coefficients"
+            );
+            let a = render(sr, &without, &input);
+            let b = render(sr, &with, &input);
+            assert!(
+                a.iter().zip(&b).all(|(a, b)| a.to_bits() == b.to_bits()),
+                "{preset:?} @ {sr}: the loudness changed rendered samples"
+            );
+        }
+    }
+    // And the match above is a real one, so the comparison means something.
+    let plain = settings_for(Preset::Universal, track_shares());
+    let on = with_match(plain.clone(), reference, true, 0.5);
+    assert_ne!(
+        ChainCoeffs::from_settings(48_000, &on),
+        ChainCoeffs::from_settings(48_000, &plain)
+    );
+}
+
+/// A project keeps the loudness, and a reference without one is written
+/// exactly as 0.9.5 wrote it.
+#[test]
+fn a_project_round_trips_the_references_loudness() {
+    let dir = std::env::temp_dir().join(format!("ym-smart-match-loudness-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("song.ams.json");
+    let mut older = with_match(
+        settings_for(Preset::Tape, track_shares()),
+        typical(),
+        true,
+        0.75,
+    );
+    older.advanced.source_profile = None;
+    let newer = with_loudness(older.clone(), Some(-8.3));
+
+    yes_master_lib::project::write_session_atomic(&path, &project_with(newer.clone())).unwrap();
+    let loaded = yes_master_lib::project::read_session(&path).unwrap();
+    assert_eq!(
+        loaded.track_settings["t1"].advanced.smart_match,
+        newer.advanced.smart_match
+    );
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"loudness_lufs\""), "the loudness is stored");
+
+    yes_master_lib::project::write_session_atomic(&path, &project_with(older.clone())).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        !text.contains("loudness_lufs"),
+        "a reference without a loudness must be written exactly as before"
+    );
+    let loaded = yes_master_lib::project::read_session(&path).unwrap();
+    assert_eq!(
+        loaded.track_settings["t1"].advanced.smart_match,
+        older.advanced.smart_match
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// How the stored reference travels between builds.
+#[test]
+fn the_stored_reference_opens_in_older_and_newer_builds() {
+    let newer = SmartMatchReference {
+        name: "Ref".into(),
+        spectral_6: typical(),
+        loudness_lufs: Some(-8.3),
+    };
+    let saved_by_this_build = serde_json::to_string(&newer).unwrap();
+
+    // 0.9.5 opening this build's project: the reference is all there, the
+    // number it does not know is skipped.
+    let in_095: ReferenceAs095 = serde_json::from_str(&saved_by_this_build).unwrap();
+    assert_eq!(in_095.name, newer.name);
+    assert_eq!(in_095.spectral_6, newer.spectral_6);
+
+    // 0.9.5 saving it again writes no loudness; this build opens that, and
+    // the reference is the same but for the number.
+    let saved_by_095 = serde_json::to_string(&in_095).unwrap();
+    assert!(!saved_by_095.contains("loudness_lufs"));
+    let back: SmartMatchReference = serde_json::from_str(&saved_by_095).unwrap();
+    assert_eq!(
+        back,
+        SmartMatchReference {
+            loudness_lufs: None,
+            ..newer.clone()
+        }
+    );
+    // Without a loudness this build writes the very text 0.9.5 writes.
+    assert_eq!(serde_json::to_string(&back).unwrap(), saved_by_095);
+
+    // A later build's extra field does not stop this build from loading.
+    let from_later = saved_by_this_build.replacen('{', "{\"something_later\":1,", 1);
+    assert_eq!(
+        serde_json::from_str::<SmartMatchReference>(&from_later).unwrap(),
+        newer
+    );
 }

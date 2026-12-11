@@ -235,6 +235,7 @@ fn an_export_with_smart_match_matches_the_new_mix_not_the_old_one() {
                 presence: 0.15,
                 air: 0.1,
             },
+            loudness_lufs: None,
         }),
         enabled: true,
         amount: 0.5,

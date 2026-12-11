@@ -323,6 +323,7 @@ fn smart_matchs_decision_is_unchanged_with_the_switch_on() {
         reference: Some(SmartMatchReference {
             name: "Ref".into(),
             spectral_6: shares(0.04),
+            loudness_lufs: None,
         }),
         enabled: true,
         amount: 0.5,

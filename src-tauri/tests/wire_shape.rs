@@ -98,6 +98,7 @@ fn advanced_sample() -> AdvancedSettings {
             reference: Some(SmartMatchReference {
                 name: "Wire sample".to_string(),
                 spectral_6: spectral6_sample(),
+                loudness_lufs: Some(-8.5),
             }),
             enabled: true,
             amount: 0.5,
@@ -328,6 +329,7 @@ fn smart_match_reference_measurement_sample() -> SmartMatchReferenceMeasurement 
         reference: SmartMatchReference {
             name: "Wire sample".to_string(),
             spectral_6: spectral6_sample(),
+            loudness_lufs: Some(-8.5),
         },
     }
 }

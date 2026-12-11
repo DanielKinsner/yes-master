@@ -994,6 +994,13 @@ pub struct SmartMatchReference {
     /// The reference's six band shares, measured by the same meter as the
     /// track (`analysis::compute_spectral_balance_6band`).
     pub spectral_6: SpectralBalance6,
+    /// The reference's integrated loudness in LUFS, measured when the file
+    /// was picked (2026-12-11). Shown and offered as a loudness target; the
+    /// chain never reads it. Absent on a reference picked by an earlier
+    /// build, and then not written, so such a reference is stored exactly
+    /// as that build stored it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loudness_lufs: Option<f32>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]

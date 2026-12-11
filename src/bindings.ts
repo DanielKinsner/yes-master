@@ -103,6 +103,10 @@ export interface SmartMatchSettings {
 export interface SmartMatchReference {
   name: string;
   spectral_6: SpectralBalance6;
+  /// The reference's integrated loudness in LUFS, measured when its file was
+  /// picked (2026-12-11). Shown and offered as a loudness target; the chain
+  /// never reads it. Absent on a reference picked by an earlier build.
+  loudness_lufs?: number | null;
 }
 
 /// Keep in sync with `smart_match::DEFAULT_AMOUNT` in

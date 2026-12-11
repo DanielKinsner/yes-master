@@ -118,6 +118,7 @@ fn smart_match_unchanged(src: &Loaded) -> bool {
         reference: Some(SmartMatchReference {
             name: "Reference".into(),
             spectral_6: shift(profile.spectral_6),
+            loudness_lufs: None,
         }),
         enabled: true,
         amount: 0.5,

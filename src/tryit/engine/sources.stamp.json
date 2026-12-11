@@ -1,7 +1,7 @@
 {
-  "stamp": "fa47a81ad865",
+  "stamp": "711fc249a9be",
   "sources": {
-    "src-tauri/src/types.rs": "7b593a842ab5ca8e6b8d790f9db59f20ab308b9459ba872cc0640191e88abc12",
+    "src-tauri/src/types.rs": "e5c63da1afdf7a77ee08eef636813622a1dbd337f267e0c070abaafdf06ba2a6",
     "src-tauri/src/dsp.rs": "1024c0942c8cc2016877c0ffb12963fcbe763508c3d77606efc4215e85126753",
     "src-tauri/src/export_format.rs": "b41a07e665ee0efe14bead53b10e9a1cbb71e64d5b9920216012555fd4113fc9",
     "src-tauri/src/analysis.rs": "e66274a060e60cde32f15bdd75d9b23899952f003a2a25b0f4111d4953a7429f",

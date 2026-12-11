@@ -303,6 +303,7 @@ pub fn with_match(
         reference: Some(SmartMatchReference {
             name: "Reference".into(),
             spectral_6: reference,
+            loudness_lufs: None,
         }),
         enabled,
         amount,
