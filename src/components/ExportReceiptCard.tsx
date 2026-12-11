@@ -15,7 +15,7 @@ import {
 } from "../lib/receipt-quality";
 import { PresetIcon, PRESET_ACCENT } from "./PresetIcon";
 import { intensityLabel } from "./Knob";
-import { reachedSentence } from "../lib/auto-gain-staging";
+import { receiptReachedLine } from "../lib/auto-gain-staging";
 import { DELIVERY_PROFILE_SHORT } from "../bindings";
 import { effectiveLoudnessTarget } from "../lib/effective-settings";
 import type {
@@ -315,7 +315,8 @@ export function ExportReceiptCard({
           measurements.auto_gain_staging_target_lufs != null &&
           Number.isFinite(measurements.auto_gain_staging_target_lufs) && (
             <p className="receipt-gain-staging-reached">
-              {reachedSentence(
+              {receiptReachedLine(
+                measurements.auto_gain_staging_digest,
                 measurements.lufs_integrated,
                 measurements.auto_gain_staging_target_lufs,
               )}

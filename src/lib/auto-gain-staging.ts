@@ -21,14 +21,27 @@ export const AUTO_GAIN_STAGING_COPY = {
   noTarget: "Choose a loudness target to use auto gain staging.",
   unusable: "Not enough audio to measure this track.",
   album: "Auto gain staging applies to Track Master, not Album renders.",
-  priority: "Loudness priority",
+  /// The priority tabs' visible heading and names (owner-approved
+  /// 2026-12-11, review `product-4`). The engine, the receipt's stop phrases
+  /// and the docs keep the names Clean and Reach target.
+  priority: "If it can't get this loud cleanly:",
   refining: " · refining…",
   /// Owner-approved 2026-12-08 (review `product-3`): with `Preview LUFS` off
   /// the switch-off version plays louder, so a flip by ear is not level-fair.
   compareHint: "To compare by ear, turn on Preview LUFS.",
-  clean: "Clean",
-  reachTarget: "Reach target",
+  clean: "Stay clean",
+  reachTarget: "Push to target",
+  /// Owner-approved 2026-12-11 (verification item V7): the reason sentence
+  /// when the search stopped short of the target without reaching the clean
+  /// limit or the peak check (it ran out of tries, or of range).
+  stoppedShort: "This is as close as auto gain staging gets on this song.",
 } as const;
+
+/// How far below the target, in LU, the delivered loudness must fall before
+/// the line and the receipt say the target was not reached. Keep in sync
+/// with `exports::TARGET_NOT_REACHED_LU`; the backend is authoritative (the
+/// receipt carries the target only past it).
+export const TARGET_NOT_REACHED_LU = 0.25;
 
 export const LOUDNESS_PRIORITIES: ReadonlyArray<{ value: LoudnessPriority; label: string }> = [
   { value: "clean", label: AUTO_GAIN_STAGING_COPY.clean },
@@ -60,6 +73,19 @@ export function reachedSentence(deliveredLufs: number, targetLufs: number): stri
   return `Reached ${lufsText(deliveredLufs)} LUFS of ${lufsText(targetLufs)}.`;
 }
 
+/// The receipt's line under the gain staging line, when the render fell
+/// short of the target. The gain staging line itself names the clean limit
+/// or the peak check when one of them stopped the drive; when neither did,
+/// this line gives the reason (V7).
+export function receiptReachedLine(
+  digest: string,
+  deliveredLufs: number,
+  targetLufs: number,
+): string {
+  const reached = reachedSentence(deliveredLufs, targetLufs);
+  return digest.includes("stopped") ? reached : `${reached} ${AUTO_GAIN_STAGING_COPY.stoppedShort}`;
+}
+
 export type AutoGainStagingState =
   | "off"
   | "album_disabled"
@@ -70,7 +96,8 @@ export type AutoGainStagingState =
   | "no_limiting"
   | "limiting"
   | "stopped_at_clean_limit"
-  | "stopped_by_peak_check";
+  | "stopped_by_peak_check"
+  | "stopped_short";
 
 export interface AutoGainStagingView {
   state: AutoGainStagingState;
@@ -106,6 +133,12 @@ export function settledLine(
     return {
       state: "stopped_by_peak_check",
       line: `${reachedSentence(readout.delivered_lufs, readout.target_lufs)} This song's peaks stop it going louder under your ceiling.`,
+    };
+  }
+  if (readout.target_lufs - readout.delivered_lufs > TARGET_NOT_REACHED_LU) {
+    return {
+      state: "stopped_short",
+      line: `${reachedSentence(readout.delivered_lufs, readout.target_lufs)} ${AUTO_GAIN_STAGING_COPY.stoppedShort}`,
     };
   }
   const gains = `Level in ${dbText(readout.level_in_db, true)} · limiter drive ${dbText(readout.limiter_drive_db, true)}`;

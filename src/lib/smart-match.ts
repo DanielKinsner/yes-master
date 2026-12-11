@@ -77,7 +77,16 @@ export const SMART_MATCH_COPY = {
   noProfile: "Not enough audio to analyze this track.",
   zeroAmount: "Match amount is at 0, so Smart Match is idle.",
   album: "Smart Match applies to Track Master, not Album renders.",
-  partial: " Your reference is very different from this track, so the match is partial.",
+  /// Owner-approved 2026-12-11 (review `product-5`). It shows when a band
+  /// moved as far as its cap allows (a 4 dB cut, a 3 dB boost).
+  partial: " Some bands moved as far as Smart Match allows. Check it by ear.",
+  /// Owner-approved 2026-12-11 (review `product-5`): under the strip, for a
+  /// band whose boost was withheld. The band's Closed cell carries the mark.
+  withheld: "Not boosted: this track has almost nothing there.",
+  withheldMark: "*",
+  /// Owner-approved 2026-12-11 (review `product-7`): Standard matches at the
+  /// default amount, and its line says so.
+  halfStrength: " at half strength",
   amountLabel: "Match amount",
   stripCaption: "Tone only. Loudness and width are not matched.",
   stripCaptionDynamics:
@@ -110,12 +119,39 @@ export function namedMoves(corrections: readonly number[]): { band: number; valu
 }
 
 /// `Matching "<name>": cleared 1.2 dB of mud, added 0.8 dB of air.`
-export function correctionSentence(name: string, corrections: readonly number[]): string {
+/// `strength` goes after the name: Standard's ` at half strength`.
+export function correctionSentence(
+  name: string,
+  corrections: readonly number[],
+  strength = "",
+): string {
   const moves = namedMoves(corrections).map(({ band, value }) => {
     const [cut, boost] = SENTENCE_PHRASES[band];
     return (value < 0 ? cut : boost).replace("X", Math.abs(value).toFixed(1));
   });
-  return `Matching "${displayReferenceName(name)}": ${moves.join(", ")}.`;
+  return `Matching "${displayReferenceName(name)}"${strength}: ${moves.join(", ")}.`;
+}
+
+/// The view as Standard shows it. Standard always matches at the default
+/// amount (half), and with a reference of the same kind of music that moves
+/// under a dB, so its result line says "at half strength". Everything else,
+/// a refusal line included, is the view as it is.
+export function standardSmartMatchView(view: SmartMatchView): SmartMatchView {
+  if (
+    view.state !== "applied" ||
+    view.name === null ||
+    view.bands === null ||
+    view.amount !== SMART_MATCH_DEFAULT_AMOUNT
+  ) {
+    return view;
+  }
+  const corrections = view.bands.map((b) => b.correction_db);
+  const notice = view.partial ? SMART_MATCH_COPY.partial : "";
+  if (view.line !== correctionSentence(view.name, corrections) + notice) return view;
+  return {
+    ...view,
+    line: correctionSentence(view.name, corrections, SMART_MATCH_COPY.halfStrength) + notice,
+  };
 }
 
 /// The full refusal line for a reason.

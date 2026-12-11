@@ -93,18 +93,33 @@ export function AutoGainStagingRow({
       }
       const style = getComputedStyle(row);
       const gap = parseFloat(style.rowGap) || 0;
-      let others = 0;
-      let count = 0;
-      for (const child of Array.from(row.children) as HTMLElement[]) {
-        if (child === line || child === hint) continue;
-        const position = getComputedStyle(child).position;
-        if (position === "absolute" || position === "fixed") continue;
-        others += child.offsetHeight;
-        count += 1;
-      }
-      // The line sits between the others: one gap per neighbour.
-      const available = row.clientHeight - others - gap * count;
       const lineHeight = parseFloat(getComputedStyle(line).lineHeight);
+      // The room left for the line: the row less everything else in it.
+      const room = () => {
+        let others = 0;
+        let count = 0;
+        for (const child of Array.from(row.children) as HTMLElement[]) {
+          if (child === line || child === hint) continue;
+          const position = getComputedStyle(child).position;
+          if (position === "absolute" || position === "fixed") continue;
+          others += child.offsetHeight;
+          count += 1;
+        }
+        // The line sits between the others: one gap per neighbour.
+        return row.clientHeight - others - gap * count;
+      };
+      // The tabs' heading (2026-12-11) is drawn only where the status line
+      // still has a whole line beside it: in the deck's shortest wide sizes
+      // it would take the status line's only one. There it stays the tabs'
+      // accessible name, not drawn. The test is on the room, not on the
+      // text, so at one window size the heading is always drawn or never.
+      const heading = row.querySelector<HTMLElement>(".ags-priority-label");
+      if (heading) delete heading.dataset.clampedAway;
+      let available = room();
+      if (heading && agsLineClamp(available, lineHeight) === 0) {
+        heading.dataset.clampedAway = "";
+        available = room();
+      }
       const lines = agsLineClamp(available, lineHeight);
       line.style.setProperty("--ags-line-clamp", String(Math.max(1, lines)));
       if (lines === 0) line.dataset.clampedAway = "";
@@ -186,8 +201,8 @@ export function AutoGainStagingRow({
       )}
       {view.showPriority && (
         <div className="ags-priority">
-          {/* L4: the radiogroup's name, not visible text. */}
-          <span className="sr-only" id="ags-priority-label">
+          {/* The radiogroup's name, as visible text since 2026-12-11. */}
+          <span className="ags-priority-label" id="ags-priority-label">
             {AUTO_GAIN_STAGING_COPY.priority}
           </span>
           <div

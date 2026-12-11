@@ -8902,6 +8902,9 @@ button.chain-stage:hover .chain-stage-label { color: var(--text-0); }
 .smart-match-strip thead th { color: var(--text-2); font-weight: 600; font-size: 0.64rem; }
 .smart-match-strip tbody th { text-align: left; color: var(--text-2); font-weight: 600; }
 .smart-match-strip td.is-capped { color: #f0c060; }
+/* A boost withheld because the track has almost nothing in that band: the
+   cell carries the caption's mark. */
+.smart-match-strip td.is-withheld { color: var(--text-dim, #9aa3ad); }
 .smart-match-card .adv-field { margin-top: 0.45rem; }
 
 /* Smart Match in Advanced (advanced layout plan L8), restyled after the
@@ -9146,6 +9149,7 @@ button.chain-stage:hover .chain-stage-label { color: var(--text-0); }
   text-align: left;
   flex: none;
 }
+.ags-priority-label[data-clamped-away],
 .ags-hint[data-clamped-away] {
   position: absolute;
   width: 1px;
@@ -9158,6 +9162,16 @@ button.chain-stage:hover .chain-stage-label { color: var(--text-0); }
 .ags-priority {
   margin-top: auto;
 }
+/* The tabs' heading (2026-12-11): small, above the tabs, never wrapping. */
+.ags-priority-label {
+  display: block;
+  font-size: 0.6rem;
+  line-height: 1.2;
+  color: var(--text-dim, #9aa3ad);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .ags-priority-options {
   grid-template-columns: repeat(2, 1fr);
   margin: 0;
@@ -9168,9 +9182,12 @@ button.chain-stage:hover .chain-stage-label { color: var(--text-0); }
   padding: 2px;
 }
 .ags-slot .ags-priority-options .compressor-mode-tab {
-  padding: 0.1rem 0.3rem;
+  /* "Push to target" stays on one line in half of the narrowest block
+     (2026-12-11): a second line here would take one from the status. */
+  padding: 0.1rem 0.1rem;
   font-size: 0.6rem;
   line-height: 1.2;
+  white-space: nowrap;
 }
 /* V11 (since-beta verification): at 1700 px wide and up, below 960 px tall,
    the console's base rule gives the deck its 145 px floor, and the block

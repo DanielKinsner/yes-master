@@ -15,6 +15,7 @@ import {
   refusalLine,
   resetSmartMatchAmount,
   smartMatchView,
+  standardSmartMatchView,
   withSmartMatchAmount,
   withSmartMatchEnabled,
   withSmartMatchReference,
@@ -221,8 +222,34 @@ describe("smartMatchView: one line per copy-table state", () => {
     expect(partial.partial).toBe(true);
     expect(partial.line).toBe(
       `Matching "${SHOWN}": tamed 4.0 dB of boom, added 3.0 dB of presence.` +
-        " Your reference is very different from this track, so the match is partial.",
+        " Some bands moved as far as Smart Match allows. Check it by ear.",
     );
+  });
+
+  // Owner-approved 2026-12-11 (review product-7): Standard matches at the
+  // default amount, and its result line says so.
+  it("Standard's applied line says it is at half strength", () => {
+    const applied = view({});
+    expect(standardSmartMatchView(applied).line).toBe(
+      `Matching "${SHOWN}" at half strength: cleared 1.2 dB of mud, added 0.8 dB of air.`,
+    );
+    expect(standardSmartMatchView(applied).state).toBe("applied");
+    const partial = view({ readout: readout("applied", [0, -4, 0, 0, 3, 0], true) });
+    expect(standardSmartMatchView(partial).line).toBe(
+      `Matching "${SHOWN}" at half strength: tamed 4.0 dB of boom, added 3.0 dB of presence.` +
+        " Some bands moved as far as Smart Match allows. Check it by ear.",
+    );
+    // Every other line is the view's own, a refusal included.
+    for (const other of [
+      view({ readout: readout("nothing_to_change", [0, 0, 0, 0, 0, 0]) }),
+      view({ refusal: "too_short" }),
+      view({ measuring: true }),
+    ]) {
+      expect(standardSmartMatchView(other)).toBe(other);
+    }
+    // Another amount (set in Advanced) is not "half".
+    const full = { ...applied, amount: 1 };
+    expect(standardSmartMatchView(full)).toBe(full);
   });
 
   it("nothing to change, including an applied readout with no nameable move", () => {

@@ -67,7 +67,7 @@ describe("AutoGainStagingRow", () => {
     expect(onToggle).toHaveBeenCalledTimes(1);
   });
 
-  it("on: the line is visible, the tabs show and Loudness priority names them without visible text", () => {
+  it("on: the line is visible, and the tabs show under their visible heading", () => {
     const { host, onPriority } = render({
       ...OFF,
       state: "limiting",
@@ -84,12 +84,14 @@ describe("AutoGainStagingRow", () => {
     expect(host.querySelector(".ags-tip")!.textContent).toBe(LIMITING);
     const group = host.querySelector('[role="radiogroup"]')!;
     expect(group.getAttribute("aria-labelledby")).toBe("ags-priority-label");
-    // L4: the words stay the group's accessible name, but are not visible.
+    // 2026-12-11 (owner, review product-4): the heading is the group's
+    // accessible name and visible text, in musician words.
     const name = host.querySelector("#ags-priority-label")!;
-    expect(name.textContent).toBe("Loudness priority");
-    expect(name.classList.contains("sr-only")).toBe(true);
+    expect(name.textContent).toBe("If it can't get this loud cleanly:");
+    expect(name.classList.contains("sr-only")).toBe(false);
+    expect(name.classList.contains("ags-priority-label")).toBe(true);
     const options = Array.from(group.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
-    expect(options.map((o) => o.textContent)).toEqual(["Clean", "Reach target"]);
+    expect(options.map((o) => o.textContent)).toEqual(["Stay clean", "Push to target"]);
     expect(options.map((o) => o.getAttribute("aria-checked"))).toEqual(["true", "false"]);
     act(() => options[1].click());
     expect(onPriority).toHaveBeenCalledWith("reach_target");

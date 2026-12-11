@@ -9,6 +9,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SMART_MATCH_DEFAULT_AMOUNT, SMART_MATCH_REFUSAL_REASONS } from "../bindings";
+import { TARGET_NOT_REACHED_LU } from "./auto-gain-staging";
 import { NAMED_MOVE_MIN_DB, namedMoves } from "./smart-match";
 
 function source(path: string): string {
@@ -54,6 +55,11 @@ describe("the smart features' shared constants match the backend's", () => {
       ]),
     );
     expect(reasons).toEqual(SMART_MATCH_REFUSAL_REASONS);
+  });
+
+  it("how far short of the target counts as not reached", () => {
+    const exports = source("../../src-tauri/src/exports.rs");
+    expect(TARGET_NOT_REACHED_LU).toBe(rustConstant(exports, "TARGET_NOT_REACHED_LU"));
   });
 
   it("the clean limit the gain staging stop line names", () => {

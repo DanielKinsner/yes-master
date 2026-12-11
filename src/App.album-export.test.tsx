@@ -623,7 +623,7 @@ describe("Advanced layout relocation", () => {
     expect(toggleAutoGainStaging).toHaveBeenCalledTimes(1);
     await act(async () => {
       Array.from(row.querySelectorAll<HTMLButtonElement>('[role="radio"]'))
-        .find((b) => b.textContent === "Reach target")!
+        .find((b) => b.textContent === "Push to target")!
         .click();
     });
     expect(setLoudnessPriority).toHaveBeenCalledWith("reach_target");

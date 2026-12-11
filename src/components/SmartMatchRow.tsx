@@ -195,17 +195,23 @@ export function SmartMatchCard({
                   {SMART_MATCH_BAND_LABELS.map((label, b) => {
                     const band = bands?.[b];
                     const correction = band?.correction_db;
+                    const withheld = band?.withheld === true;
                     return (
                       <td
                         key={label}
-                        className={band?.capped ? "is-capped" : undefined}
+                        className={
+                          [band?.capped ? "is-capped" : "", withheld ? "is-withheld" : ""]
+                            .filter(Boolean)
+                            .join(" ") || undefined
+                        }
                         aria-label={
                           correction == null
                             ? `${label} correction unknown`
-                            : `${label} correction ${signed(correction)} dB${band?.capped ? ", limited by a cap" : ""}`
+                            : `${label} correction ${signed(correction)} dB${band?.capped ? ", limited by a cap" : ""}${withheld ? `. ${SMART_MATCH_COPY.withheld}` : ""}`
                         }
                       >
                         {correction == null ? "—" : signed(correction)}
+                        {withheld && <span aria-hidden="true">{SMART_MATCH_COPY.withheldMark}</span>}
                       </td>
                     );
                   })}
@@ -222,6 +228,12 @@ export function SmartMatchCard({
               disabled={view.name === null || view.measuring}
               onChange={(v) => onAmount(v ?? 0.5)}
             />
+            {bands?.some((band) => band.withheld) && (
+              <p className="smart-match-caption smart-match-withheld">
+                <span aria-hidden="true">{SMART_MATCH_COPY.withheldMark} </span>
+                {SMART_MATCH_COPY.withheld}
+              </p>
+            )}
             <p className="smart-match-caption">{SMART_MATCH_COPY.stripCaption}</p>
             <p className="smart-match-caption">{SMART_MATCH_COPY.stripCaptionDynamics}</p>
             {children}

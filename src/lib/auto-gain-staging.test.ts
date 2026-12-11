@@ -5,6 +5,8 @@ import {
   AUTO_GAIN_STAGING_COPY,
   autoGainStagingView,
   dbText,
+  receiptReachedLine,
+  TARGET_NOT_REACHED_LU,
   withAutoGainStaging,
   withLoudnessPriority,
 } from "./auto-gain-staging";
@@ -207,11 +209,48 @@ describe("auto gain staging copy (plan locked copy table)", () => {
     expect(line(ON, limiting, { album: true }).hint).toBeNull();
   });
 
+  // V7 (owner-approved 2026-12-11): the search stopped short of the target
+  // without reaching the clean limit or the peak check. The line gives a
+  // reason, as the two other stops do.
+  it("gives a reason when the search stops short with neither stop", () => {
+    const short = line(ON, settled({ delivered_lufs: -9.6, target_lufs: -9 }));
+    expect(short.state).toBe("stopped_short");
+    expect(short.line).toBe(
+      "Reached −9.6 LUFS of −9.0. This is as close as auto gain staging gets on this song.",
+    );
+    expect(short.pending).toBe(false);
+    // Within the export's own "target not reached" allowance: the usual line.
+    const near = line(ON, settled({ delivered_lufs: -9.25, target_lufs: -9 }));
+    expect(near.state).not.toBe("stopped_short");
+    expect(near.line).toContain("Level in");
+    expect(TARGET_NOT_REACHED_LU).toBe(0.25);
+    // The two named stops keep their own sentences.
+    expect(
+      line(ON, settled({ delivered_lufs: -11.2, target_lufs: -9, stopped_at_clean_limit: true })).state,
+    ).toBe("stopped_at_clean_limit");
+    expect(
+      line(ON, settled({ delivered_lufs: -11.2, target_lufs: -9, stopped_by_peak_check: true })).state,
+    ).toBe("stopped_by_peak_check");
+  });
+
+  it("the receipt's reached line adds the reason only when the gain staging line names no stop", () => {
+    const gains = "Auto gain staging: level in +1.0 dB · limiter drive +24.0 dB · limiting 3.0 dB";
+    expect(receiptReachedLine(gains, -9.6, -9)).toBe(
+      "Reached −9.6 LUFS of −9.0. This is as close as auto gain staging gets on this song.",
+    );
+    expect(receiptReachedLine(`${gains} · stopped at the clean limit`, -12.2, -9)).toBe(
+      "Reached −12.2 LUFS of −9.0.",
+    );
+    expect(receiptReachedLine(`${gains} · stopped by the peak check`, -11.7, -11)).toBe(
+      "Reached −11.7 LUFS of −11.0.",
+    );
+  });
+
   it("labels the priority choices as locked", () => {
-    expect(AUTO_GAIN_STAGING_COPY.priority).toBe("Loudness priority");
+    expect(AUTO_GAIN_STAGING_COPY.priority).toBe("If it can't get this loud cleanly:");
     expect([AUTO_GAIN_STAGING_COPY.clean, AUTO_GAIN_STAGING_COPY.reachTarget]).toEqual([
-      "Clean",
-      "Reach target",
+      "Stay clean",
+      "Push to target",
     ]);
     expect(AUTO_GAIN_STAGING_COPY.label).toBe("Auto gain staging");
     expect(AUTO_GAIN_STAGING_COPY.tag).toBe("Beta");

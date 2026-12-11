@@ -255,6 +255,16 @@ describe("ExportReceiptCard", () => {
       );
     });
 
+    // V7 (owner-approved 2026-12-11): short of the target with neither stop
+    // named in the line above, the receipt gives the reason.
+    it("gives the reason when the search stopped short with neither stop", () => {
+      const line = "Auto gain staging: level in +1.0 dB · limiter drive +24.0 dB · limiting 3.0 dB";
+      const container = card(withGainStaging(line, -9, -9.6));
+      expect(container.querySelector(".receipt-gain-staging-reached")?.textContent).toBe(
+        "Reached −9.6 LUFS of −9.0. This is as close as auto gain staging gets on this song.",
+      );
+    });
+
     it("adds the delivered loudness against the target when the peak check stopped it", () => {
       const line =
         "Auto gain staging: level in +2.1 dB · limiter drive +9.6 dB · limiting 15.6 dB · stopped by the peak check";

@@ -65,7 +65,7 @@ const STATES: Array<[string, Partial<SmartMatchView>]> = [
       partial: true,
       line:
         'Matching "Reference Song": tamed 4.0 dB of boom, added 3.0 dB of presence.' +
-        " Your reference is very different from this track, so the match is partial.",
+        " Some bands moved as far as Smart Match allows. Check it by ear.",
     },
   ],
   ["nothing_to_change", { state: "nothing_to_change", line: 'Already close to "Reference Song". Nothing to change.' }],
@@ -243,6 +243,38 @@ describe("SmartMatchCard (Advanced)", () => {
     // the card is the popover's content now.
     expect(container.querySelector("#jump-smart-match")).toBeNull();
     await act(async () => root.unmount());
+  });
+
+  // Owner-approved 2026-12-11 (review product-5): a band whose boost was
+  // withheld says why "Gap +6.0, Closed 0.0" closed nothing.
+  it("marks a withheld boost and says why, only when there is one", async () => {
+    const withheld = BANDS.map((band, b) =>
+      b === 5 ? { gap_db: 6, correction_db: 0, capped: false, withheld: true } : { ...band, withheld: false },
+    );
+    const { container, root } = await render(
+      <SmartMatchCard view={makeView({ bands: withheld })} {...actions()} onAmount={vi.fn()} />,
+    );
+    const closed = Array.from(
+      container.querySelectorAll('table[aria-label="Smart Match bands"] tbody tr')[1].querySelectorAll("td"),
+    );
+    expect(closed[5].textContent).toBe("0.0*");
+    expect(closed[5].classList.contains("is-withheld")).toBe(true);
+    expect(closed[5].getAttribute("aria-label")).toBe(
+      "Air correction 0.0 dB. Not boosted: this track has almost nothing there.",
+    );
+    expect(closed[4].textContent).toBe("+3.0");
+    expect(closed[4].classList.contains("is-withheld")).toBe(false);
+    const note = container.querySelector(".smart-match-withheld");
+    expect(note?.textContent).toBe("* Not boosted: this track has almost nothing there.");
+    await act(async () => root.unmount());
+
+    // No such band: no mark and no note (readouts from before the flag too).
+    const plain = await render(
+      <SmartMatchCard view={makeView()} {...actions()} onAmount={vi.fn()} />,
+    );
+    expect(plain.container.querySelector(".smart-match-withheld")).toBeNull();
+    expect(plain.container.querySelector("td.is-withheld")).toBeNull();
+    await act(async () => plain.root.unmount());
   });
 
   it("shows dashes before there are numbers", async () => {

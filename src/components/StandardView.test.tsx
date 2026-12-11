@@ -163,6 +163,26 @@ describe("StandardView", () => {
     await act(async () => root.unmount());
   });
 
+  // 2026-12-11 (owner): Standard always matches at the default amount, so
+  // its applied sentence says so. The view the hook hands over is the
+  // Advanced one; Standard words its own.
+  it("says the Smart Match is at half strength", async () => {
+    const line = 'Matching "Ref": cleared 1.2 dB of mud.';
+    const band = (correction_db: number) => ({ gap_db: correction_db * 2, correction_db, capped: false });
+    const smartMatch = {
+      state: "applied", name: "Ref", enabled: true, amount: 0.5, line,
+      partial: false, measuring: false, pending: false,
+      bands: [0, 0, -1.2, 0, 0, 0].map(band),
+    };
+    const { container, root } = await render(
+      <StandardView tm={fakeTm({ smartMatch } as unknown as Partial<TM>)} onEnterAdvanced={() => {}} />,
+    );
+    const text = container.textContent ?? "";
+    expect(text).toContain('Matching "Ref" at half strength: cleared 1.2 dB of mud.');
+    expect(text).not.toContain(line);
+    await act(async () => root.unmount());
+  });
+
   it("routes a style click to setPreset", async () => {
     const setPreset = vi.fn();
     const { container, root } = await render(<StandardView tm={fakeTm({ setPreset })} onEnterAdvanced={() => {}} />);

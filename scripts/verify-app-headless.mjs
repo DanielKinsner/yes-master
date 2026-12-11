@@ -106,10 +106,16 @@ const CREATE_MASTER = {
 const SMART_MATCH_REFERENCE = "Warm Reference (browser preview)";
 const SMART_MATCH_APPLIED =
   `Matching "${SMART_MATCH_REFERENCE}": cleared 1.3 dB of mud, tamed 1.2 dB of boom, added 0.8 dB of air.`;
+// Standard matches at the default amount and says so (owner, 2026-12-11).
+const SMART_MATCH_APPLIED_STANDARD =
+  `Matching "${SMART_MATCH_REFERENCE}" at half strength: cleared 1.3 dB of mud, tamed 1.2 dB of boom, added 0.8 dB of air.`;
 const SMART_MATCH_OFF = `Match to "${SMART_MATCH_REFERENCE}" is off.`;
 const SMART_MATCH_PARTIAL =
   'Matching "Far Reference (browser preview)": tamed 4.0 dB of boom, cleared 3.0 dB of mud, ' +
-  "added 3.0 dB of presence. Your reference is very different from this track, so the match is partial.";
+  "added 3.0 dB of presence. Some bands moved as far as Smart Match allows. Check it by ear.";
+// The strip's note for a band whose boost was withheld (owner, 2026-12-11).
+// The preview's far reference has one: its sub band.
+const SMART_MATCH_WITHHELD = "Not boosted: this track has almost nothing there.";
 const SMART_MATCH_CAPTIONS = [
   "Tone only. Loudness and width are not matched.",
   "Moves are applied before the compressor and limiter, so the final change can be smaller on loud material.",
@@ -150,8 +156,12 @@ const AGS_SWITCH = {
   label: "Auto gain staging switch",
   selector: 'button.ags-switch[role="switch"]',
 };
+// The priority tabs' visible heading and names (owner, 2026-12-11).
+const AGS_PRIORITY_HEADING = "If it can't get this loud cleanly:";
+const AGS_STAY_CLEAN = "Stay clean";
+const AGS_PUSH_TO_TARGET = "Push to target";
 const AGS_PRIORITY = {
-  label: "Loudness priority",
+  label: "Loudness priority tabs",
   selector: '.ags-priority-options[role="radiogroup"]',
 };
 const AGS_LINE = {
@@ -441,13 +451,13 @@ const SCENARIOS = [
       await page.locator("button.smart-match-choose").click();
       await waitForText(
         page,
-        (text) => text.includes(SMART_MATCH_APPLIED),
+        (text) => text.includes(SMART_MATCH_APPLIED_STANDARD),
         "the applied Smart Match sentence after a pick",
         documentText,
       );
     },
     beforeScreenshot: standardControlsGeometryProbe,
-    mustContainAfterDrive: [SMART_MATCH_APPLIED],
+    mustContainAfterDrive: [SMART_MATCH_APPLIED_STANDARD],
     mustReach: [SMART_MATCH_SWITCH, CREATE_MASTER],
     assert: smartMatchStandardInteractions,
   },
@@ -460,7 +470,7 @@ const SCENARIOS = [
     settle: "ready",
     drive: driveToLoadedStandard,
     beforeScreenshot: standardControlsGeometryProbe,
-    mustContainAfterDrive: [SMART_MATCH_APPLIED],
+    mustContainAfterDrive: [SMART_MATCH_APPLIED_STANDARD],
     mustHaveControls: ["Smart Match", "Change…", "Remove reference", "Create Master"],
     mustReach: [SMART_MATCH_SWITCH, CREATE_MASTER],
     axe: true,
@@ -515,7 +525,7 @@ const SCENARIOS = [
     viewports: [LAPTOP, MIN_DESKTOP, OWNER_DESK],
     settle: "ready",
     drive: openSmartMatchPopover,
-    mustContainAfterDrive: [SMART_MATCH_PARTIAL],
+    mustContainAfterDrive: [SMART_MATCH_PARTIAL, SMART_MATCH_WITHHELD],
     mustReach: [SMART_MATCH_PILL, SMART_MATCH_AMOUNT],
     assert: async (page, report) => {
       await smartMatchStripCheck(3)(page, report);
@@ -531,8 +541,8 @@ const SCENARIOS = [
     label: "auto-gain-staging-advanced",
     scenarioId: "S-F1",
     purpose:
-      "Auto gain staging on, in Loudness Target: the switch, the settled line and the Clean / Reach " +
-      "target tabs named Loudness priority without visible text.",
+      "Auto gain staging on, in Loudness Target: the switch, the settled line and the Stay clean / " +
+      "Push to target tabs under their visible heading.",
     viewports: [LAPTOP, MIN_DESKTOP, OWNER_DESK],
     settle: "ready",
     mustContainAfterDrive: [AGS_LIMITING_LINE],
@@ -560,7 +570,7 @@ const SCENARIOS = [
       const wait = (expected, what) =>
         waitForText(page, (text) => text === expected, what, line);
       try {
-        await page.getByRole("radio", { name: "Reach target" }).click();
+        await page.getByRole("radio", { name: AGS_PUSH_TO_TARGET }).click();
         await wait(AGS_REACH_LINE, "the Reach target line");
         await page.locator(AGS_SWITCH.selector).click();
         await wait(AGS_OFF_LINE, "the off line");
@@ -1188,7 +1198,7 @@ async function smartMatchStandardInteractions(page, report) {
   await toggle.click();
   await page.waitForTimeout(150);
   const on = await line();
-  if (on !== SMART_MATCH_APPLIED) report(`after switching back on the line reads "${on}", expected the applied sentence`);
+  if (on !== SMART_MATCH_APPLIED_STANDARD) report(`after switching back on the line reads "${on}", expected the applied sentence`);
   await page.locator('.std-smart-match button[aria-label="Remove reference"]').first().click();
   await page.waitForTimeout(150);
   if ((await page.locator('.std-smart-match button.smart-match-choose').count()) !== 1) report('Remove reference did not bring back Choose reference');
@@ -1315,7 +1325,8 @@ function smartMatchBarsCheck({ capped, on, solids }) {
       const table = document.querySelector(".smart-match-popover table.smart-match-strip");
       const cells = table
         ? [...table.querySelectorAll("tbody tr")].map((row) =>
-            [...row.querySelectorAll("td")].map((td) => Number((td.textContent ?? "").replace("−", "-").replace("+", ""))),
+            // A withheld boost carries the note's mark after its 0.0.
+            [...row.querySelectorAll("td")].map((td) => Number((td.textContent ?? "").replace("−", "-").replace("+", "").replace("*", ""))),
           )
         : null;
       const plot = svg.getBoundingClientRect();
@@ -1415,6 +1426,13 @@ function agsDeckCheck({ on, line }) {
         radios: group ? [...group.querySelectorAll('[role="radio"]')].map((el) => `${el.textContent}:${el.getAttribute("aria-checked")}`) : [],
         groupName: name ? (name.textContent ?? "").trim() : null,
         groupNameVisible: name ? visible(name) : null,
+        groupNameCut: name ? name.scrollWidth > name.clientWidth + 1 : null,
+        groupNameGaveWay: name ? "clampedAway" in name.dataset : null,
+        radioWrapped: group
+          ? [...group.querySelectorAll('[role="radio"]')].some(
+              (el) => el.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(el).lineHeight) + 8,
+            )
+          : null,
         insideBlock: kids.every((el) => {
           const r = el.getBoundingClientRect();
           return r.bottom <= block.bottom + 0.5 && r.top >= slot.top - 0.5;
@@ -1433,8 +1451,18 @@ function agsDeckCheck({ on, line }) {
     if (on) {
       if (state.on !== "true") report(`the gain staging switch is aria-checked=${state.on}, expected true`);
       if (!state.lineVisible) report("L5: the gain staging line shows no whole line while on");
-      if (state.groupName !== "Loudness priority") report(`the tabs are named "${state.groupName}", expected Loudness priority`);
-      if (state.groupNameVisible) report("L4: Loudness priority is visible text");
+      if (state.groupName !== AGS_PRIORITY_HEADING) report(`the tabs are named "${state.groupName}", expected "${AGS_PRIORITY_HEADING}"`);
+      // Visible since 2026-12-11 (owner; it replaces L4), whole and on one
+      // line, wherever the status line still has a whole line beside it. In
+      // the deck's shortest wide sizes (the V11 band) it gives way, as the
+      // compare hint does, and stays the tabs' accessible name.
+      const size = page.viewportSize();
+      const shortWide = !!size && size.width >= 1700 && size.height >= 820 && size.height <= 959;
+      if (state.groupNameGaveWay && !shortWide) report("the tabs' heading gave way at a size with room for it");
+      if (!state.groupNameGaveWay && !state.groupNameVisible) report("the tabs' heading is not visible text");
+      if (state.groupNameGaveWay && state.lineClamp !== 1) report(`the tabs' heading gave way though the status line has ${state.lineClamp} lines`);
+      if (state.groupNameVisible && state.groupNameCut) report("the tabs' heading is cut off");
+      if (state.radioWrapped) report(`a tab's name wraps to a second line: ${JSON.stringify(state.radios)}`);
       if (state.radios.length !== 2) report(`the tabs read ${JSON.stringify(state.radios)}`);
       // The compare-by-ear hint (2026-12-08): present while `Preview LUFS` is
       // off, never at the cost of a line the status line needs, and in the
@@ -1767,10 +1795,10 @@ async function priorityKeysCheck(page, report) {
     if (now.playing) say(`after ${step} the song is playing`);
     if (now.playhead !== start.playhead) say(`after ${step} the playhead moved from ${start.playhead} to ${now.playhead}`);
   };
-  const CLEAN = "Clean:true:0,Reach target:false:-1";
-  const REACH = "Clean:false:-1,Reach target:true:0";
+  const CLEAN = `${AGS_STAY_CLEAN}:true:0,${AGS_PUSH_TO_TARGET}:false:-1`;
+  const REACH = `${AGS_STAY_CLEAN}:false:-1,${AGS_PUSH_TO_TARGET}:true:0`;
   try {
-    await page.getByRole("radio", { name: "Clean", exact: true }).focus();
+    await page.getByRole("radio", { name: AGS_STAY_CLEAN, exact: true }).focus();
     const start = await read();
     if (start.state !== CLEAN) say(`the group starts as ${start.state}, expected ${CLEAN}`);
     if (start.playing) say("the song is already playing before the check");
@@ -1784,20 +1812,20 @@ async function priorityKeysCheck(page, report) {
     await expect("ArrowDown", CLEAN, 0, start);
     await page.keyboard.press("ArrowUp");
     await expect("ArrowUp", REACH, 1, start);
-    await page.getByRole("radio", { name: "Clean", exact: true }).focus();
+    await page.getByRole("radio", { name: AGS_STAY_CLEAN, exact: true }).focus();
     await page.keyboard.press("Space");
     await expect("Space on Clean", CLEAN, 0, start);
-    await page.getByRole("radio", { name: "Reach target", exact: true }).focus();
+    await page.getByRole("radio", { name: AGS_PUSH_TO_TARGET, exact: true }).focus();
     await page.keyboard.press("Enter");
     await expect("Enter on Reach target", REACH, 1, start);
-    await page.getByRole("radio", { name: "Clean", exact: true }).click();
+    await page.getByRole("radio", { name: AGS_STAY_CLEAN, exact: true }).click();
   } catch (error) {
     say(String(error));
   }
 }
 
 async function chooseReachTarget(page) {
-  await page.getByRole("radio", { name: "Reach target" }).click();
+  await page.getByRole("radio", { name: AGS_PUSH_TO_TARGET }).click();
   await page.waitForFunction(
     (expected) => (document.querySelector(".ags-line")?.textContent ?? "").trim() === expected,
     AGS_REACH_LINE,

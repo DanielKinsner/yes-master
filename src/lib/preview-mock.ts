@@ -905,6 +905,10 @@ let mockConfidenceGating = false;
 const PREVIEW_REFERENCE_SHARES = { sub: 0.2, low: 0.28, low_mid: 0.2, mid: 0.16, presence: 0.1, air: 0.06 };
 const PREVIEW_GAPS_TYPICAL = [-0.6, -2.4, -2.6, 0.4, 0.9, 1.6];
 const PREVIEW_GAPS_FAR = [3.2, -9.5, -6.0, 0.4, 7.8, 9.0];
+/// With the far reference the preview's track has almost nothing in its sub
+/// band, so the boost wanted there is withheld (the backend's missing-band
+/// rule), and the strip says so.
+const PREVIEW_WITHHELD_FAR = [true, false, false, false, false, false];
 const FAR_REFERENCE_NAME = "Far Reference (browser preview)";
 
 function previewAutoGainStagingSettings(
@@ -950,11 +954,20 @@ function previewSmartMatchReadout(
   const gaps = sm.reference?.name === FAR_REFERENCE_NAME ? PREVIEW_GAPS_FAR : PREVIEW_GAPS_TYPICAL;
   const amount = Math.min(1, Math.max(0, sm.amount));
   const active = !album && !!sm.reference && sm.enabled && amount > 0;
-  const bands = gaps.map((gap) => {
+  const far = sm.reference?.name === FAR_REFERENCE_NAME;
+  const bands = gaps.map((gap, band) => {
     const intended = active ? amount * gap : 0;
+    if (active && far && PREVIEW_WITHHELD_FAR[band]) {
+      return { gap_db: gap, correction_db: 0, capped: false, withheld: true };
+    }
     const limited = Math.min(3, Math.max(-4, intended));
     const correction = Math.abs(limited) < 0.3 ? 0 : limited;
-    return { gap_db: sm.reference ? gap : null, correction_db: correction, capped: limited !== intended };
+    return {
+      gap_db: sm.reference ? gap : null,
+      correction_db: correction,
+      capped: limited !== intended,
+      withheld: false,
+    };
   });
   const changes = bands.some((b) => b.correction_db !== 0);
   const state = album
