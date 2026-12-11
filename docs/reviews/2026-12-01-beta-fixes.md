@@ -1442,6 +1442,7 @@ adoption). Line numbers are at the sweep commit.
 | 63 | (re-bounce) | playWithKind | refreshChangedSources | (the play dispatch) | C (the action's own) |
 | 64 | (re-bounce) | togglePlay | refreshChangedSources | (the resume or the load) | C (the action's own) |
 | 65 | (re-bounce) | togglePlay | playWithKind (load the new file) | nothing after it | C (playWithKind's own) |
+| 66 | (Codex review) | refreshChangedSources | the engine's probe of the changed files (length, rate, channels) | the songs' length and format, a loop region past the new end, the loop flag | **C** (the check's own: taken when it is asked) |
 | App 1 | 126 | audio outputs: refresh | device list | device list (app-wide) | none needed |
 | App 2 to 7 | 142 to 198 | audio outputs: apply, choose | device set and list | device list, messages (app-wide) | none needed |
 | App 8 | 771 | Back to Standard: Save as preset | preset save | **resets the selected track's settings, switches view** | **fixed: C** (via the hook's exposed `captureProject`) |
@@ -1499,6 +1500,15 @@ after the wait. The window-focus listener and the reload effect wait on
 nothing themselves. Test: "a check answered after another project was
 opened changes nothing there". Counts now: 65 in the hook, 13 in App (the
 pin is updated).
+
+**Codex review update (2026-12-11, row 66).** The re-bounce check now also
+asks the engine for a changed file's length, rate and channel count (the
+same probe an import uses), because a bounce can be shorter, longer or at
+another rate. That is one more wait inside `refreshChangedSources`, under the
+capture the check already takes when it is asked, and checked right after
+the wait: a probe answered after a project replacement writes nothing. Its
+writes are the songs' length and format, a loop region that ends past the
+new end, and the loop flag. Counts now: 66 in the hook, 13 in App.
 
 **Totals.** Waits listed: 67 (`await`: 55 in the hook, 12 in App) plus the
 promise callbacks above (at the sweep commit; 70 after the two updates

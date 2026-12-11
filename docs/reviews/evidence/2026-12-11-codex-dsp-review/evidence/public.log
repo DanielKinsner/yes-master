@@ -1,0 +1,6 @@
+channels 2 control true -24 dB edit 48000 Hz amp 0.15 delay 144 gains 0.6600 -> 0.6600 device 1.00000/1.00000 | stable 0.198368 / 0.198346 mid 0.198344 (-14.05 dBFS, sample +4022) over_fs 0 max_step 0.0264 | resolved ()
+channels 2 control false -24 dB edit 48000 Hz amp 0.15 delay 144 gains 0.6600 -> 10.3051 device 1.00000/1.00000 | stable 0.198368 / 0.192503 mid 1.195355 (+1.55 dBFS, sample +257) over_fs 3 max_step 0.5779 | resolved ()
+channels 2 control false -18 dB edit 48000 Hz amp 0.15 delay 144 gains 0.6600 -> 5.1657 device 1.00000/1.00000 | stable 0.198368 / 0.193907 mid 0.659452 (-3.62 dBFS, sample +256) over_fs 0 max_step 0.2676 | resolved ()
+channels 1 control false -24 dB edit 48000 Hz amp 0.15 delay 144 gains 0.9334 -> 14.5736 device 1.00000/1.00000 | stable 0.280535 / 0.272240 mid 1.690488 (+4.56 dBFS, sample +257) over_fs 23 max_step 0.8172 | resolved ()
+channels 2 control false -24 dB edit 96000 Hz amp 0.15 delay 288 gains 0.6612 -> 10.3236 device 1.00000/1.00000 | stable 0.198739 / 0.194464 mid 1.728180 (+4.75 dBFS, sample +365) over_fs 71 max_step 0.1953 | resolved ()
+channels 1 control false -18 dB edit 96000 Hz amp 0.15 delay 288 gains 0.9350 -> 7.3185 device 1.00000/1.00000 | stable 0.281059 / 0.274996 mid 1.291299 (+2.22 dBFS, sample +365) over_fs 35 max_step 0.1383 | resolved ()

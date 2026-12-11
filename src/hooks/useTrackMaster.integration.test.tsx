@@ -8943,4 +8943,303 @@ describe("a new bounce over the same file is noticed (2026-12-08)", () => {
     expect(harness.current().isUnsaved).toBe(false);
     await act(async () => harness.root.unmount());
   });
+
+  // Codex review 2026-12-11, findings 2, 3 and 5. One check runs at a time,
+  // so a caller that was already waiting when another caller's check found
+  // the change gets an empty answer from its own, and what it captured
+  // before waiting is from before the change.
+
+  it("a Play pressed while the window-focus check is analysing loads the new file, not the paused old mix", async () => {
+    const { harness, track, tick } = await importOne("rebounce-queued-play");
+    await act(async () => {
+      await harness.current().togglePlay();
+    });
+    await tick(tickFor(track.id, 42, false));
+    mocks.api.playTrack.mockClear();
+
+    // The focus check has found the change and its analysis is running...
+    const analysis = deferred<AnalysisResult[]>();
+    mocks.api.changedSources.mockResolvedValueOnce([track.id]);
+    mocks.api.analyzeTracks.mockReturnValueOnce(analysis.promise);
+    await windowBecomesActive();
+    await waitFor(() => expect(mocks.api.analyzeTracks).toHaveBeenCalledTimes(1));
+
+    // ...when Play is pressed. Its own check waits behind that one and then
+    // finds nothing left to do.
+    await act(async () => {
+      const play = harness.current().togglePlay();
+      analysis.resolve([bounced(track.id)]);
+      await play;
+    });
+
+    expect(mocks.api.resumePlayback).not.toHaveBeenCalled();
+    expect(mocks.api.playTrack).toHaveBeenCalledWith(track.id, track.path, 42);
+    expect(harness.current().selectedAnalysis?.lufs_integrated).toBe(-9);
+    await act(async () => harness.root.unmount());
+  });
+
+  it("a Mastered Play that waited behind a failed analysis does not resume the old mix", async () => {
+    const { harness, track, tick } = await importOne("rebounce-queued-failed");
+    await act(async () => {
+      await harness.current().setPlaybackKind("master");
+    });
+    await act(async () => {
+      await harness.current().togglePlay();
+    });
+    await waitFor(() => expect(mocks.api.playMaster).toHaveBeenCalledTimes(1));
+    await tick(tickFor(track.id, 42, false));
+    mocks.api.playMaster.mockClear();
+
+    const analysis = deferred<AnalysisResult[]>();
+    mocks.api.changedSources.mockResolvedValueOnce([track.id]);
+    mocks.api.analyzeTracks.mockReturnValueOnce(analysis.promise);
+    await windowBecomesActive();
+    await waitFor(() => expect(mocks.api.analyzeTracks).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      const play = harness.current().togglePlay();
+      analysis.reject("analyze failed for all tracks: decode error");
+      await play;
+    });
+
+    expect(mocks.api.resumePlayback).not.toHaveBeenCalled();
+    expect(mocks.api.playMaster).not.toHaveBeenCalled();
+    expect(harness.current().error).toContain("decode error");
+    await act(async () => harness.root.unmount());
+  });
+
+  it("an export whose save dialog was open when the change was found reports against the new file", async () => {
+    const { harness, track } = await importOne("rebounce-export-dialog");
+    const save = deferred<string>();
+    mocks.save.mockReturnValueOnce(save.promise);
+    mocks.api.renderTrackMaster.mockResolvedValue(makeRenderJob("C:/out/master.wav"));
+    mocks.api.runExportChecks.mockResolvedValue([]);
+
+    let exporting: Promise<unknown> | undefined;
+    await act(async () => {
+      exporting = harness.current().exportMaster();
+    });
+    await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+
+    // The dialog is open; the window-focus check finds the bounce (another
+    // length) and analyses it. The export's own check then finds nothing
+    // left to do.
+    bounceOver(track);
+    mocks.api.importTracks.mockResolvedValueOnce([{ ...track, duration_seconds: 95 }]);
+    await windowBecomesActive();
+    await waitFor(() => {
+      expect(harness.current().selectedAnalysis?.lufs_integrated).toBe(-9);
+    });
+    await act(async () => {
+      save.resolve("C:/out/master.wav");
+      await exporting;
+    });
+
+    expect(mocks.api.renderTrackMaster).toHaveBeenCalledTimes(1);
+    expect(mocks.api.runExportChecks.mock.calls[0][1].lufs_integrated).toBe(-9);
+    expect(harness.current().lastExportReceipt?.analysis.lufs_integrated).toBe(-9);
+    // Found in the installed app, 2026-12-11: the receipt showed 3:29 for a
+    // 4:04 file, the length the song had when Export was clicked.
+    expect(harness.current().lastExportReceipt?.track.duration_seconds).toBe(95);
+    await act(async () => harness.root.unmount());
+  });
+
+  // Found in the installed app, 2026-12-11. The engine keeps the old mix
+  // loaded until the next Play, and its live line (level in and drive of
+  // the loaded audio) was shown beside the new file's waveform and loudness:
+  // "Level in +2.2 dB · limiter drive -6.5 dB" for a song whose export said
+  // 0.0 and -6.7.
+  it("after a bounce is found, the Auto gain staging line is the new file's until Play loads it", async () => {
+    let status: ((status: AutoGainStagingStatus) => void) | undefined;
+    mocks.api.onAutoGainStagingStatus.mockImplementation(
+      (handler: (status: AutoGainStagingStatus) => void) => {
+        status = handler;
+        return Promise.resolve(() => {});
+      },
+    );
+    const line = (level_in_db: number, limiter_drive_db: number): AutoGainStagingReadout => ({
+      state: "settled",
+      level_in_db,
+      limiter_drive_db,
+      limiter_load_db: 0,
+      stopped_at_clean_limit: false,
+      stopped_by_peak_check: false,
+      delivered_lufs: -14,
+      target_lufs: -14,
+    });
+    const { harness, track, tick } = await importOne("rebounce-ags-line");
+    await waitFor(() => expect(status).toBeDefined());
+    mocks.api.autoGainStagingReadout.mockResolvedValue(line(0, -6.7));
+    await act(async () => harness.current().toggleAutoGainStaging());
+    await act(async () => {
+      await harness.current().setPlaybackKind("master");
+    });
+    await act(async () => {
+      await harness.current().togglePlay();
+    });
+    await waitFor(() => expect(mocks.api.playMaster).toHaveBeenCalledTimes(1));
+    await tick(tickFor(track.id, 30, false));
+    await act(async () => {
+      status?.({ track_id: track.id, readout: line(0, -6.7) });
+    });
+    expect(harness.current().autoGainStaging.line).toBe(
+      "Level in 0.0 dB · limiter drive −6.7 dB · no limiting needed.",
+    );
+
+    // The bounce is found. The engine still holds the old mix and says so
+    // again; the line for the file on disk answers with the new numbers.
+    mocks.api.autoGainStagingReadout.mockResolvedValue(line(2.2, -6.5));
+    bounceOver(track);
+    await windowBecomesActive();
+    await waitFor(() => {
+      expect(harness.current().selectedAnalysis?.lufs_integrated).toBe(-9);
+    });
+    await act(async () => {
+      status?.({ track_id: track.id, readout: line(0, -6.7) });
+    });
+    await waitFor(() =>
+      expect(harness.current().autoGainStaging.line).toBe(
+        "Level in +2.2 dB · limiter drive −6.5 dB · no limiting needed.",
+      ),
+    );
+
+    // Play loads the new file; from then on its live line wins again.
+    await act(async () => {
+      await harness.current().togglePlay();
+    });
+    await waitFor(() => expect(mocks.api.playMaster).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      status?.({ track_id: track.id, readout: line(2.2, -6.4) });
+    });
+    expect(harness.current().autoGainStaging.line).toBe(
+      "Level in +2.2 dB · limiter drive −6.4 dB · no limiting needed.",
+    );
+    await act(async () => harness.root.unmount());
+  });
+
+  it("an album whose folder dialog was open when the change was found is planned from the new file", async () => {
+    const { harness, track } = await importOne("rebounce-album-dialog");
+    const folder = deferred<string>();
+    mocks.open.mockReturnValueOnce(folder.promise);
+    mocks.api.planAlbum.mockResolvedValue(makeAlbumPlan([track.id]));
+    mocks.api.renderAlbumPlan.mockResolvedValue({
+      job_id: "album-1",
+      status: { status: "done" },
+      tracks: [],
+    });
+    await act(async () => {
+      harness.current().setMode("album");
+    });
+
+    let exporting: Promise<unknown> | undefined;
+    await act(async () => {
+      exporting = harness.current().exportAlbumPlan();
+    });
+    await waitFor(() => expect(mocks.open).toHaveBeenCalled());
+
+    bounceOver(track);
+    mocks.api.importTracks.mockResolvedValueOnce([{ ...track, duration_seconds: 95 }]);
+    await windowBecomesActive();
+    await waitFor(() => {
+      expect(harness.current().selectedAnalysis?.lufs_integrated).toBe(-9);
+    });
+    await act(async () => {
+      folder.resolve("C:/out/album");
+      await exporting;
+    });
+
+    expect(mocks.api.planAlbum).toHaveBeenCalledTimes(1);
+    expect(
+      mocks.api.planAlbum.mock.calls[0][1].map((a: AnalysisResult) => a.lufs_integrated),
+    ).toEqual([-9]);
+    expect(mocks.api.planAlbum.mock.calls[0][2]).toEqual([95]);
+    await act(async () => harness.root.unmount());
+  });
+
+  it("a shorter bounce takes its own length and format, and Play at its end starts it again", async () => {
+    const { harness, track, tick } = await importOne("rebounce-shorter");
+    bounceOver(track);
+    mocks.api.importTracks.mockResolvedValueOnce([
+      { ...track, id: "probe-only", duration_seconds: 30, sample_rate: 96000, channels: 1 },
+    ]);
+    await windowBecomesActive();
+    await waitFor(() => {
+      expect(harness.current().selectedTrack?.duration_seconds).toBe(30);
+    });
+    // The song keeps its identity; only what the file is has changed.
+    expect(harness.current().selectedTrack?.id).toBe(track.id);
+    expect(harness.current().selectedTrack?.sample_rate).toBe(96000);
+    expect(harness.current().selectedTrack?.channels).toBe(1);
+
+    await act(async () => {
+      await harness.current().togglePlay();
+    });
+    await tick(tickFor(track.id, 30, false));
+    mocks.api.playTrack.mockClear();
+    await act(async () => {
+      await harness.current().togglePlay();
+    });
+    expect(mocks.api.resumePlayback).not.toHaveBeenCalled();
+    expect(mocks.api.playTrack).toHaveBeenCalledWith(track.id, track.path, 0);
+    await act(async () => harness.root.unmount());
+  });
+
+  it("a song paused past the end of its shorter bounce plays the new file from the start", async () => {
+    const { harness, track, tick } = await importOne("rebounce-past-end");
+    await act(async () => {
+      await harness.current().togglePlay();
+    });
+    await tick(tickFor(track.id, 42, false));
+    mocks.api.playTrack.mockClear();
+
+    bounceOver(track);
+    mocks.api.importTracks.mockResolvedValueOnce([{ ...track, duration_seconds: 30 }]);
+    await windowBecomesActive();
+    await waitFor(() => {
+      expect(harness.current().selectedTrack?.duration_seconds).toBe(30);
+    });
+    await act(async () => {
+      await harness.current().togglePlay();
+    });
+    expect(mocks.api.resumePlayback).not.toHaveBeenCalled();
+    expect(mocks.api.playTrack).toHaveBeenCalledWith(track.id, track.path, 0);
+    await act(async () => harness.root.unmount());
+  });
+
+  it("a loop region past the end of a shorter bounce is dropped and the loop disarmed", async () => {
+    const { harness, track } = await importOne("rebounce-loop");
+    await act(async () => {
+      await harness.current().setRegion({ start_sec: 40, end_sec: 100 });
+    });
+    await act(async () => {
+      await harness.current().toggleLoop();
+    });
+    expect(harness.current().transport.loop).toBe(true);
+    mocks.api.setLoopRegion.mockClear();
+
+    bounceOver(track);
+    mocks.api.importTracks.mockResolvedValueOnce([{ ...track, duration_seconds: 30 }]);
+    await windowBecomesActive();
+    await waitFor(() => {
+      expect(harness.current().selectedTrack?.duration_seconds).toBe(30);
+    });
+    expect(harness.current().selectedRegion).toBeNull();
+    expect(harness.current().transport.loop).toBe(false);
+    expect(mocks.api.setLoopRegion).toHaveBeenCalledWith(null);
+    await act(async () => harness.root.unmount());
+  });
+
+  it("a longer bounce keeps a loop region that still fits", async () => {
+    const { harness, track } = await importOne("rebounce-loop-kept");
+    await act(async () => {
+      await harness.current().setRegion({ start_sec: 40, end_sec: 100 });
+    });
+    bounceOver(track);
+    mocks.api.importTracks.mockResolvedValueOnce([{ ...track, duration_seconds: 200 }]);
+    await windowBecomesActive();
+    await waitFor(() => {
+      expect(harness.current().selectedTrack?.duration_seconds).toBe(200);
+    });
+    expect(harness.current().selectedRegion).toEqual({ start_sec: 40, end_sec: 100 });
+    await act(async () => harness.root.unmount());
+  });
 });

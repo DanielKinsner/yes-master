@@ -153,3 +153,149 @@ fn mastering_quality_compensating_gain_transitions() {
         );
     }
 }
+
+/// One second of lead-in, the edit (if any), then half a second more: the
+/// production Mastered route's interleaved stereo output at `rate`.
+fn route_with_edit(
+    samples: &[f32],
+    rate: u32,
+    start: &(MasteringSettings, ChainCoeffs),
+    edits: &[(usize, ChainCoeffs)],
+) -> Vec<f32> {
+    let (source, tx) = make_source(samples, rate, &start.0, start.1);
+    let plan = |revision| gain_stage::GainPlan {
+        revision,
+        raw_revision: revision,
+        landing: 1.,
+        volume_match: 1.,
+    };
+    let mailbox = gain_stage::GainMailbox::new(plan(1));
+    let (mut stream, failure) = output_route::mastered_source(
+        source,
+        rate,
+        rate,
+        FadeEnvelope::inactive(),
+        mailbox.clone(),
+    )
+    .unwrap();
+    let lead = rate as usize * 2;
+    let mut out: Vec<f32> = stream.by_ref().take(lead).collect();
+    let mut generation = 1;
+    for &(frames_later, coeffs) in edits {
+        out.extend(stream.by_ref().take(frames_later * 2));
+        generation += 1;
+        mailbox.publish(plan(generation));
+        tx.send(LiveCoeffUpdate { generation, coeffs }).unwrap();
+    }
+    out.extend(stream.take(lead + lead / 2 - out.len()));
+    assert_eq!(failure.load(Ordering::Acquire), 0);
+    assert_eq!(out.len(), lead + lead / 2);
+    out
+}
+
+/// Codex review 2026-12-11, finding 1. An edit that trades gain ahead of the
+/// limiter for gain after it (auto gain staging switched from a cached
+/// result, an input gain step, each with `Preview LUFS` holding the level)
+/// must not send audio that entered the chain at the old level out through
+/// the new landing gain. Two stores of such audio exist: the limiter's
+/// lookahead, and the memory of the stages ahead of it (filter states, the
+/// crossover's group delay, envelope followers). Before the fix this test
+/// measured up to +25 dB over the steady level, with samples above full
+/// scale.
+///
+/// Through the production Mastered route, for every edit below:
+/// - the quarter second after the edit never peaks above the loudest moment
+///   of the two steady renders of the same audio (0.1 dB allowed);
+/// - each millisecond stays within the louder steady render of that same
+///   millisecond: 0.25 dB on the tone, and 2 dB on the music-like signal,
+///   where the inherited limiter has not yet built the gain reduction the
+///   steady render carries from earlier hits (measured: 1.3 dB, under the
+///   ceiling).
+#[test]
+fn a_gain_trade_across_the_limiter_stays_within_the_steady_levels() {
+    let peak = |x: &[f32]| x.iter().fold(0.0_f32, |m, v| m.max(v.abs()));
+    let db = |ratio: f32| 20.0 * ratio.log10();
+    for rate in [44_100_u32, 48_000, 96_000] {
+        let frames = rate as usize * 2;
+        let tone: Vec<f32> = (0..frames)
+            .flat_map(|i| {
+                let x = 0.15 * (i as f32 * std::f32::consts::TAU * 997. / rate as f32).sin();
+                [x, x]
+            })
+            .collect();
+        // Low and mid tones with a decaying noise hit every 250 ms.
+        let mut seed = 0x5EED_u64;
+        let music_like: Vec<f32> = (0..frames)
+            .flat_map(|i| {
+                seed = seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                let noise = ((seed >> 40) as f32 / (1u64 << 24) as f32) * 2.0 - 1.0;
+                let t = i as f32 / rate as f32;
+                let hit = (-(t % 0.25) * 40.0).exp();
+                let x = 0.2 * (t * std::f32::consts::TAU * 55.).sin()
+                    + 0.08 * (t * std::f32::consts::TAU * 997.).sin()
+                    + 0.25 * hit * noise;
+                [x, 0.9 * x]
+            })
+            .collect();
+        for (name, samples, millisecond_limit_db) in
+            [("tone", &tone, 0.25_f32), ("music-like", &music_like, 2.0)]
+        {
+            // The default chain (the preset's compressor engaged), level held
+            // at -14 dBFS peak by a landing gain measured on each steady render.
+            let state = |input_gain_db: f32| {
+                let mut settings = tests::settings_with_intensity(0.5);
+                settings.advanced.compression_density = None;
+                settings.input_gain_db = input_gain_db;
+                let mut coeffs = ChainCoeffs::from_settings(rate, &settings);
+                coeffs.volume_match_gain_lin = 1.;
+                coeffs.export_landing_gain_lin = 1.;
+                let mut chain = MasteringChain::new(rate, 2, &settings);
+                chain.coeffs = coeffs;
+                let mut steady = samples.to_vec();
+                chain.process_interleaved(&mut steady, 2);
+                coeffs.export_landing_gain_lin = 0.2 / peak(&steady[steady.len() / 2..]);
+                (settings, coeffs)
+            };
+            for (from_db, to_db) in [(0.0, -24.0), (-24.0, 0.0), (12.0, 0.0), (0.0, 12.0)] {
+                let (from, to) = (state(from_db), state(to_db));
+                let before = route_with_edit(samples, rate, &from, &[]);
+                let after = route_with_edit(samples, rate, &to, &[]);
+                // One edit, and three in quick succession (each arrives while
+                // the one before is still inside the lookahead).
+                for (label, edits) in [
+                    ("one edit", vec![(0, to.1)]),
+                    ("three edits", vec![(0, to.1), (64, from.1), (64, to.1)]),
+                ] {
+                    let edited = route_with_edit(samples, rate, &from, &edits);
+                    let lead = rate as usize * 2;
+                    let window = (rate as usize / 1000) * 2;
+                    let mut worst = 0.0_f32;
+                    for start in (lead..lead + lead / 4).step_by(window) {
+                        let w = start..start + window;
+                        let steady = peak(&before[w.clone()]).max(peak(&after[w.clone()]));
+                        worst = worst.max(peak(&edited[w]) / steady.max(1.0e-4));
+                    }
+                    let whole = peak(&edited[lead..lead + lead / 4])
+                        / peak(&before[lead / 2..]).max(peak(&after[lead / 2..]));
+                    let case = format!(
+                        "{rate} Hz {name} input {from_db:+} -> {to_db:+} dB, {label} (landing {:.3} -> {:.3})",
+                        from.1.export_landing_gain_lin, to.1.export_landing_gain_lin
+                    );
+                    eprintln!(
+                        "{case}: peak {:+.2} dB, worst millisecond {:+.2} dB over the steady renders",
+                        db(whole),
+                        db(worst)
+                    );
+                    assert!(db(whole) <= 0.1, "{case}: peak {:+.2} dB", db(whole));
+                    assert!(
+                        db(worst) <= millisecond_limit_db,
+                        "{case}: worst millisecond {:+.2} dB",
+                        db(worst)
+                    );
+                }
+            }
+        }
+    }
+}

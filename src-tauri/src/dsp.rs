@@ -1689,6 +1689,71 @@ pub struct ChannelState {
     dynamics: DynamicsChannelState,
 }
 
+impl ChannelState {
+    /// Multiply every memory that is proportional to the signal level by
+    /// `ratio`: the EQ and crossover filter states, and the compressor's and
+    /// transient shaper's envelope followers (one-pole followers of `|x|`,
+    /// so a level change scales them exactly). After an input gain change by
+    /// `ratio` this is the memory the stages would hold had the new gain
+    /// always applied. The transient shaper follows the compressor's output,
+    /// which does not scale exactly; its gain reads only the ratio of its two
+    /// followers, which this keeps.
+    fn scale_level(&mut self, ratio: f32) {
+        let k = f64::from(ratio);
+        let eq = &mut self.eq;
+        let split = &mut self.dynamics.comp_split;
+        for state in [
+            &mut eq.sub_hp1,
+            &mut eq.sub_hp2,
+            &mut eq.sub,
+            &mut eq.low,
+            &mut eq.low_mid,
+            &mut eq.mid,
+            &mut eq.high_mid,
+            &mut eq.high,
+            &mut eq.sparkle,
+            &mut eq.warmth,
+            &mut eq.presence_air,
+            &mut eq.smart_match_bass,
+            &mut split.low_lp1,
+            &mut split.low_lp2,
+            &mut split.mid_hp1,
+            &mut split.mid_hp2,
+            &mut split.mid_lp1,
+            &mut split.mid_lp2,
+            &mut split.high_hp1,
+            &mut split.high_hp2,
+        ] {
+            state.z1 *= k;
+            state.z2 *= k;
+        }
+        let dynamics = &mut self.dynamics;
+        for follower in [
+            &mut dynamics.comp_low_env,
+            &mut dynamics.comp_mid_env,
+            &mut dynamics.comp_high_env,
+            &mut dynamics.transient_fast_env,
+            &mut dynamics.transient_slow_env,
+        ] {
+            *follower *= ratio;
+        }
+    }
+}
+
+/// An inherited chain's level-proportional memory, moved to the new input
+/// gain. The stages ahead of the limiter store audio (filter states, the
+/// crossover's group delay, envelope followers); left at the prior level,
+/// that audio reaches the output through the new post-limiter gains, which a
+/// compensating edit has changed by the opposite amount. Allocation-free.
+fn rescale_inherited_level(states: &mut [ChannelState], coeffs: &ChainCoeffs, prior: &ChainCoeffs) {
+    let ratio = coeffs.input_gain_lin / prior.input_gain_lin;
+    if ratio.is_finite() && ratio > 0.0 && (ratio - 1.0).abs() > 1.0e-6 {
+        for state in states {
+            state.scale_level(ratio);
+        }
+    }
+}
+
 /// Input-gain/EQ filter memory for one channel.
 #[derive(Debug, Clone, Default)]
 struct EqChannelState {
@@ -2741,6 +2806,8 @@ struct BackHalf<'a> {
     coeffs: &'a ChainCoeffs,
     limiter: &'a mut Limiter,
     channels: usize,
+    post_ring: &'a mut [PostGains],
+    handover_frames: &'a mut usize,
 }
 
 impl BackHalf<'_> {
@@ -2751,8 +2818,20 @@ impl BackHalf<'_> {
             return;
         }
         limiter_drive_frame(self.coeffs, frame);
+        if *self.handover_frames == 0 {
+            self.limiter.process_frame_inplace(frame);
+            post_limiter_frame(self.coeffs, frame);
+            return;
+        }
+        // A live edit's first lookahead of frames: the frame leaving the
+        // limiter entered it under earlier coefficients, so it leaves with the
+        // gains it entered under (see `MasteringChain::inherit_post_gains`).
+        let slot = self.limiter.head_frame;
+        let leaving = self.post_ring[slot];
+        self.post_ring[slot] = PostGains::of(self.coeffs);
         self.limiter.process_frame_inplace(frame);
-        post_limiter_frame(self.coeffs, frame);
+        leaving.apply(frame);
+        *self.handover_frames -= 1;
     }
 }
 
@@ -2799,11 +2878,57 @@ fn post_limiter_frame(coeffs: &ChainCoeffs, frame: &mut [f32]) {
     }
 }
 
+/// The three scalar gains of [`post_limiter_frame`], as one frame's worth.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PostGains {
+    volume_match: f32,
+    user_output: f32,
+    landing: f32,
+}
+
+impl PostGains {
+    fn of(coeffs: &ChainCoeffs) -> Self {
+        Self {
+            volume_match: coeffs.volume_match_gain_lin,
+            user_output: coeffs.user_output_gain_lin,
+            landing: coeffs.export_landing_gain_lin,
+        }
+    }
+
+    /// Exactly [`post_limiter_frame`]'s arithmetic, with these gains.
+    #[inline(always)]
+    fn apply(self, frame: &mut [f32]) {
+        if (self.volume_match - 1.0).abs() > 1.0e-4 {
+            for s in frame.iter_mut() {
+                *s *= self.volume_match;
+            }
+        }
+        if (self.user_output - 1.0).abs() > 1.0e-4 {
+            for s in frame.iter_mut() {
+                *s *= self.user_output;
+            }
+        }
+        if (self.landing - 1.0).abs() > 1.0e-4 {
+            for s in frame.iter_mut() {
+                *s *= self.landing;
+            }
+        }
+    }
+}
+
 pub struct MasteringChain {
     pub coeffs: ChainCoeffs,
     pub states: Vec<ChannelState>,
     pub limiter: Limiter,
     pub gr_snapshots: GrSnapshotSlots,
+    /// The post-limiter gains of the frames inside the limiter's lookahead,
+    /// in the limiter's ring order. Read only while `handover_frames` is not
+    /// zero; allocated on every chain so a live edit never allocates.
+    post_ring: Vec<PostGains>,
+    /// How many frames still inside the limiter entered it under earlier
+    /// coefficients. Zero on a chain that never inherited another's state,
+    /// so an offline render never takes the handover path.
+    handover_frames: usize,
 }
 
 const LIMITER_LOOKAHEAD_MS: f32 = 3.0;
@@ -2821,11 +2946,14 @@ impl MasteringChain {
             LIMITER_LOOKAHEAD_MS,
             LIMITER_RELEASE_MS,
         );
+        let post_ring = vec![PostGains::of(&coeffs); limiter.lookahead_frames];
         Self {
             coeffs,
             states,
             limiter,
             gr_snapshots: GrSnapshotSlots::default(),
+            post_ring,
+            handover_frames: 0,
         }
     }
 
@@ -2859,12 +2987,37 @@ impl MasteringChain {
         limiter.ceiling_lin = coeffs.ceiling_lin;
         let mut states = prior.states.clone();
         clear_idle_smart_match_state(&mut states, &coeffs);
-        Self {
+        rescale_inherited_level(&mut states, &coeffs, &prior.coeffs);
+        let mut chain = Self {
             coeffs,
             states,
             limiter,
             gr_snapshots: prior.gr_snapshots.clone(),
+            post_ring: prior.post_ring.clone(),
+            handover_frames: 0,
+        };
+        chain.inherit_post_gains(prior);
+        chain
+    }
+
+    /// A chain that inherits another's limiter inherits the audio inside its
+    /// lookahead, which went through the stages ahead of the limiter under
+    /// the prior coefficients. Those frames leave with the post-limiter gains
+    /// they entered under, and the new gains start with the first frame that
+    /// entered under the new coefficients. Without this a cached edit that
+    /// trades gain ahead of the limiter for gain after it (auto gain staging
+    /// switched off with `Preview LUFS` on, a large input gain step) sent one
+    /// lookahead of audio out at the old level times the new landing gain:
+    /// measured above full scale (Codex review, 2026-12-11, finding 1).
+    ///
+    /// `self.post_ring` must already have the prior ring's length.
+    fn inherit_post_gains(&mut self, prior: &Self) {
+        if prior.handover_frames > 0 {
+            self.post_ring.copy_from_slice(&prior.post_ring);
+        } else {
+            self.post_ring.fill(PostGains::of(&prior.coeffs));
         }
+        self.handover_frames = self.post_ring.len();
     }
 
     /// Reuse this chain's allocations while installing fresh coefficients and
@@ -2876,10 +3029,13 @@ impl MasteringChain {
         coeffs: ChainCoeffs,
         prior: &Self,
     ) -> bool {
-        if self.states.len() != prior.states.len() || !self.limiter.copy_state_from(&prior.limiter)
+        if self.states.len() != prior.states.len()
+            || self.post_ring.len() != prior.post_ring.len()
+            || !self.limiter.copy_state_from(&prior.limiter)
         {
             return false;
         }
+        self.inherit_post_gains(prior);
         // `copy_state_from` re-installed the PRIOR ceiling along with the
         // envelope; override it with the new coeffs' ceiling so a live ceiling
         // change actually takes effect (§4). Read before `coeffs` is moved below.
@@ -2889,6 +3045,7 @@ impl MasteringChain {
             dst.clone_from(src);
         }
         clear_idle_smart_match_state(&mut self.states, &self.coeffs);
+        rescale_inherited_level(&mut self.states, &self.coeffs, &prior.coeffs);
         self.gr_snapshots = prior.gr_snapshots.clone();
         true
     }
@@ -2973,6 +3130,8 @@ impl MasteringChain {
             states,
             limiter,
             gr_snapshots,
+            post_ring,
+            handover_frames,
         } = self;
         let coeffs: &ChainCoeffs = coeffs;
         (
@@ -2985,6 +3144,8 @@ impl MasteringChain {
                 coeffs,
                 limiter,
                 channels,
+                post_ring,
+                handover_frames,
             },
         )
     }
@@ -3103,6 +3264,8 @@ impl MasteringChain {
             states,
             limiter,
             gr_snapshots,
+            post_ring,
+            handover_frames,
         } = self;
         let coeffs: &ChainCoeffs = coeffs;
         let gr_snapshots: &GrSnapshotSlots = gr_snapshots;
@@ -3115,6 +3278,8 @@ impl MasteringChain {
             coeffs,
             limiter,
             channels: state_count,
+            post_ring,
+            handover_frames,
         };
         std::thread::scope(|scope| {
             let (to_dynamics, from_eq) = std::sync::mpsc::sync_channel::<&mut [f32]>(4);
@@ -3217,6 +3382,7 @@ impl MasteringChain {
             *state = ChannelState::default();
         }
         self.limiter.reset();
+        self.handover_frames = 0;
     }
 }
 
@@ -3231,6 +3397,8 @@ impl MasteringChain {
             states,
             limiter,
             gr_snapshots,
+            post_ring,
+            handover_frames,
         } = self;
         let coeffs: &ChainCoeffs = coeffs;
         let (mut eq, mut dynamics): (Vec<&mut EqChannelState>, Vec<&mut DynamicsChannelState>) =
@@ -3242,6 +3410,8 @@ impl MasteringChain {
             coeffs,
             limiter,
             channels: state_count,
+            post_ring,
+            handover_frames,
         };
         let t = std::time::Instant::now();
         for frame in samples.chunks_mut(channels) {
@@ -4723,6 +4893,7 @@ mod tests {
         let states_ptr = target.states.as_ptr();
         let limiter_buffer_ptr = target.limiter.buffer.as_ptr();
         let limiter_oldest_ptr = target.limiter.oldest_frame_buf.as_ptr();
+        let post_ring_ptr = target.post_ring.as_ptr();
         let coeffs = ChainCoeffs::from_settings(48_000, &target_settings);
 
         assert!(target.overwrite_with_coeffs_inheriting_state(coeffs, &prior));
@@ -4730,9 +4901,99 @@ mod tests {
         assert_eq!(target.states.as_ptr(), states_ptr);
         assert_eq!(target.limiter.buffer.as_ptr(), limiter_buffer_ptr);
         assert_eq!(target.limiter.oldest_frame_buf.as_ptr(), limiter_oldest_ptr);
+        assert_eq!(target.post_ring.as_ptr(), post_ring_ptr);
         assert_eq!(target.limiter.head_frame, prior.limiter.head_frame);
         assert_eq!(target.limiter.filled_frames, prior.limiter.filled_frames);
         assert!((target.coeffs.input_gain_lin - coeffs.input_gain_lin).abs() < 1.0e-6);
+    }
+
+    /// The handover path applies the post-limiter gains from its ring. Its
+    /// arithmetic must be `post_limiter_frame`'s to the bit, so a chain's
+    /// output does not depend on which of the two paths a frame took.
+    #[test]
+    fn post_gains_apply_is_post_limiter_frame_to_the_bit() {
+        let mut coeffs = ChainCoeffs::from_settings(48_000, &default_master_settings());
+        for volume_match in [1.0_f32, 1.00005, 0.999, 0.5] {
+            for user_output in [1.0_f32, 0.99995, 0.25, 3.98] {
+                for landing in [1.0_f32, 1.0002, 0.665, 10.337] {
+                    coeffs.volume_match_gain_lin = volume_match;
+                    coeffs.user_output_gain_lin = user_output;
+                    coeffs.export_landing_gain_lin = landing;
+                    let mut direct = [0.8231_f32, -0.33331, 1.0e-7, 0.0];
+                    let mut ring = direct;
+                    post_limiter_frame(&coeffs, &mut direct);
+                    PostGains::of(&coeffs).apply(&mut ring);
+                    assert_eq!(direct.map(f32::to_bits), ring.map(f32::to_bits));
+                }
+            }
+        }
+    }
+
+    /// Codex review 2026-12-11, finding 1, at the chain: after a live edit
+    /// the frames still inside the limiter leave with the post-limiter gains
+    /// they entered under, for exactly one lookahead, and a chain that never
+    /// inherited takes the direct path.
+    #[test]
+    fn inherited_lookahead_frames_leave_with_the_gains_they_entered_under() {
+        let settings = default_master_settings();
+        let mut prior = MasteringChain::new(48_000, 2, &settings);
+        assert_eq!(prior.handover_frames, 0);
+        let tone = |n: usize| (2.0 * PI * 440.0 * n as f32 / 48_000.0).sin() * 0.4;
+        for n in 0..4_800 {
+            let s = tone(n);
+            prior.process_frame_inplace(&mut [s, -s]);
+        }
+        assert_eq!(prior.handover_frames, 0);
+
+        // The same coefficients, and the same with the output 6.02 dB lower
+        // (a gain after the limiter only).
+        let mut quieter = settings.clone();
+        quieter.output_gain_db = 20.0 * 0.5_f32.log10();
+        let mut unchanged = MasteringChain::with_coeffs_inheriting_state(prior.coeffs, &prior);
+        let mut edited = MasteringChain::with_coeffs_inheriting_state(
+            ChainCoeffs::from_settings(48_000, &quieter),
+            &prior,
+        );
+        let lookahead = edited.latency_frames();
+        assert_eq!(edited.handover_frames, lookahead);
+        let ratio = edited.coeffs.user_output_gain_lin / prior.coeffs.user_output_gain_lin;
+        assert!((ratio - 0.5).abs() < 1.0e-6, "{ratio}");
+        for n in 0..lookahead + 480 {
+            let s = tone(4_800 + n);
+            let (mut a, mut b) = ([s, -s], [s, -s]);
+            unchanged.process_frame_inplace(&mut a);
+            edited.process_frame_inplace(&mut b);
+            if n < lookahead {
+                assert_eq!(a.map(f32::to_bits), b.map(f32::to_bits), "frame {n}");
+            } else {
+                for (x, y) in a.iter().zip(b.iter()) {
+                    assert!((y - x * ratio).abs() <= 1.0e-6, "frame {n}: {x} {y}");
+                }
+            }
+        }
+        assert_eq!(edited.handover_frames, 0);
+
+        // An edit that arrives while the one before is still inside the
+        // lookahead inherits its ring, not one uniform set of gains.
+        let mut first = MasteringChain::with_coeffs_inheriting_state(
+            ChainCoeffs::from_settings(48_000, &quieter),
+            &prior,
+        );
+        for n in 0..lookahead / 2 {
+            let s = tone(4_800 + n);
+            first.process_frame_inplace(&mut [s, -s]);
+        }
+        let second = MasteringChain::with_coeffs_inheriting_state(prior.coeffs, &first);
+        let old = PostGains::of(&prior.coeffs);
+        let new = PostGains::of(&first.coeffs);
+        assert_eq!(
+            second.post_ring.iter().filter(|g| **g == old).count(),
+            lookahead - lookahead / 2
+        );
+        assert_eq!(
+            second.post_ring.iter().filter(|g| **g == new).count(),
+            lookahead / 2
+        );
     }
 
     #[test]

@@ -1,0 +1,7 @@
+review focus + Play { screen: -9, resume: 1, reload: 0 }
+review focus + export { screen: -9, checks: -14, receipt: -14 }
+review EOF { duration: 120, resume: 1, reload: 0 }
+     × review queued playback during focus reanalysis 58ms
+     × review focus during export dialog 16ms
+     × review shortened bounce at new EOF 5ms
+      Tests  3 failed | 218 skipped (221)
