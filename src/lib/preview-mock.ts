@@ -846,7 +846,10 @@ export async function mockInvoke<T>(
       // the file's name without its extension, and fixed shares.
       const path = typeof args?.path === "string" ? args.path : "";
       const name = path.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || "Reference";
-      return { status: "measured", reference: { name, spectral_6: PREVIEW_REFERENCE_SHARES } } as unknown as T;
+      return {
+        status: "measured",
+        reference: { name, spectral_6: PREVIEW_REFERENCE_SHARES, loudness_lufs: PREVIEW_REFERENCE_LUFS },
+      } as unknown as T;
     }
 
     case "resolve_compression_plan":
@@ -903,6 +906,10 @@ let mockConfidenceGating = false;
 // ---------------------------------------------------------------------------
 
 const PREVIEW_REFERENCE_SHARES = { sub: 0.2, low: 0.28, low_mid: 0.2, mid: 0.16, presence: 0.1, air: 0.06 };
+/// The loudness a reference picked in the preview reads (nearest Standard
+/// step: High, −9), and the far reference's (nearest: Medium, −11).
+const PREVIEW_REFERENCE_LUFS = -8.3;
+const PREVIEW_FAR_REFERENCE_LUFS = -11.6;
 const PREVIEW_GAPS_TYPICAL = [-0.6, -2.4, -2.6, 0.4, 0.9, 1.6];
 const PREVIEW_GAPS_FAR = [3.2, -9.5, -6.0, 0.4, 7.8, 9.0];
 /// With the far reference the preview's track has almost nothing in its sub
@@ -937,6 +944,11 @@ function previewSmartMatchSettings(state: PreviewScenario["smartMatch"]): Master
         reference: {
           name: state === "partial" ? FAR_REFERENCE_NAME : "Warm Reference (browser preview)",
           spectral_6: PREVIEW_REFERENCE_SHARES,
+          // The switched-off scenario's reference is one picked by an earlier
+          // build: it has no loudness, so its row offers "Measure again".
+          ...(state === "off"
+            ? {}
+            : { loudness_lufs: state === "partial" ? PREVIEW_FAR_REFERENCE_LUFS : PREVIEW_REFERENCE_LUFS }),
         },
         enabled: state !== "off",
         amount: 0.5,

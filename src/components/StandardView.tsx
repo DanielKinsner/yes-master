@@ -15,10 +15,12 @@ import type { Preset } from "../bindings";
 import {
   STANDARD_LOUDNESS,
   STANDARD_STYLES,
+  closestLoudnessTo,
   loudnessToTarget,
   presetToStyle,
   styleToPreset,
   targetToLoudness,
+  type StandardLoudnessId,
 } from "../lib/standard-mapping";
 import { computeRailAlignment } from "../lib/rail-alignment";
 import type { useTrackMaster } from "../hooks/useTrackMaster";
@@ -120,9 +122,14 @@ export function StyleTiles({
 export function LoudnessSegmented({
   targetLufs,
   onSelect,
+  closest = null,
 }: {
   targetLufs: number | null;
   onSelect: (targetLufs: number) => void;
+  /// The step nearest to the Smart Match reference's loudness, marked
+  /// "closest to your reference" (2026-12-11). A mark only: it selects
+  /// nothing.
+  closest?: StandardLoudnessId | null;
 }) {
   const active = targetToLoudness(targetLufs);
   return (
@@ -136,6 +143,9 @@ export function LoudnessSegmented({
           onClick={() => onSelect(loudnessToTarget(l.id))}
         >
           <span className="std-seg-label">{l.label}</span>
+          {l.id === closest && (
+            <span className="std-seg-closest">{SMART_MATCH_COPY.closestToReference}</span>
+          )}
           <span className="std-seg-lufs">{l.lufs} LUFS</span>
         </button>
       ))}
@@ -775,6 +785,9 @@ export function StandardView({
             <LoudnessSegmented
               targetLufs={standardTarget}
               onSelect={tm.setLoudnessTarget}
+              closest={closestLoudnessTo(
+                typeof tm.smartMatch.referenceLoudness === "number" ? tm.smartMatch.referenceLoudness : null,
+              )}
             />
           </div>
           <div className="std-step std-smart-match">
@@ -783,6 +796,7 @@ export function StandardView({
               onChoose={() => void tm.chooseSmartMatchReference()}
               onToggle={tm.toggleSmartMatch}
               onRemove={tm.removeSmartMatchReference}
+              onMeasureAgain={() => void tm.measureSmartMatchReferenceAgain()}
               note={SMART_MATCH_COPY.standardNote}
             />
           </div>

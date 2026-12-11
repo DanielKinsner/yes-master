@@ -9261,3 +9261,74 @@ button.chain-stage:hover .chain-stage-label { color: var(--text-0); }
   line-height: 1.35;
   color: var(--text-2);
 }
+
+/* Smart Match: the reference's own loudness (2026-12-11, owner). One small
+   line under the result line: "Your reference: −8.3 LUFS", with "Use
+   reference loudness" in Advanced, or "Measure again" for a reference that
+   has no loudness yet. */
+.smart-match-reference-loudness {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  font-size: 0.72rem;
+  line-height: 1.25;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.smart-match-reference-loudness-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.smart-match-use-loudness,
+.smart-match-measure-again {
+  flex: none;
+  font-size: 0.68rem;
+  line-height: 1.2;
+  padding: 0.12rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-0);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.smart-match-use-loudness:hover:not(:disabled),
+.smart-match-measure-again:hover:not(:disabled) { border-color: var(--accent); }
+.smart-match-use-loudness:disabled,
+.smart-match-measure-again:disabled { opacity: 0.45; cursor: default; }
+
+/* Standard: the Loudness step nearest to the reference's loudness. In the
+   two-up row the options are rows (name left, LUFS right) with free width
+   between the two, and the mark sits there, beside the name: no option
+   grows and nothing below moves when a reference is picked. */
+.std-seg-closest {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  color: var(--text-1);
+  font-size: 0.62rem;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.std-pair .std-step-loudness .std-seg-closest {
+  margin: 0 auto 0 0.6rem;
+}
+/* Standard at the 1360x740 minimum: the Smart Match card ends at the
+   window's edge, so the loudness line and its button are held to one text
+   line's height there (measured: the line ends 3 px inside a 740 px window,
+   with a two-line result above it). */
+.std-smart-match .smart-match-reference-loudness { line-height: 1.15; }
+.std-smart-match .smart-match-measure-again {
+  padding: 0 0.45rem;
+  line-height: 1.15;
+}

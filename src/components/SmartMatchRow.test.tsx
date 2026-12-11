@@ -42,6 +42,8 @@ function makeView(overrides: Partial<SmartMatchView> = {}): SmartMatchView {
     measuring: false,
     pending: false,
     bands: BANDS,
+    referenceLoudness: null,
+    atReferenceLoudness: false,
     ...overrides,
   };
 }
@@ -339,6 +341,111 @@ describe("SmartMatchCard (Advanced)", () => {
     expect(container.querySelector('[role="status"]')?.textContent).toBe(
       "Smart Match applies to Track Master, not Album renders.",
     );
+    await act(async () => root.unmount());
+  });
+});
+
+// 2026-12-11, follow-ups step 7a: the reference's own loudness.
+describe("the reference's loudness", () => {
+  const line = (container: HTMLElement) => container.querySelector(".smart-match-reference-loudness");
+
+  it("Advanced shows it with a button that sets the target", async () => {
+    const use = vi.fn();
+    const { container, root } = await render(
+      <SmartMatchCard
+        view={makeView({ referenceLoudness: -8.27 })}
+        {...actions()}
+        onUseReferenceLoudness={use}
+        onMeasureAgain={vi.fn()}
+        onAmount={vi.fn()}
+      />,
+    );
+    expect(line(container)?.querySelector(".smart-match-reference-loudness-value")?.textContent).toBe(
+      "Your reference: −8.3 LUFS",
+    );
+    const button = line(container)!.querySelector<HTMLButtonElement>("button.smart-match-use-loudness")!;
+    expect(button.textContent).toBe("Use reference loudness");
+    expect(button.disabled).toBe(false);
+    expect(line(container)!.querySelector(".smart-match-measure-again")).toBeNull();
+    await act(async () => button.click());
+    expect(use).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
+  });
+
+  it("the button has nothing to do once the target is there, and waits while a pick is measured", async () => {
+    for (const overrides of [{ atReferenceLoudness: true }, { measuring: true }]) {
+      const use = vi.fn();
+      const { container, root } = await render(
+        <SmartMatchCard
+          view={makeView({ referenceLoudness: -8.27, ...overrides })}
+          {...actions()}
+          onUseReferenceLoudness={use}
+          onAmount={vi.fn()}
+        />,
+      );
+      const button = container.querySelector<HTMLButtonElement>("button.smart-match-use-loudness")!;
+      expect(button.disabled).toBe(true);
+      await act(async () => button.click());
+      expect(use).not.toHaveBeenCalled();
+      await act(async () => root.unmount());
+    }
+  });
+
+  it("Standard shows the line without the button", async () => {
+    const { container, root } = await render(
+      <SmartMatchRow view={makeView({ referenceLoudness: -8.27 })} {...actions()} onMeasureAgain={vi.fn()} />,
+    );
+    expect(line(container)?.textContent).toBe("Your reference: −8.3 LUFS");
+    expect(container.querySelector("button.smart-match-use-loudness")).toBeNull();
+    expect(container.querySelector("button.smart-match-measure-again")).toBeNull();
+    await act(async () => root.unmount());
+  });
+
+  it("a reference from an earlier build offers Measure again", async () => {
+    const again = vi.fn();
+    const { container, root } = await render(
+      <SmartMatchRow
+        view={makeView({ referenceLoudness: "unmeasured" })}
+        {...actions()}
+        onUseReferenceLoudness={vi.fn()}
+        onMeasureAgain={again}
+      />,
+    );
+    expect(line(container)?.querySelector(".smart-match-reference-loudness-value")?.textContent).toBe(
+      "Your reference: — LUFS",
+    );
+    expect(container.querySelector("button.smart-match-use-loudness")).toBeNull();
+    const button = container.querySelector<HTMLButtonElement>("button.smart-match-measure-again")!;
+    expect(button.textContent).toBe("Measure again");
+    await act(async () => button.click());
+    expect(again).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
+  });
+
+  it("shows no line without a reference, in Album, or with nothing to say", async () => {
+    const cases: Partial<SmartMatchView>[] = [
+      { state: "no_reference", name: null, bands: null, referenceLoudness: null },
+      { state: "album_disabled", bands: null, referenceLoudness: null },
+      // A view can never carry a loudness into Album; if it did, Album still shows none.
+      { state: "album_disabled", bands: null, referenceLoudness: -8.27 },
+    ];
+    for (const overrides of cases) {
+      const { container, root } = await render(
+        <SmartMatchRow
+          view={makeView(overrides)}
+          {...actions()}
+          onUseReferenceLoudness={vi.fn()}
+          onMeasureAgain={vi.fn()}
+        />,
+      );
+      expect(line(container)).toBeNull();
+      await act(async () => root.unmount());
+    }
+    // Unmeasured and no way to measure again: nothing to show.
+    const { container, root } = await render(
+      <SmartMatchRow view={makeView({ referenceLoudness: "unmeasured" })} {...actions()} />,
+    );
+    expect(line(container)).toBeNull();
     await act(async () => root.unmount());
   });
 });

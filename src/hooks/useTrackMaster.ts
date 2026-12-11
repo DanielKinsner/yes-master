@@ -56,6 +56,7 @@ import {
 } from "../lib/auto-gain-staging";
 import {
   presetSettingsKeepingSmartMatch,
+  referenceLoudnessTargetFor,
   smartMatchView,
   withSmartMatchAmount,
   withSmartMatchEnabled,
@@ -1950,7 +1951,11 @@ export function useTrackMaster() {
   // belongs to the project it started in (repair R3): the song ID alone
   // cannot tell two saved copies of one project apart, so a pick whose
   // project was replaced measures nothing and lands nowhere.
-  const chooseSmartMatchReference = useCallback(async () => {
+  //
+  // `keepSwitch` is "Measure again" (2026-12-11): the file of a reference
+  // that has no loudness is picked once more, and the switch stays as it is.
+  const chooseSmartMatchReference = useCallback(async (options?: { keepSwitch?: boolean }) => {
+    const keepSwitch = options?.keepSwitch === true;
     const trackId = selectedTrackId;
     if (!trackId || mode === "album") return;
     const inItsProject = captureProject();
@@ -1989,13 +1994,31 @@ export function useTrackMaster() {
       const reference = result.reference;
       updateSettingsRef.current(
         trackId,
-        (prev) => withSmartMatchReference(prev, reference),
+        (prev) => withSmartMatchReference(prev, reference, keepSwitch),
         { trackSettings: true },
       );
     } else {
       setSmartMatchRefusal({ trackId, reason: result.reason });
     }
   }, [selectedTrackId, mode, captureProject]);
+
+  const measureSmartMatchReferenceAgain = useCallback(
+    () => chooseSmartMatchReference({ keepSwitch: true }),
+    [chooseSmartMatchReference],
+  );
+
+  // "Use reference loudness" (2026-12-11, owner): the song's loudness target
+  // becomes the reference's own loudness, as if typed in. One settings edit,
+  // so one undo step. Nothing else sets a target from a reference: not a
+  // pick, not opening a project, not the switch.
+  const applyReferenceLoudness = useCallback(() => {
+    if (!selectedTrackId || mode === "album") return;
+    if (referenceLoudnessTargetFor(selectedSettings) === null) return;
+    updateSettings(selectedTrackId, (prev) => {
+      const target = referenceLoudnessTargetFor(prev);
+      return target === null ? prev : applyExplicitLoudnessTarget(prev, target);
+    });
+  }, [selectedTrackId, mode, selectedSettings, updateSettings]);
 
   // Auto gain staging (Beta): the switch and the Loudness priority are
   // Advanced settings; Album renders keep the feature inert.
@@ -4359,6 +4382,8 @@ export function useTrackMaster() {
     compressionPlan,
     smartMatch,
     chooseSmartMatchReference,
+    measureSmartMatchReferenceAgain,
+    applyReferenceLoudness,
     toggleSmartMatch,
     removeSmartMatchReference,
     setSmartMatchAmount,

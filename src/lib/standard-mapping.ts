@@ -80,3 +80,18 @@ export function targetToLoudness(lufs: number | null): StandardLoudnessId | null
   }
   return null;
 }
+
+/// The Loudness step nearest to a reference's loudness, which Standard
+/// marks "closest to your reference" (2026-12-11). On a tie the quieter
+/// step. Null without a loudness.
+export function closestLoudnessTo(lufs: number | null | undefined): StandardLoudnessId | null {
+  if (typeof lufs !== "number" || !Number.isFinite(lufs)) return null;
+  let best: { id: StandardLoudnessId; distance: number } | null = null;
+  for (const l of STANDARD_LOUDNESS) {
+    const distance = Math.abs(l.lufs - lufs);
+    // The list runs quiet to loud, so "strictly nearer" keeps the quieter
+    // step on a tie.
+    if (!best || distance < best.distance - 1e-9) best = { id: l.id, distance };
+  }
+  return best?.id ?? null;
+}

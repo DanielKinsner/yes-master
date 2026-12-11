@@ -6758,6 +6758,83 @@ describe("Smart Match (plan Slice 7)", () => {
     await act(async () => harness.root.unmount());
   });
 
+  // 2026-12-11, follow-ups step 7a: the reference's own loudness.
+  it("\"Use reference loudness\" sets the song's target as one undo step; a pick alone never does", async () => {
+    answerReadouts();
+    const harness = await importWithProfile("sm-loudness");
+    const before = harness.current().selectedSettings;
+    await pickReference(harness, { ...REF_A, loudness_lufs: -8.27 });
+    // Picking a reference matches tone and nothing else.
+    expect(harness.current().selectedSettings.delivery_profile).toBe(before.delivery_profile);
+    expect(harness.current().selectedSettings.advanced.lufs_offset_db).toBe(before.advanced.lufs_offset_db);
+    expect(harness.current().smartMatch.referenceLoudness).toBe(-8.27);
+    expect(harness.current().smartMatch.atReferenceLoudness).toBe(false);
+
+    await pastCoalesceWindow();
+    await act(async () => harness.current().applyReferenceLoudness());
+    await waitFor(() => {
+      expect(harness.current().selectedSettings.advanced.lufs_offset_db).toBe(-8.3);
+    });
+    expect(harness.current().selectedSettings.delivery_profile).toBe("custom");
+    expect(harness.current().smartMatch.atReferenceLoudness).toBe(true);
+    // The reference and its switch are as they were.
+    expect(harness.current().selectedSettings.advanced.smart_match).toEqual({
+      reference: { ...REF_A, loudness_lufs: -8.27 },
+      enabled: true,
+      amount: 0.5,
+    });
+
+    await act(async () => harness.current().undo());
+    await waitFor(() => {
+      expect(harness.current().selectedSettings.delivery_profile).toBe(before.delivery_profile);
+    });
+    expect(harness.current().selectedSettings.advanced.lufs_offset_db).toBe(before.advanced.lufs_offset_db);
+    expect(harness.current().smartMatch.referenceLoudness).toBe(-8.27);
+    await act(async () => harness.root.unmount());
+  });
+
+  it("\"Use reference loudness\" does nothing for a reference with no loudness", async () => {
+    answerReadouts();
+    const harness = await importWithProfile("sm-loudness-none");
+    await pickReference(harness, REF_A);
+    expect(harness.current().smartMatch.referenceLoudness).toBe("unmeasured");
+    const settings = harness.current().selectedSettings;
+    await pastCoalesceWindow();
+    await act(async () => harness.current().applyReferenceLoudness());
+    expect(harness.current().selectedSettings).toBe(settings);
+    await act(async () => harness.root.unmount());
+  });
+
+  it("\"Measure again\" measures the file once more and leaves the switch as it was", async () => {
+    answerReadouts();
+    const harness = await importWithProfile("sm-measure-again");
+    await pickReference(harness, REF_A);
+    await pastCoalesceWindow();
+    await act(async () => harness.current().toggleSmartMatch());
+    await waitFor(() => expect(harness.current().smartMatch.state).toBe("switched_off"));
+    expect(harness.current().smartMatch.referenceLoudness).toBe("unmeasured");
+    const target = harness.current().selectedSettings.advanced.lufs_offset_db;
+
+    mocks.open.mockResolvedValue("C:/refs/Reference A.wav");
+    mocks.api.measureSmartMatchReference.mockResolvedValueOnce(
+      measured({ ...REF_A, loudness_lufs: -8.27 }),
+    );
+    await pastCoalesceWindow();
+    await act(async () => {
+      await harness.current().measureSmartMatchReferenceAgain();
+    });
+    await waitFor(() => expect(harness.current().smartMatch.referenceLoudness).toBe(-8.27));
+    expect(harness.current().selectedSettings.advanced.smart_match).toEqual({
+      reference: { ...REF_A, loudness_lufs: -8.27 },
+      enabled: false,
+      amount: 0.5,
+    });
+    expect(harness.current().smartMatch.state).toBe("switched_off");
+    // Measuring again sets no target either.
+    expect(harness.current().selectedSettings.advanced.lufs_offset_db).toBe(target);
+    await act(async () => harness.root.unmount());
+  });
+
   it("sets the match amount, and says so when it is at 0", async () => {
     answerReadouts();
     const harness = await importWithProfile("sm-amount");

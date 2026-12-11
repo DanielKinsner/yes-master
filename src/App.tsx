@@ -1695,6 +1695,8 @@ function TrackMaster({ tm }: { tm: ReturnType<typeof useTrackMaster> }) {
             onChoose: () => void tm.chooseSmartMatchReference(),
             onToggle: tm.toggleSmartMatch,
             onRemove: tm.removeSmartMatchReference,
+            onUseReferenceLoudness: tm.applyReferenceLoudness,
+            onMeasureAgain: () => void tm.measureSmartMatchReferenceAgain(),
             onAmount: tm.setSmartMatchAmount,
           }}
           autoGainStaging={{
@@ -2425,6 +2427,8 @@ export function Macros({
                 onChoose={smartMatch.onChoose}
                 onToggle={smartMatch.onToggle}
                 onRemove={smartMatch.onRemove}
+                onUseReferenceLoudness={smartMatch.onUseReferenceLoudness}
+                onMeasureAgain={smartMatch.onMeasureAgain}
                 onAmount={smartMatch.onAmount}
               />
             )}

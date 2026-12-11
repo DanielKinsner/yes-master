@@ -57,6 +57,8 @@ function makeView(overrides: Partial<SmartMatchView> = {}): SmartMatchView {
     measuring: false,
     pending: false,
     bands: BANDS,
+    referenceLoudness: null,
+    atReferenceLoudness: false,
     ...overrides,
   };
 }
@@ -424,5 +426,43 @@ describe("SmartMatchPill popover (L9, L11, R6)", () => {
       );
     });
     expect(popover()).toBeNull();
+  });
+});
+
+// 2026-12-11, follow-ups step 7a: the popover carries the reference's
+// loudness and its two actions through to the card.
+describe("the reference's loudness in the popover", () => {
+  it("\"Use reference loudness\" reaches the caller", async () => {
+    const onUseReferenceLoudness = vi.fn();
+    await render(
+      <SmartMatchPill
+        {...props(makeView({ referenceLoudness: -8.27 }))}
+        onUseReferenceLoudness={onUseReferenceLoudness}
+        onMeasureAgain={vi.fn()}
+      />,
+    );
+    await click(pill());
+    expect(popover()?.querySelector(".smart-match-reference-loudness-value")?.textContent).toBe(
+      "Your reference: −8.3 LUFS",
+    );
+    await click(popover()!.querySelector("button.smart-match-use-loudness"));
+    expect(onUseReferenceLoudness).toHaveBeenCalledTimes(1);
+    // Pressing it leaves the popover open.
+    expect(popover()).not.toBeNull();
+  });
+
+  it("\"Measure again\" reaches the caller for a reference with no loudness", async () => {
+    const onMeasureAgain = vi.fn();
+    await render(
+      <SmartMatchPill
+        {...props(makeView({ referenceLoudness: "unmeasured" }))}
+        onUseReferenceLoudness={vi.fn()}
+        onMeasureAgain={onMeasureAgain}
+      />,
+    );
+    await click(pill());
+    expect(popover()?.querySelector("button.smart-match-use-loudness")).toBeNull();
+    await click(popover()!.querySelector("button.smart-match-measure-again"));
+    expect(onMeasureAgain).toHaveBeenCalledTimes(1);
   });
 });

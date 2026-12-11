@@ -8,6 +8,7 @@ import {
   STANDARD_LOUDNESS,
   styleToPreset,
   presetToStyle,
+  closestLoudnessTo,
   loudnessToTarget,
   targetToLoudness,
 } from "./standard-mapping";
@@ -101,5 +102,30 @@ describe("standard-mapping-parity.json cross-pin", () => {
       STANDARD_LOUDNESS.map((l) => [l.id, l.lufs]),
     );
     expect(fromTables).toEqual(parity.loudness);
+  });
+});
+
+// 2026-12-11: Standard marks the step nearest to the reference's loudness.
+describe("closestLoudnessTo", () => {
+  it("picks the nearest step", () => {
+    expect(closestLoudnessTo(-8.3)).toBe("high");
+    expect(closestLoudnessTo(-11.6)).toBe("medium");
+    expect(closestLoudnessTo(-13.2)).toBe("low");
+  });
+
+  it("stays on the ends for a reference outside the three steps", () => {
+    expect(closestLoudnessTo(-5)).toBe("high");
+    expect(closestLoudnessTo(-23)).toBe("low");
+  });
+
+  it("takes the quieter step on a tie", () => {
+    expect(closestLoudnessTo(-12.5)).toBe("low");
+    expect(closestLoudnessTo(-10)).toBe("medium");
+  });
+
+  it("marks nothing without a loudness", () => {
+    expect(closestLoudnessTo(null)).toBeNull();
+    expect(closestLoudnessTo(undefined)).toBeNull();
+    expect(closestLoudnessTo(Number.NaN)).toBeNull();
   });
 });

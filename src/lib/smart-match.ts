@@ -7,6 +7,7 @@ import type {
   SmartMatchSettings,
 } from "../bindings";
 import { SMART_MATCH_DEFAULT_AMOUNT, SMART_MATCH_REFUSAL_REASONS } from "../bindings";
+import { effectiveLoudnessTarget } from "./effective-settings";
 
 // Smart Match's interface logic (Smart Match plan, Slice 7). Every number
 // shown comes from the backend readout (plan M17); this file only words it,
@@ -52,6 +53,31 @@ export function signedDb(db: number): string {
   return `${db > 0 ? "+" : "−"}${Math.abs(db).toFixed(1)}`;
 }
 
+/// The range the Advanced loudness target accepts (`LUFS target`).
+export const LOUDNESS_TARGET_MIN_LUFS = -24;
+export const LOUDNESS_TARGET_MAX_LUFS = -6;
+
+/// A loudness as the app prints it: one decimal and a real minus.
+function lufsText(lufs: number): string {
+  const rounded = Math.round(lufs * 10) / 10;
+  if (rounded === 0) return "0.0";
+  return rounded < 0 ? `−${(-rounded).toFixed(1)}` : rounded.toFixed(1);
+}
+
+/// `Your reference: −8.3 LUFS`, or with a dash for a reference whose loudness
+/// was never measured (the strip's mark for "no number").
+export function referenceLoudnessLine(loudness: number | "unmeasured"): string {
+  const value = loudness === "unmeasured" ? "—" : lufsText(loudness);
+  return `${SMART_MATCH_COPY.referenceLoudness} ${value} LUFS`;
+}
+
+/// The loudness target "Use reference loudness" sets: the reference's
+/// loudness to one decimal, held inside the range the target accepts.
+export function referenceLoudnessTarget(lufs: number): number {
+  const rounded = Math.round(lufs * 10) / 10;
+  return Math.min(LOUDNESS_TARGET_MAX_LUFS, Math.max(LOUDNESS_TARGET_MIN_LUFS, rounded));
+}
+
 /// The locked sentence phrases, per band: [cut, boost], with X for the amount.
 const SENTENCE_PHRASES: readonly (readonly [string, string])[] = [
   ["tamed X dB of sub rumble", "added X dB of deep bass"],
@@ -87,6 +113,16 @@ export const SMART_MATCH_COPY = {
   /// Owner-approved 2026-12-11 (review `product-7`): Standard matches at the
   /// default amount, and its line says so.
   halfStrength: " at half strength",
+  /// Owner-approved 2026-12-11 (decision brief, 7a): the reference's own
+  /// loudness, shown with the reference and offered as the song's target.
+  /// "Your reference: −8.3 LUFS".
+  referenceLoudness: "Your reference:",
+  useReferenceLoudness: "Use reference loudness",
+  /// Standard: on the Loudness choice nearest to the reference.
+  closestToReference: "closest to your reference",
+  /// A reference picked by an earlier build has no loudness; picking its
+  /// file once more measures it.
+  measureAgain: "Measure again",
   amountLabel: "Match amount",
   stripCaption: "Tone only. Loudness and width are not matched.",
   stripCaptionDynamics:
@@ -188,6 +224,13 @@ export interface SmartMatchView {
   pending: boolean;
   /// Six bands from the readout, or null when there are no numbers to show.
   bands: SmartMatchBandReadout[] | null;
+  /// The reference's own loudness in LUFS, as measured when it was picked;
+  /// "unmeasured" for a reference picked by an earlier build (the row then
+  /// offers "Measure again"); null without a reference and in Album.
+  referenceLoudness: number | "unmeasured" | null;
+  /// True when the song's loudness target is already the one "Use reference
+  /// loudness" would set, so the button has nothing to do.
+  atReferenceLoudness: boolean;
 }
 
 export interface SmartMatchViewInput {
@@ -217,6 +260,14 @@ export function smartMatchView(input: SmartMatchViewInput): SmartMatchView {
   const name = reference?.name ?? null;
   const enabled = state?.enabled ?? true;
   const amount = state?.amount ?? SMART_MATCH_DEFAULT_AMOUNT;
+  const measured = reference?.loudness_lufs;
+  const referenceLoudness: SmartMatchView["referenceLoudness"] =
+    !reference || input.album
+      ? null
+      : typeof measured === "number" && Number.isFinite(measured)
+        ? measured
+        : "unmeasured";
+  const target = effectiveLoudnessTarget(input.settings);
   const base = {
     name,
     enabled,
@@ -225,6 +276,11 @@ export function smartMatchView(input: SmartMatchViewInput): SmartMatchView {
     pending: false,
     partial: false,
     bands: input.readout?.bands ?? null,
+    referenceLoudness,
+    atReferenceLoudness:
+      typeof referenceLoudness === "number" &&
+      target !== null &&
+      Math.abs(target - referenceLoudnessTarget(referenceLoudness)) < 0.05,
   };
   const withRefusal = (view: SmartMatchView): SmartMatchView =>
     input.refusal ? { ...view, line: refusalLine(input.refusal), partial: false } : view;
@@ -293,13 +349,25 @@ function withState(s: MasteringSettings, next: SmartMatchSettings | undefined): 
 }
 
 /// A newly chosen reference starts switched on. The amount, an Advanced
-/// value, is kept.
+/// value, is kept. `keepSwitch` is for "Measure again": the reference's file
+/// was picked once more to read its loudness, so the switch stays as it is
+/// and nothing the user hears changes by it.
 export function withSmartMatchReference(
   s: MasteringSettings,
   reference: SmartMatchReference,
+  keepSwitch = false,
 ): MasteringSettings {
-  const amount = s.advanced.smart_match?.amount ?? SMART_MATCH_DEFAULT_AMOUNT;
-  return withState(s, { reference, enabled: true, amount });
+  const state = s.advanced.smart_match;
+  const amount = state?.amount ?? SMART_MATCH_DEFAULT_AMOUNT;
+  const enabled = keepSwitch && state?.reference ? state.enabled : true;
+  return withState(s, { reference, enabled, amount });
+}
+
+/// "Use reference loudness": the song's loudness target becomes the
+/// reference's loudness. Null when there is no measured loudness to use.
+export function referenceLoudnessTargetFor(s: MasteringSettings): number | null {
+  const lufs = s.advanced.smart_match?.reference?.loudness_lufs;
+  return typeof lufs === "number" && Number.isFinite(lufs) ? referenceLoudnessTarget(lufs) : null;
 }
 
 export function withSmartMatchEnabled(s: MasteringSettings, enabled: boolean): MasteringSettings {

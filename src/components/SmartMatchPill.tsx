@@ -65,6 +65,8 @@ export function SmartMatchPill({
   onChoose,
   onToggle,
   onRemove,
+  onUseReferenceLoudness,
+  onMeasureAgain,
   onAmount,
 }: SmartMatchActions & { view: SmartMatchView; onAmount: (amount: number) => void }) {
   const [open, setOpen] = useState(false);
@@ -338,6 +340,8 @@ export function SmartMatchPill({
               onChoose={onChoose}
               onToggle={onToggle}
               onRemove={onRemove}
+              onUseReferenceLoudness={onUseReferenceLoudness}
+              onMeasureAgain={onMeasureAgain}
               onAmount={onAmount}
               live={false}
             >

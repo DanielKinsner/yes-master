@@ -7,11 +7,16 @@ import type {
   SmartMatchSettings,
 } from "../bindings";
 import {
+  LOUDNESS_TARGET_MAX_LUFS,
+  LOUDNESS_TARGET_MIN_LUFS,
   correctionSentence,
   displayReferenceName,
   hasSmartMatchAmountEdit,
   namedMoves,
   presetSettingsKeepingSmartMatch,
+  referenceLoudnessLine,
+  referenceLoudnessTarget,
+  referenceLoudnessTargetFor,
   refusalLine,
   resetSmartMatchAmount,
   smartMatchView,
@@ -391,5 +396,111 @@ describe("Smart Match settings edits", () => {
     withSmartMatchAmount(s, 0.2);
     resetSmartMatchAmount(s);
     expect(JSON.stringify(s)).toBe(before);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2026-12-11, follow-ups step 7a: the reference's own loudness.
+// ---------------------------------------------------------------------------
+
+describe("the reference's loudness", () => {
+  const REF = SONG_MATCH.reference!;
+  const measured = (lufs: number): SmartMatchSettings => ({
+    ...SONG_MATCH,
+    reference: { ...REF, loudness_lufs: lufs },
+  });
+  const withTarget = (s: MasteringSettings, lufs: number | null): MasteringSettings => ({
+    ...s,
+    delivery_profile: "custom",
+    advanced: { ...s.advanced, lufs_offset_db: lufs },
+  });
+
+  it("prints with one decimal and a real minus, or a dash when it was never measured", () => {
+    expect(referenceLoudnessLine(-8.27)).toBe("Your reference: −8.3 LUFS");
+    expect(referenceLoudnessLine(-14)).toBe("Your reference: −14.0 LUFS");
+    expect(referenceLoudnessLine("unmeasured")).toBe("Your reference: — LUFS");
+  });
+
+  it("the target it offers is the loudness to one decimal, inside the target's range", () => {
+    expect(referenceLoudnessTarget(-8.27)).toBe(-8.3);
+    expect(referenceLoudnessTarget(-11.04)).toBe(-11);
+    expect(referenceLoudnessTarget(-5.2)).toBe(LOUDNESS_TARGET_MAX_LUFS);
+    expect(referenceLoudnessTarget(-31)).toBe(LOUDNESS_TARGET_MIN_LUFS);
+    expect(LOUDNESS_TARGET_MAX_LUFS).toBe(-6);
+    expect(LOUDNESS_TARGET_MIN_LUFS).toBe(-24);
+  });
+
+  it("the view carries the loudness of a measured reference", () => {
+    expect(view({ settings: withMatch(measured(-8.27)) }).referenceLoudness).toBe(-8.27);
+    // Switched off, the reference is still the reference.
+    expect(
+      view({ settings: withMatch({ ...measured(-8.27), enabled: false }) }).referenceLoudness,
+    ).toBe(-8.27);
+  });
+
+  it("a reference picked by an earlier build reads as unmeasured", () => {
+    expect(view({}).referenceLoudness).toBe("unmeasured");
+    expect(
+      view({ settings: withMatch({ ...SONG_MATCH, reference: { ...REF, loudness_lufs: null } }) })
+        .referenceLoudness,
+    ).toBe("unmeasured");
+    expect(view({}).atReferenceLoudness).toBe(false);
+  });
+
+  it("there is none without a reference, and none in Album", () => {
+    expect(view({ settings: withMatch(undefined) }).referenceLoudness).toBeNull();
+    expect(view({ settings: withMatch(measured(-8.27)), album: true }).referenceLoudness).toBeNull();
+  });
+
+  it("knows when the song's target is already the reference's loudness", () => {
+    const at = (target: number | null) =>
+      view({ settings: withTarget(withMatch(measured(-8.27)), target) }).atReferenceLoudness;
+    expect(at(-8.3)).toBe(true);
+    expect(at(-8.2)).toBe(false);
+    expect(at(-14)).toBe(false);
+    expect(at(null)).toBe(false);
+    // A reference louder than the target can go: the offer is the top of the range.
+    expect(
+      view({ settings: withTarget(withMatch(measured(-5.2)), -6) }).atReferenceLoudness,
+    ).toBe(true);
+    // A named delivery profile has its own target: a different one means "not there".
+    expect(view({ settings: withMatch(measured(-8.27)) }).atReferenceLoudness).toBe(false);
+  });
+
+  it("\"Use reference loudness\" has a target only for a measured reference", () => {
+    expect(referenceLoudnessTargetFor(withMatch(measured(-8.27)))).toBe(-8.3);
+    expect(referenceLoudnessTargetFor(withMatch(SONG_MATCH))).toBeNull();
+    expect(referenceLoudnessTargetFor(withMatch(undefined))).toBeNull();
+    expect(
+      referenceLoudnessTargetFor(withMatch({ ...SONG_MATCH, reference: { ...REF, loudness_lufs: Number.NaN } })),
+    ).toBeNull();
+  });
+
+  it("\"Measure again\" replaces the reference and leaves the switch as it is", () => {
+    const again = { ...REF, loudness_lufs: -8.27 };
+    const off = withMatch({ ...SONG_MATCH, enabled: false, amount: 0.8 });
+    expect(withSmartMatchReference(off, again, true).advanced.smart_match).toEqual({
+      reference: again,
+      enabled: false,
+      amount: 0.8,
+    });
+    expect(withSmartMatchReference(withMatch(SONG_MATCH), again, true).advanced.smart_match).toEqual({
+      reference: again,
+      enabled: true,
+      amount: 0.5,
+    });
+    // An ordinary pick still starts switched on.
+    expect(withSmartMatchReference(off, again).advanced.smart_match?.enabled).toBe(true);
+    // With no reference to measure again, it is a first pick: on.
+    expect(
+      withSmartMatchReference(withMatch({ reference: null, enabled: false, amount: 0.5 }), again, true)
+        .advanced.smart_match?.enabled,
+    ).toBe(true);
+  });
+
+  it("Standard's view keeps the loudness", () => {
+    const standard = standardSmartMatchView(view({ settings: withMatch(measured(-8.27)) }));
+    expect(standard.referenceLoudness).toBe(-8.27);
+    expect(standard.line).toContain(" at half strength");
   });
 });

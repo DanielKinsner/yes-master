@@ -4,6 +4,7 @@ import {
   SMART_MATCH_BAND_LABELS,
   SMART_MATCH_COPY,
   displayReferenceName,
+  referenceLoudnessLine,
   signedDb,
 } from "../lib/smart-match";
 import { NumberField } from "./fields";
@@ -17,6 +18,13 @@ export interface SmartMatchActions {
   onChoose: () => void;
   onToggle: () => void;
   onRemove: () => void;
+  /// "Use reference loudness" (Advanced): set the song's loudness target to
+  /// the reference's loudness. Standard leaves it out; there the nearest
+  /// Loudness choice is marked instead.
+  onUseReferenceLoudness?: () => void;
+  /// "Measure again": pick the file of a reference that has no loudness once
+  /// more. Without it a reference with no loudness shows no loudness line.
+  onMeasureAgain?: () => void;
 }
 
 export function SmartMatchRow({
@@ -24,6 +32,8 @@ export function SmartMatchRow({
   onChoose,
   onToggle,
   onRemove,
+  onUseReferenceLoudness,
+  onMeasureAgain,
   className = "",
   live = true,
   note,
@@ -42,6 +52,10 @@ export function SmartMatchRow({
   const busy = view.measuring;
   // Only beside the invitation: a refusal shares the state but not the line.
   const shownNote = note && view.line === SMART_MATCH_COPY.noReference ? note : null;
+  // The reference's own loudness (2026-12-11). A reference from an earlier
+  // build has none: the line then shows a dash and offers "Measure again".
+  const loudness = hasReference ? view.referenceLoudness : null;
+  const loudnessShown = typeof loudness === "number" || (loudness === "unmeasured" && !!onMeasureAgain);
   return (
     <div
       className={`smart-match-row ${className}`.trim()}
@@ -125,6 +139,31 @@ export function SmartMatchRow({
           </>
         )}
       </p>
+      {loudnessShown && loudness !== null && (
+        <p className="smart-match-reference-loudness">
+          <span className="smart-match-reference-loudness-value">{referenceLoudnessLine(loudness)}</span>
+          {typeof loudness === "number" && onUseReferenceLoudness && (
+            <button
+              type="button"
+              className="smart-match-use-loudness"
+              disabled={busy || view.atReferenceLoudness}
+              onClick={onUseReferenceLoudness}
+            >
+              {SMART_MATCH_COPY.useReferenceLoudness}
+            </button>
+          )}
+          {loudness === "unmeasured" && onMeasureAgain && (
+            <button
+              type="button"
+              className="smart-match-measure-again"
+              disabled={busy}
+              onClick={onMeasureAgain}
+            >
+              {SMART_MATCH_COPY.measureAgain}
+            </button>
+          )}
+        </p>
+      )}
     </div>
   );
 }
@@ -141,6 +180,8 @@ export function SmartMatchCard({
   onChoose,
   onToggle,
   onRemove,
+  onUseReferenceLoudness,
+  onMeasureAgain,
   onAmount,
   live = true,
   children,
@@ -160,6 +201,8 @@ export function SmartMatchCard({
           onChoose={onChoose}
           onToggle={onToggle}
           onRemove={onRemove}
+          onUseReferenceLoudness={onUseReferenceLoudness}
+          onMeasureAgain={onMeasureAgain}
           className="is-advanced"
           live={live}
         />

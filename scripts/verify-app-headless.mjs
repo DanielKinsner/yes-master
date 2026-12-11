@@ -116,6 +116,15 @@ const SMART_MATCH_PARTIAL =
 // The strip's note for a band whose boost was withheld (owner, 2026-12-11).
 // The preview's far reference has one: its sub band.
 const SMART_MATCH_WITHHELD = "Not boosted: this track has almost nothing there.";
+// The reference's own loudness (2026-12-11, owner: decision brief 7a). The
+// preview's picked and "active" references read −8.3 LUFS (nearest Standard
+// step: High); the switched-off scenario's reference is one from an earlier
+// build, with no loudness.
+const SMART_MATCH_REFERENCE_LOUDNESS = "Your reference: −8.3 LUFS";
+const SMART_MATCH_REFERENCE_UNMEASURED = "Your reference: — LUFS";
+const SMART_MATCH_USE_LOUDNESS = "Use reference loudness";
+const SMART_MATCH_MEASURE_AGAIN = "Measure again";
+const SMART_MATCH_CLOSEST = "closest to your reference";
 const SMART_MATCH_CAPTIONS = [
   "Tone only. Loudness and width are not matched.",
   "Moves are applied before the compressor and limiter, so the final change can be smaller on loud material.",
@@ -457,9 +466,12 @@ const SCENARIOS = [
       );
     },
     beforeScreenshot: standardControlsGeometryProbe,
-    mustContainAfterDrive: [SMART_MATCH_APPLIED_STANDARD],
+    mustContainAfterDrive: [SMART_MATCH_APPLIED_STANDARD, SMART_MATCH_REFERENCE_LOUDNESS, SMART_MATCH_CLOSEST],
     mustReach: [SMART_MATCH_SWITCH, CREATE_MASTER],
-    assert: smartMatchStandardInteractions,
+    assert: async (page, report) => {
+      await standardReferenceLoudnessCheck({ closest: "High" })(page, report);
+      await smartMatchStandardInteractions(page, report);
+    },
   },
   {
     name: "smart-match-active",
@@ -470,10 +482,11 @@ const SCENARIOS = [
     settle: "ready",
     drive: driveToLoadedStandard,
     beforeScreenshot: standardControlsGeometryProbe,
-    mustContainAfterDrive: [SMART_MATCH_APPLIED_STANDARD],
+    mustContainAfterDrive: [SMART_MATCH_APPLIED_STANDARD, SMART_MATCH_REFERENCE_LOUDNESS, SMART_MATCH_CLOSEST],
     mustHaveControls: ["Smart Match", "Change…", "Remove reference", "Create Master"],
     mustReach: [SMART_MATCH_SWITCH, CREATE_MASTER],
     axe: true,
+    assert: standardReferenceLoudnessCheck({ closest: "High" }),
   },
   {
     name: "smart-match-off",
@@ -484,7 +497,7 @@ const SCENARIOS = [
     settle: "ready",
     drive: driveToLoadedStandard,
     beforeScreenshot: standardControlsGeometryProbe,
-    mustContainAfterDrive: [SMART_MATCH_OFF],
+    mustContainAfterDrive: [SMART_MATCH_OFF, SMART_MATCH_REFERENCE_UNMEASURED, SMART_MATCH_MEASURE_AGAIN],
     mustReach: [SMART_MATCH_SWITCH, CREATE_MASTER],
     assert: async (page, report) => {
       const checked = await page
@@ -492,6 +505,14 @@ const SCENARIOS = [
         .first()
         .getAttribute("aria-checked");
       if (checked !== "false") report(`Smart Match switch is aria-checked=${checked}, expected false`);
+      // This reference is from an earlier build: no loudness, so no step is
+      // marked, and "Measure again" is offered and can be reached.
+      await standardReferenceLoudnessCheck({ closest: null })(page, report);
+      // Switched on, its two-line result and the button's line still end
+      // inside the window (the tightest case at 1360x740).
+      await page.locator(SMART_MATCH_SWITCH.selector).first().click();
+      await page.waitForTimeout(200);
+      await standardReferenceLoudnessCheck({ closest: null })(page, report);
     },
   },
   // Smart Match in Advanced (advanced layout plan, 2026-11-30, L8 to L11):
@@ -507,12 +528,19 @@ const SCENARIOS = [
     viewports: [LAPTOP, MIN_DESKTOP, OWNER_DESK],
     settle: "ready",
     drive: openSmartMatchPopover,
-    mustContainAfterDrive: [SMART_MATCH_APPLIED, ...SMART_MATCH_CAPTIONS, SMART_MATCH_GRAPH_CAPTION],
+    mustContainAfterDrive: [
+      SMART_MATCH_APPLIED,
+      SMART_MATCH_REFERENCE_LOUDNESS,
+      SMART_MATCH_USE_LOUDNESS,
+      ...SMART_MATCH_CAPTIONS,
+      SMART_MATCH_GRAPH_CAPTION,
+    ],
     mustReach: [SMART_MATCH_PILL, SMART_MATCH_POPOVER_SWITCH, SMART_MATCH_AMOUNT, DELIVERY_FORMAT, EXPORT_MASTER],
     axe: true,
     assert: async (page, report) => {
       await smartMatchStripCheck(0)(page, report);
       await smartMatchBarsCheck({ capped: 0, on: true })(page, report);
+      await useReferenceLoudnessCheck(page, report);
     },
   },
   {
@@ -1206,6 +1234,102 @@ async function smartMatchStandardInteractions(page, report) {
   if (prompt !== `${SMART_MATCH_NONE_LINE}${SMART_MATCH_STANDARD_NOTE}`) report(`after Remove the line reads "${prompt}", expected the invitation and Standard's note`);
   const note = await page.locator('.std-smart-match .smart-match-note').first().textContent().catch(() => null);
   if (note !== SMART_MATCH_STANDARD_NOTE) report(`Standard's Smart Match note reads "${note}"`);
+}
+
+/**
+ * Standard, the reference's loudness (2026-12-11): its line is whole, inside
+ * the Smart Match card and the window; the Loudness step nearest to it
+ * carries the mark, whole and inside that step, and no step changes height
+ * for it; Standard has no "Use reference loudness" button; a reference with
+ * no loudness offers "Measure again" instead, inside the window.
+ */
+function standardReferenceLoudnessCheck({ closest }) {
+  return async (page, report) => {
+    const state = await page.evaluate(() => {
+      const box = (el) => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height, width: r.width };
+      };
+      const card = document.querySelector(".std-smart-match");
+      const line = document.querySelector(".std-smart-match .smart-match-reference-loudness");
+      const value = document.querySelector(".std-smart-match .smart-match-reference-loudness-value");
+      const again = document.querySelector(".std-smart-match .smart-match-measure-again");
+      const marks = [...document.querySelectorAll(".std-seg-closest")];
+      const mark = marks[0] ?? null;
+      const option = mark?.closest(".std-seg-option") ?? null;
+      return {
+        card: box(card),
+        line: box(line),
+        text: value?.textContent ?? null,
+        valueCut: value ? value.scrollWidth > value.clientWidth + 1 : null,
+        again: box(again),
+        againText: again?.textContent ?? null,
+        use: document.querySelectorAll(".std-smart-match .smart-match-use-loudness").length,
+        marks: marks.length,
+        markText: mark?.textContent ?? null,
+        markCut: mark ? mark.scrollWidth > mark.clientWidth + 1 : null,
+        mark: box(mark),
+        option: box(option),
+        optionLabel: option?.querySelector(".std-seg-label")?.textContent ?? null,
+        optionHeights: [...document.querySelectorAll(".std-seg-option")].map((el) => el.getBoundingClientRect().height),
+        viewportHeight: innerHeight,
+      };
+    });
+    if (!state.line || !state.card) {
+      report("Standard shows no reference loudness line");
+      return;
+    }
+    if (state.valueCut) report(`the reference loudness line is cut off ("${state.text}")`);
+    if (state.line.bottom > state.card.bottom + 1) report(`the reference loudness line is cut by its card (${state.line.bottom} > ${state.card.bottom})`);
+    if (state.line.bottom > state.viewportHeight) report(`the reference loudness line is below the window (${state.line.bottom} > ${state.viewportHeight})`);
+    if (state.use !== 0) report('Standard shows "Use reference loudness"; it belongs to Advanced');
+    if (closest === null) {
+      if (state.text !== SMART_MATCH_REFERENCE_UNMEASURED) report(`the reference loudness line reads "${state.text}", expected "${SMART_MATCH_REFERENCE_UNMEASURED}"`);
+      if (state.againText !== SMART_MATCH_MEASURE_AGAIN) report(`"Measure again" is missing (found "${state.againText}")`);
+      else if (state.again.bottom > state.viewportHeight || state.again.height < 12) report(`"Measure again" is not whole inside the window (${state.again.top} to ${state.again.bottom})`);
+      if (state.marks !== 0) report("a Loudness step is marked though the reference has no loudness");
+      return;
+    }
+    if (state.text !== SMART_MATCH_REFERENCE_LOUDNESS) report(`the reference loudness line reads "${state.text}", expected "${SMART_MATCH_REFERENCE_LOUDNESS}"`);
+    if (state.again) report('"Measure again" shows for a reference that has a loudness');
+    if (state.marks !== 1) report(`${state.marks} Loudness steps are marked, expected 1`);
+    if (state.markText !== SMART_MATCH_CLOSEST) report(`the mark reads "${state.markText}"`);
+    if (state.optionLabel !== closest) report(`the mark is on "${state.optionLabel}", expected "${closest}"`);
+    if (state.markCut) report("the mark is cut off");
+    if (state.mark && state.option) {
+      const inside =
+        state.mark.left >= state.option.left - 0.5 && state.mark.right <= state.option.right + 0.5 &&
+        state.mark.top >= state.option.top - 0.5 && state.mark.bottom <= state.option.bottom + 0.5;
+      if (!inside) report("the mark is not inside its Loudness step");
+    }
+    const heights = state.optionHeights.map((h) => Math.round(h * 10) / 10);
+    if (new Set(heights).size !== 1) report(`the Loudness steps differ in height with the mark on one (${heights.join(", ")})`);
+  };
+}
+
+/**
+ * Advanced, "Use reference loudness" (2026-12-11): the button sits in the
+ * popover beside the reference's loudness; pressing it sets the song's
+ * loudness target to that figure, and it then has nothing left to do.
+ * Changes the target, so it runs last.
+ */
+async function useReferenceLoudnessCheck(page, report) {
+  const button = page.locator(".smart-match-popover button.smart-match-use-loudness");
+  if ((await button.count()) !== 1) {
+    report('the popover has no "Use reference loudness" button');
+    return;
+  }
+  if (await button.isDisabled()) report('"Use reference loudness" is disabled before the target is the reference\'s');
+  const target = () => page.locator(".deck-tone-target").first().innerText();
+  const before = await target();
+  if (before.includes("-8.3")) report("the loudness target already reads the reference's loudness");
+  await button.click();
+  await page.waitForTimeout(200);
+  const after = await target();
+  if (!after.includes("-8.3")) report(`after "Use reference loudness" the Loudness Target block reads "${after.replace(/\s+/g, " ").slice(0, 80)}"`);
+  if (!(await button.isDisabled())) report('"Use reference loudness" stays enabled with the target at the reference\'s loudness');
+  if (!(await page.locator(".smart-match-popover").count())) report("the popover closed when the button was pressed");
 }
 
 /**

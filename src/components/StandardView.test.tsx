@@ -147,8 +147,9 @@ function fakeTm(overrides: Partial<TM> = {}): TM {
       state: "no_reference", name: null, enabled: true, amount: 0.5,
       line: "Pick a song you want this track to sit next to.",
       partial: false, measuring: false, pending: false, bands: null,
+      referenceLoudness: null, atReferenceLoudness: false,
     },
-    chooseSmartMatchReference: noop, toggleSmartMatch: noop, removeSmartMatchReference: noop,
+    chooseSmartMatchReference: noop, measureSmartMatchReferenceAgain: noop, applyReferenceLoudness: noop, toggleSmartMatch: noop, removeSmartMatchReference: noop,
     ...overrides,
   } as unknown as TM;
 }
@@ -173,6 +174,7 @@ describe("StandardView", () => {
       state: "applied", name: "Ref", enabled: true, amount: 0.5, line,
       partial: false, measuring: false, pending: false,
       bands: [0, 0, -1.2, 0, 0, 0].map(band),
+      referenceLoudness: null, atReferenceLoudness: false,
     };
     const { container, root } = await render(
       <StandardView tm={fakeTm({ smartMatch } as unknown as Partial<TM>)} onEnterAdvanced={() => {}} />,
@@ -845,6 +847,7 @@ describe("Smart Match row in Standard (plan Slice 7)", () => {
       state: "applied", name: "Reference", enabled: true, amount: 0.5,
       line: 'Matching "Reference": cleared 1.2 dB of mud.',
       partial: false, measuring: false, pending: false, bands: null,
+      referenceLoudness: null, atReferenceLoudness: false,
     };
     const { container, root } = await render(
       <StandardView
@@ -860,6 +863,60 @@ describe("Smart Match row in Standard (plan Slice 7)", () => {
     });
     expect(toggleSmartMatch).toHaveBeenCalledTimes(1);
     expect(removeSmartMatchReference).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
+  });
+});
+
+// 2026-12-11, follow-ups step 7a: the reference's loudness in Standard.
+describe("Standard and the reference's loudness", () => {
+  const applied = (referenceLoudness: number | "unmeasured" | null) => ({
+    state: "applied", name: "Ref", enabled: true, amount: 0.5,
+    line: 'Matching "Ref": cleared 1.2 dB of mud.',
+    partial: false, measuring: false, pending: false, bands: null,
+    referenceLoudness, atReferenceLoudness: false,
+  });
+
+  it("marks the Loudness choice closest to the reference, and shows the line without a button", async () => {
+    const { container, root } = await render(
+      <StandardView
+        tm={fakeTm({ smartMatch: applied(-8.27) } as unknown as Partial<TM>)}
+        onEnterAdvanced={() => {}}
+      />,
+    );
+    const marks = Array.from(container.querySelectorAll(".std-seg-closest"));
+    expect(marks).toHaveLength(1);
+    expect(marks[0].textContent).toBe("closest to your reference");
+    expect(marks[0].closest(".std-seg-option")?.querySelector(".std-seg-label")?.textContent).toBe("High");
+    // A mark, not a choice: the song's own Loudness (the fixture's Medium)
+    // stays where it is.
+    expect(container.querySelector(".std-seg-option.is-active .std-seg-label")?.textContent).toBe("Medium");
+    expect(container.querySelector(".std-smart-match .smart-match-reference-loudness")?.textContent).toBe(
+      "Your reference: −8.3 LUFS",
+    );
+    expect(container.querySelector(".smart-match-use-loudness")).toBeNull();
+    await act(async () => root.unmount());
+  });
+
+  it("marks nothing for a reference with no loudness, and Measure again goes to the hook", async () => {
+    const measureSmartMatchReferenceAgain = vi.fn();
+    const { container, root } = await render(
+      <StandardView
+        tm={fakeTm({ smartMatch: applied("unmeasured"), measureSmartMatchReferenceAgain } as unknown as Partial<TM>)}
+        onEnterAdvanced={() => {}}
+      />,
+    );
+    expect(container.querySelector(".std-seg-closest")).toBeNull();
+    const button = container.querySelector<HTMLButtonElement>(".std-smart-match button.smart-match-measure-again")!;
+    expect(button.textContent).toBe("Measure again");
+    await act(async () => button.click());
+    expect(measureSmartMatchReferenceAgain).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
+  });
+
+  it("marks nothing without a reference", async () => {
+    const { container, root } = await render(<StandardView tm={fakeTm()} onEnterAdvanced={() => {}} />);
+    expect(container.querySelector(".std-seg-closest")).toBeNull();
+    expect(container.querySelector(".smart-match-reference-loudness")).toBeNull();
     await act(async () => root.unmount());
   });
 });
