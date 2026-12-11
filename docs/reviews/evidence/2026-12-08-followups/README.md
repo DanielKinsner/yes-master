@@ -292,3 +292,67 @@ fails ("the stage capture differs"); loudness, that test,
 `reach_target_on_bright_material_has_no_estimate` fail; limiter pass,
 detector scan and the research-only 4x true peak, no test fails (their
 output is the same either way on the test signals).
+
+## Step 6 (the six wording items)
+
+### `export-5b8afad.json`
+
+The export-identity harness on `claude/loving-raman-8a1bf0` at `5b8afad`
+(build stamp `5b8afad`, no `+`; the code under test is `2a1137b`, the two
+commits after it are documents). Same PC, toolchain, encoder and fixtures
+as the records above. 1 passed, 547 seconds.
+
+`compare_baseline.py` against `export-eb75e24.json` (step 5),
+`export-dfca0a8.json` (step 1),
+`../2026-12-08-rebounce-fix/export-c64292c.json`,
+`../2026-12-08-speed-hunt/export-fe4a076.json` and
+`../2026-12-01-beta-fixes/export-baseline.json`: `compared 987 fields; 0
+differences`, exit 0, for all five; `check_comparator.py` passed its
+control.
+
+Step 6 changes what is reported, never what is rendered: the harness
+shows that no exported file moved.
+
+### Lanes
+
+On the same committed tree (`git status` empty before and after):
+
+- the private-fixture lane, twice (coat with funk, then Doors Open with
+  funk): 56 test programs, 952 passed, 0 failed, each;
+- the iPhone bridge: `cargo check --all-targets` clean, `cargo test` 46
+  passed, 0 failed;
+- the Android bridge: `cargo test` 26 passed, 0 failed; `cargo ndk -t
+  arm64-v8a --platform 29 check` clean.
+
+The bridges are run because the Smart Match readout record gained a field
+(`withheld`) and both bridge crates compile the whole engine.
+
+### Fault checks
+
+Seventeen, each run by taking one fix out, running its tests, and putting
+it back (the working tree's diff was hashed before and after: equal).
+
+| Fix taken out | Test that fails |
+| --- | --- |
+| the heading's text | `AutoGainStagingRow.test.tsx` |
+| a tab's new name | `AutoGainStagingRow.test.tsx` |
+| the heading as visible text | `AutoGainStagingRow.test.tsx` |
+| the partial notice's wording | `smart-match.test.ts`, `SmartMatchRow.test.tsx` |
+| the "Not boosted" note | `SmartMatchRow.test.tsx` |
+| the mark on the band | `SmartMatchRow.test.tsx` |
+| "at half strength" | `smart-match.test.ts` |
+| Standard using that sentence | `StandardView.test.tsx` (added for this: nothing failed at first) |
+| the stop-short line | `auto-gain-staging.test.ts` |
+| the receipt's reason | `auto-gain-staging.test.ts`, `ExportReceiptCard.test.tsx` |
+| the 0.25 LU allowance, changed to 0.3 | `smart-feature-parity.test.ts` |
+| the delivered move replacing the decided one | `the_line_and_the_receipt_report_the_move_the_eq_made` |
+| the line and strip reading the reported move | the same test |
+| the receipt reading the reported move | the same test |
+| the withheld flag | `a_withheld_boost_is_marked_in_the_readout` |
+| the export note's threshold | `reach_target_heavy_limiting_is_noted_on_the_export` |
+| reading the limiting figure back | `the_receipt_lines_limiting_figure_reads_back` |
+
+The heading giving way in short wide windows has no unit test (it depends
+on measured layout). The headless lane is its check: with the heading
+always drawn, the lane's first run failed at 1760x820 and 1920x820 with
+"the gain staging line shows no whole line while on".

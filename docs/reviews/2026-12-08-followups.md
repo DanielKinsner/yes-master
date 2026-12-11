@@ -586,8 +586,13 @@ tests, the headless checks and the re-made landing screenshots).
   interface they are bound to changed; `npm run verify:landing-assets`
   passes. These are the branch's own captures, not the 0.9.5 release's.
 
-- **Fixture lanes and export identity:** run on the committed tree after
-  this note was written; the result is in
+- **No exported file moved:** the export-identity harness on the committed
+  tree (build stamp `5b8afad`, clean): 987 fields, 0 differences against
+  five earlier records. The private-fixture lane, twice: 56 test programs,
+  952 passed, 0 failed, each.
+- **Phone bridges** (the Smart Match readout record gained a field):
+  iPhone check clean and 46 tests passed; Android 26 tests passed and the
+  API-29 cross-check clean. Details in
   [the evidence note](evidence/2026-12-08-followups/README.md), step 6.
 
 **Not run:** Mac; anything by ear (nothing audible changed); a hand check

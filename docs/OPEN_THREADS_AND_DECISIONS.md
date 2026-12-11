@@ -81,7 +81,8 @@
 >   says "at half strength"; and the Smart Match numbers are the move the
 >   EQ made (they differ from the decided move only with two EQ bands
 >   dragged onto each other: Mid at 3 kHz delivers 2.24 dB of a 4.0 dB
->   cut). No audio changes. Engine suite 952 passed; `npm test` 1293;
+>   cut). No audio changes: export identity 987 fields, 0 differences;
+>   lanes 952 passed each; both phone bridge lanes pass; `npm test` 1293;
 >   headless 100 checks; 17 of 17 fault checks caught.
 > - **Two owner questions from step 6, both built as approved meanwhile.**
 >   (1) The heading is on its own line above the tabs, not on the tabs'
