@@ -6,9 +6,13 @@
 >
 > - **The merge.** Pull request #67 (the smart features and their fix set)
 >   was merged by fast-forward: `main` is `37fcbae`, the commit all 11
->   checks passed on. The owner on the installed fix-set build `71e4b1f`
->   that day: "i hand tested it and everything is smooth and sounds great".
->   His word for the merge was the earlier "Yes, merge both".
+>   checks passed on. The owner that day: "i hand tested it and everything
+>   is smooth and sounds great". His word for the merge was the earlier
+>   "Yes, merge both". **Correction, found the same afternoon:** the office
+>   PC's app log shows the installed fix-set build `71e4b1f` was never
+>   started (the app had last run on 2026-12-08 at 10:28, on the earlier
+>   test build `926442c`), so that report was not of the fix-set build. The
+>   fix set's hand test was run on the next test build instead (below).
 > - **Codex's review** ([note, verdicts and the fixes](reviews/2026-12-11-codex-dsp-review.md);
 >   its report is kept in `reviews/evidence/2026-12-11-codex-dsp-review/`).
 >   Seven findings, each read against the code by the release session: all
@@ -58,18 +62,65 @@
 >   (`export-fe4a076.json`), against the fix set (`export-c64292c.json`)
 >   and against the original baseline; the comparator's controls passed.
 >   Kept as `reviews/evidence/2026-12-11-release-095/export-a471d5b.json`.
-> - **Not checked:** the fixes in the installed app, anything by ear, a
->   physical output, real songs through finding 1's test, anything on a Mac.
->   CI has not run on these commits.
+> - **Hand test of the test build `3931e75` (0.9.5, unsigned), by screen
+>   control, with the owner at the PC.** The release session drove the
+>   on-screen steps of the fix set's and this review's hand test; the
+>   owner's part is the listening. A first "It passed" from the owner came
+>   in the same minute the app log shows that build's first start, so it
+>   was not counted and nothing was merged on it. Seen in the real window,
+>   with two real files of different length and rate swapped under one
+>   name:
+>   - the build line; the first switch-on ("Measuring this song…", then
+>     the numbers, once); the compare hint showing and going with
+>     `Preview LUFS`;
+>   - **the window-focus signal works**: with nothing clicked but the
+>     title bar, the header went from 44.1 kHz and 4:04 to 48 kHz and 3:29,
+>     the source loudness from -12.3 to -14.6 LUFS, and the waveform
+>     redrew, within a second (the app log shows the re-analysis start four
+>     seconds after the swap);
+>   - **one click on Play in the inactive window right after a swap** (the
+>     click that activates the window is the Play) loaded and played the
+>     new file from the paused spot (the log shows the new file's decode);
+>   - the shorter file stops at its own end and Play starts it again;
+>   - an export clicked in the inactive window right after a swap wrote
+>     the new mix (4:04, checked in the file).
+>
+>   **Two display slips found, both fixed in `a2806de`** (audio and files
+>   were right in both): the receipt showed the old length (3:29 for the
+>   4:04 file), and from a found bounce until the next Play the Auto gain
+>   staging line showed the old mix's numbers (+2.2 dB and -6.5 dB where
+>   the export said 0.0 and -6.7), because the engine keeps the old audio
+>   loaded and its live line won. Checked on `a2806de`: `npm test` (1,288
+>   passed; both new cases fail on the code before it), `tsc`, and
+>   `npm run verify:headless` (100 app checks). Not looked at on screen:
+>   Standard's Smart Match line (leaving Advanced asked to reset the
+>   owner's edits).
+>   Observed, listed: after a found bounce the engine prepares the old
+>   loaded audio once more (2 to 3 s of CPU) before the new file; and the
+>   INSIGHT badge read `NEW` where the hand-test note says `REVIEW`.
+> - **Playback stutter on a saturated PC (owner, 2026-12-11):** "a ticking
+>   every second where the song stutters in advanced mode". At that moment
+>   the follow-up session's builds and tests held all 24 logical cores at
+>   100% (the app's own whole-file verify took 1,343 ms against 480 ms
+>   idle). Nothing in the engine or the Advanced view runs on a one-second
+>   cycle. With the heaviest job gone the owner replayed the song: "it was
+>   fine". Likely the load, not proven; listed for the follow-ups (playback
+>   priority on a busy machine).
+> - **Not checked:** the playback fix by ear (the owner listens on the real
+>   0.9.5 draft, see Next), a physical output, real songs through finding
+>   1's test, the two display fixes in an installed build, anything on a
+>   Mac.
 > - **The follow-ups restarted the same day**, on the owner's "yes you can
 >   restart on it." and, for the decision brief on branch
 >   `claude/loving-raman-8a1bf0`, "Yes, go" to option A on steps 6 and 7.
 >   Step 8 (the sound questions) is held for this review. Steps 1, 2, 3 and
 >   5 on that branch are its session's report and are not yet checked by
 >   the release session; none of it is in 0.9.5.
-> - **Next:** a pull request for the branch, an unsigned test build of its
->   head installed on the office PC for the owner's re-test, the merge on
->   green checks and his pass, then the release run from `main`.
+> - **Next:** pull request #68 holds the branch. Asked "Merge on green
+>   checks, and do the listen on the real 0.9.5 draft before publishing?",
+>   the owner answered **"Yes, merge on green"**. So: green checks on the
+>   pull request's head, the merge, the release run from `main`, the
+>   owner's listen on the draft build, then his word to publish.
 
 > **2026-12-08 — The 0.9.5 fix set on the smart features is on the branch:
 > the re-bounce fix, the first switch-on level step and two copy lines. Not

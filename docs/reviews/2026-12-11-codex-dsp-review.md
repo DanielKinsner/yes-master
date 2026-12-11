@@ -92,6 +92,24 @@ Eight new tests in the re-bounce group of
 before the fix. Codex's three failing cases are among them, rewritten in
 the file's style.
 
+## Found by the hand test of the test build
+
+The on-screen steps were run on the installed test build `3931e75` by
+screen control, with two real files of different length and rate swapped
+under one name. The fixes above held in the real window, including the one
+thing no test can show: the window-focus signal arrives, and a click on
+Play in the inactive window right after a swap plays the new file. Two
+display slips of the same family turned up, fixed in `a2806de`:
+
+- The export receipt showed the length the song had when Export was
+  clicked. It now takes the song as the changed-source check left it.
+- From a found bounce until the next Play the Auto gain staging line showed
+  the old mix's level in and drive: the engine keeps the old audio loaded,
+  and its live line won over the line for the file on disk. The live line
+  now wins only while the loaded audio is the current version of the file.
+
+In both, the audio played and the exported file were right.
+
 ## Listed, not in 0.9.5
 
 - **Finding 4** goes with the follow-up wording item 6f (report the move the
