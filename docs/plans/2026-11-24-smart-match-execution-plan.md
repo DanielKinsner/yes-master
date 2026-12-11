@@ -1148,3 +1148,10 @@ Owner decision 2026-12-11, option A of the follow-ups' decision brief
   than 0.1 dB. With the Style's band positions they never do, so every
   number recorded in this plan stands. The chain is not touched (M17 holds:
   the numbers still come from the chain's own coefficients).
+- **A project also keeps the reference's loudness** (M9 extended; owner
+  decision 2026-12-11, item 7a; plan
+  `docs/plans/2026-12-11-reference-loudness-plan.md`). One optional number,
+  measured at the pick. It is shown and offered as a loudness target; the
+  decision, the chain and the readout never read it, so rule 9's identity
+  cases and every number in this plan stand. Rule 12's measurement is the
+  same decode with one more meter pass.

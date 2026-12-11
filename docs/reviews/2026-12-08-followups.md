@@ -597,3 +597,79 @@ tests, the headless checks and the re-made landing screenshots).
 
 **Not run:** Mac; anything by ear (nothing audible changed); a hand check
 in the installed app; no timing (none of this is on a timed path).
+
+## Step 7a: the reference's loudness. Done.
+
+**Bottom line.** When you pick a Smart Match reference, the app now also
+reads how loud that song is and shows it: "Your reference: -8.3 LUFS". In
+Advanced one button takes it as your song's loudness target. In Standard
+the nearest Loudness choice is marked. Nothing changes until you press or
+pick, and no audio path changed.
+
+Think of it as the reference's level meter reading, printed next to the
+reference. The match itself is still tone only.
+
+The short plan came first, as asked:
+[reference loudness](../plans/2026-12-11-reference-loudness-plan.md). Its
+table says how a project saved by the new build opens elsewhere: in 0.9.5
+everything is there and the loudness number is skipped; in 0.9.4 it is as
+today for any smart-feature project.
+
+**What changed.**
+
+- **Engine** (`ca52e9f`): the pick measures the loudness from the audio it
+  already decodes, and keeps one number with the reference.
+- **App** (`03fea42`):
+  - the row reads "Your reference: -8.3 LUFS" under its result line;
+  - Advanced: **Use reference loudness** sets the song's target to it. Same
+    as typing the number: the profile becomes Custom, one undo step. The
+    button greys out once the target is there;
+  - Standard: the line, and the nearest Loudness choice carries **closest
+    to your reference**;
+  - a reference picked before this build has no loudness: the line shows a
+    dash and offers **Measure again**. Pick the file once more; the switch
+    and the amount stay as they are.
+
+**Small calls I made** (say if you want any changed).
+
+- A reference louder than the loudest target the app allows (-6 LUFS) sets
+  -6.0; the line still shows its real loudness.
+- A reference exactly between two Standard choices marks the quieter one.
+- "Measure again" does not switch the match on if you had it off.
+- The older-reference line reads "Your reference: — LUFS" (the dash the
+  strip already uses for "no number"), so no new sentence was written.
+
+**Proof.**
+
+- **Engine:** format and both lint passes clean; whole suite 56 test
+  programs, 958 passed, 0 failed.
+  - The loudness is the meter's own reading; audio 6 dB quieter reads 6.02
+    LU lower; a 1 kHz tone at -23 dBFS reads -23.0 LUFS, as the standard
+    says it must.
+  - An active match renders the same samples with the number and without
+    it, at every preset and three sample rates.
+  - A project keeps the number; a reference without one is written exactly
+    as 0.9.5 wrote it; a stand-in for 0.9.5's record reads the new one and
+    writes it back without the number.
+- **App:** type-check clean; `npm test` 106 files, 1319 passed.
+- **Screens:** `npm run verify:headless` passed, 100 checks, with new ones
+  for the line, the mark, "Measure again" (also switched on) and a press of
+  the Advanced button. Run once against a deliberately broken build, the
+  new checks failed as they should (mark missing; target not set).
+- **In the browser, by hand:** pressed "Use reference loudness": the target
+  went from -14.0 to -8.3 LUFS, the profile to Custom, undo lit up, and
+  the button greyed out.
+- **Room at 1360x740, measured:** Standard's loudness line ends 3 px inside
+  the window under a two-line result, also with the "Measure again"
+  button; the three Loudness choices keep their 39 px. The Advanced popover
+  is 355 px tall and inside the window.
+- **Fault checks:** 19 of 19 caught (16 in the app, 3 in the engine).
+- **Export identity, the fixture lanes and the phone bridges:** run on the
+  committed tree after this note was written; the result is in
+  [the evidence note](evidence/2026-12-08-followups/README.md), step 7a.
+
+**Not run:** Mac; anything by ear (nothing audible changed); a hand check
+in the installed app with a real reference file; older builds themselves
+were not launched (the claim rests on their source: neither 0.9.4's nor
+0.9.5's records refuse unknown fields, and a test reads the new record
+with 0.9.5's shape).

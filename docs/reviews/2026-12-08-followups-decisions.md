@@ -3,8 +3,10 @@
 > **Decided 2026-12-11.** Asked "go with option A on steps 6 and 7, and hold
 > the sound questions until Codex's review lands?", the owner answered
 > **"Yes, go"**. Step 6 is built at option A on every item
-> ([running note](2026-12-08-followups.md), step 6); step 7 follows at
-> option A; step 8 is held, the A options included.
+> ([running note](2026-12-08-followups.md), step 6); 7a is built at option
+> A (running note, step 7a; plan
+> `docs/plans/2026-12-11-reference-loudness-plan.md`); 7b follows at option
+> A; step 8 is held, the A options included.
 
 Steps 1 to 5 of the follow-ups are done and needed no decision
 ([running note](2026-12-08-followups.md)). **Nothing on this page is built.**

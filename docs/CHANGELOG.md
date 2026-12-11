@@ -12,6 +12,23 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
+## 2026-12-11 — Follow-ups, step 7a: the reference's loudness (branch)
+
+Internal entry, not a release. On `claude/loving-raman-8a1bf0`; not merged
+to `main`. Owner, 2026-12-11: "Yes, go" to option A of item 7a. No audio
+changes.
+
+- Picking a Smart Match reference also measures its loudness, from the
+  audio already decoded, and keeps that one number with the reference.
+- The row reads "Your reference: −8.3 LUFS". Advanced has a "Use reference
+  loudness" button that sets the song's loudness target to it; Standard
+  marks the nearest Loudness choice "closest to your reference". Nothing
+  sets a target automatically.
+- A reference picked before this has no loudness and offers "Measure
+  again" (pick the file once more; the switch stays as it is).
+- A project saved by this build opens in 0.9.5 and 0.9.4: the number is
+  one optional field that older builds skip.
+
 ## 2026-12-11 — Follow-ups, step 6: plainer words on the smart features (branch)
 
 Internal entry, not a release. On `claude/loving-raman-8a1bf0`; not merged

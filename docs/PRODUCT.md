@@ -211,6 +211,12 @@ the compressor and limiter.
   bit-identically to one made before Smart Match existed.
 - **Tone only.** Loudness, dynamics and stereo width are not matched, and the
   Advanced strip says so.
+- **The reference's loudness is shown, and offered** (owner decision
+  2026-12-11). The row reads "Your reference: −8.3 LUFS". Advanced has a
+  "Use reference loudness" button that sets the song's loudness target to
+  it; Standard marks the nearest Loudness choice "closest to your
+  reference". Nothing sets a target automatically: an export is as before
+  unless the user presses the button or picks the choice.
 - **Bounded.** By default it closes 50% of the gap (Match amount, in Advanced).
   No band moves more than a 4 dB cut or a 3 dB boost, and moves under 0.3 dB
   are skipped. Do not raise the caps or the default amount without an owner
@@ -460,8 +466,9 @@ Strategy detail: `docs/plans/2026-06-30-launch-plan.md`; execution sequencing:
 ## Deferred
 
 - Store-style distribution (Microsoft Store; Mac App Store skipped).
-- Reference-track work beyond Smart Match (Beta): matching loudness, dynamics
-  or width; built-in references; time-varying or finer-than-six-band matching.
+- Reference-track work beyond Smart Match (Beta): matching loudness
+  automatically (the reference's loudness is shown and can be taken by hand,
+  see Smart Match), matching dynamics or width; built-in references; time-varying or finer-than-six-band matching.
 - Major Album Master dashboard/report expansion.
 - Further subjective preset retuning beyond the 2026-06-22 "85% lean", without
   fresh listening notes.

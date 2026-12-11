@@ -316,6 +316,31 @@ picks a reference song) replaces it. What it is and its limits are in
   name on hover and keyboard focus), an on/off switch, `Change…` and a remove
   button. Choosing, changing, switching, removing and each amount change are
   one undo step each.
+- **The reference's loudness (2026-12-11).** When a reference is picked its
+  integrated loudness is measured too, from the audio already decoded for
+  the tone measurement, and kept with the reference as one number. Under
+  the result line the row reads `Your reference: −8.3 LUFS` (one decimal, a
+  real minus).
+  - **Advanced** adds the button `Use reference loudness`: the song's
+    loudness target becomes that figure, to one decimal and held inside the
+    target's range (−24 to −6 LUFS, so a reference at −5.2 sets −6.0). It is
+    the same edit as typing the number (the profile becomes Custom), one
+    undo step, and the button is disabled once the target is there.
+  - **Standard** shows the line without a button, and the Loudness choice
+    nearest to the reference carries the mark `closest to your reference`,
+    inside the choice beside its name; on a tie the quieter choice. The mark
+    selects nothing and no choice changes size for it.
+  - **Nothing sets a target by itself:** not picking a reference, not
+    opening a project, not the switch. A song's loudness changes only when
+    the button is pressed or a Loudness choice is picked.
+  - **A reference from an earlier build has no loudness.** The line then
+    reads `Your reference: — LUFS` with the button `Measure again`, which
+    opens the file picker: picking the file once more measures it. The
+    switch and the Match amount stay as they are.
+  - A file the loudness meter cannot read (almost all silence) is still a
+    reference; it has no loudness and offers `Measure again`.
+  - Not shown without a reference or in Album. The chain never reads the
+    number: a song renders the same samples with it and without it.
 - **Standard at the minimum window.** At 1360×740 the line shows two lines and
   ends in an ellipsis when longer. The full line is on hover, read by screen
   readers, and shown unclamped in Advanced's popover. From 860 px tall it

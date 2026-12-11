@@ -1,9 +1,9 @@
 # YES Master — Open Threads & Owner Decisions
 
 > **2026-12-11 — Follow-ups after the 0.9.5 line: RESUMED on the owner's word
-> ("yes you can restart on it."). Steps 1, 2, 3, 5 and 6 are done and
-> proven; step 7 is being built; step 8 is held; step 4 waits for a quiet
-> machine. Not merged to `main`.** Asked "go with option A on steps 6 and 7,
+> ("yes you can restart on it."). Steps 1, 2, 3, 5, 6 and 7a are done and
+> proven; 7b is next; step 8 is held; step 4 waits for a quiet machine. Not
+> merged to `main`.** Asked "go with option A on steps 6 and 7,
 > and hold the sound questions until Codex's review lands?", the owner
 > answered "Yes, go". The work was paused on the evening of 2026-12-08
 > (owner: "Let's do your recommendation bro. The follow ups can resume if
@@ -94,10 +94,19 @@
 >   recommendation: change the note to the tab names; not done, because
 >   that is a sentence the owner has not seen. Options are in the running
 >   note, step 6.
-> - **Step 7, two features at option A: under way.** 7a's short plan is
->   written first, as asked:
->   [reference loudness](plans/2026-12-11-reference-loudness-plan.md),
->   with how a project saved by the new build opens in 0.9.5 and 0.9.4.
+> - **Step 7a, the reference's loudness: done** (`ca52e9f`, `03fea42`), at
+>   option A, after its short plan
+>   ([reference loudness](plans/2026-12-11-reference-loudness-plan.md),
+>   which has the table for opening a new project in 0.9.5 and 0.9.4).
+>   Picking a reference measures its loudness too; the row reads "Your
+>   reference: −8.3 LUFS"; Advanced has "Use reference loudness", Standard
+>   marks the nearest Loudness choice; older references offer "Measure
+>   again". Nothing sets a target by itself and the chain never reads the
+>   number (same samples with and without it, pinned). Engine suite 958
+>   passed; `npm test` 1319; headless 100 checks; 19 of 19 fault checks
+>   caught.
+> - **Step 7b, reuse a reference, option A: next,** with its own short
+>   plan first.
 > - **Step 8, the sound questions: held,** the A options included, until
 >   the owner's decision is relayed. Reason given: a Codex review of the
 >   DSP code is under way and "we might have changes".

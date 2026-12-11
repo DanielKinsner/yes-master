@@ -1153,6 +1153,26 @@ cargo run --release --example auto_gain_staging_research -- --library "<free-cc 
     chain, moves the drive on every coefficient edit and runs the estimate
     and then the exact resolution as the concurrent worker; compare its
     deadline misses with the same run without the variable.
+- **The reference's loudness (follow-ups step 7a, 2026-12-11):** in the
+  engine, the loudness is the meter's own reading of the decoded audio, 6 dB
+  quieter audio reads 6.02 LU lower, and a 1 kHz stereo sine at −23 dBFS
+  reads −23.0 LUFS (EBU Tech 3341, case 1); a file the meter cannot read is
+  a reference with no loudness (`smart_match_reference.rs`). In
+  `tests/smart_match_chain.rs`: an active match renders the same samples
+  with the number and without it at every preset and rate; a project keeps
+  it; a reference without one is written as before; and a stand-in for
+  0.9.5's record reads this build's reference and writes it back without
+  the number. In the app: the line, the button, the mark, `Measure again`
+  and the hook's two actions (`smart-match.test.ts`,
+  `standard-mapping.test.ts`, `SmartMatchRow.test.tsx`,
+  `SmartMatchPill.test.tsx`, `StandardView.test.tsx`,
+  `useTrackMaster.integration.test.tsx`). The headless lane checks the line
+  and the mark in Standard at 1440×900 and 1360×740 (whole, inside the card
+  and the window, the mark inside its choice, the choices equal in height),
+  `Measure again` on the switched-off scenario's older reference, also
+  switched on, and presses `Use reference loudness` in the Advanced
+  popover. Nineteen fault checks, all caught, and the headless checks were
+  run once against a deliberately broken build to see them fail.
 - **The 2026-12-11 wording items (follow-ups step 6):** each is pinned by a
   test that fails when the item is taken out (seventeen fault checks, all
   caught): the heading and tab names, the stop-short sentence on the line

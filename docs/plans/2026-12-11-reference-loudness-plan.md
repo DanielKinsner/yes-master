@@ -91,3 +91,36 @@ every build reads it the same way.
 
 Matching loudness automatically; anything in Album; a loudness for a
 reference without picking its file again (the file is not kept, by design).
+
+## As built (2026-12-11)
+
+Built as planned. Details the plan left open, and one thing it did not
+foresee:
+
+- **The line for a reference with no loudness** reads `Your reference: —
+  LUFS` beside the `Measure again` button. The dash is the app's mark for
+  "no number" (the strip uses it); no new sentence was written.
+- **"Measure again" keeps the switch** as it is, and the Match amount. An
+  ordinary pick still starts switched on. So measuring an older reference
+  changes nothing the user hears, even when a different file is picked
+  while the match is off.
+- **The button's target** is the loudness to one decimal, held inside the
+  target's range of -24 to -6 LUFS. A reference at -5.2 LUFS sets -6.0; the
+  line still shows -5.2. The button is disabled while the target is
+  already there.
+- **Standard's mark** sits inside the Loudness choice, beside its name. The
+  choices are rows with free width, so nothing grows or moves when a
+  reference is picked. On a tie (a reference exactly between two choices)
+  the quieter choice is marked.
+- **Not foreseen: a file the loudness meter cannot read.** A file that is
+  almost all silence can pass the reference checks and still give the
+  meter nothing to gate on. It is a reference with no loudness (and offers
+  `Measure again`), never a nonsense number. Pinned by a test.
+- **Room at 1360x740, measured in the browser:** Standard's loudness line
+  ends 3 px inside the window with a two-line result above it, also with
+  the `Measure again` button; the three Loudness choices keep their 39 px.
+  The Advanced popover is 355 px tall and inside the window.
+- **Caches.** A reference without a loudness is written exactly as before,
+  so nothing already measured for existing songs is measured again after
+  the update. Picking the file again changes the settings (as any pick
+  does), so that song's preview is measured once more.

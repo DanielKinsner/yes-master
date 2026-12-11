@@ -62,7 +62,13 @@ Important frontend helpers:
   corrective 140 Hz peak. The same decision feeds the chain, the readout
   (`readout_for_settings`) and the receipt (`receipt_digest`), so all three
   agree by construction. `smart_match_reference.rs` measures a chosen file
-  with the track analysis's own decoder and six-band meter, and
+  with the track analysis's own decoder and six-band meter, and its
+  integrated loudness with the export's meter
+  (`engine::measure_integrated_lufs`) on the same decoded audio. The
+  loudness is stored as `SmartMatchReference::loudness_lufs`, optional and
+  not written when absent, so a reference without one is stored exactly as
+  0.9.5 stored it; nothing in the chain, the decision or the readout reads
+  it. And
   `smart_match_typical_shape.rs` is generated from the committed reference
   statistics.
 - `src-tauri/src/gain_staging.rs` is auto gain staging (Beta): level in from
