@@ -9224,7 +9224,8 @@ button.chain-stage:hover .chain-stage-label { color: var(--text-0); }
   .loudness-target-block.has-ags .ags-priority-options { padding: 1px; }
 }
 /* The head row's tooltip: the full line, above the row and inside the deck,
-   on hover and keyboard focus, whenever any of it is not on screen. */
+   on hover and keyboard focus, whenever any of it is not on screen. Not on
+   the focus a mouse click leaves behind (see the rule below). */
 .ags-tip {
   position: absolute;
   z-index: 20;
@@ -9247,10 +9248,24 @@ button.chain-stage:hover .chain-stage-label { color: var(--text-0); }
   transform: translateY(2px);
   transition: opacity 120ms ease, transform 120ms ease, visibility 120ms;
 }
-.ags-row:is(.is-collapsed, [data-truncated]) > :is(.ags-head:hover, .ags-head:focus-within, .ags-line:hover) ~ .ags-tip {
+/* Keyboard focus, not any focus (owner, 2026-12-14): a mouse click leaves
+   focus on the switch, and the pop-up then stayed over the loudness number
+   and the profile menu until a click somewhere else. `:focus-visible` is
+   focus that arrived by keyboard; the head row itself takes it in Album. */
+.ags-row:is(.is-collapsed, [data-truncated]) > :is(.ags-head:hover, .ags-head:focus-visible, .ags-head:has(:focus-visible), .ags-line:hover) ~ .ags-tip {
   opacity: 1;
   visibility: visible;
   transform: none;
+}
+/* A web view without `:has()` (macOS 11's) drops the switch's keyboard focus
+   from the rule above. There the pop-up keeps showing for any focus in the
+   head row, as it did everywhere before, so the keyboard still reaches it. */
+@supports not selector(:has(a)) {
+  .ags-row:is(.is-collapsed, [data-truncated]) > .ags-head:focus-within ~ .ags-tip {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .ags-tip { transition: none; }

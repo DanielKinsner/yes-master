@@ -652,6 +652,7 @@ const SCENARIOS = [
         await wait(AGS_REACH_LINE, "the Reach target line");
         await page.locator(AGS_SWITCH.selector).click();
         await wait(AGS_OFF_LINE, "the off line");
+        await agsTipAfterClickCheck(page, report);
         if ((await page.locator(AGS_PRIORITY.selector).count()) !== 0) {
           report("Loudness priority still shows with the switch off");
         }
@@ -1891,6 +1892,43 @@ async function tooltipCheck(page, report, trigger, tip, expected, what) {
   await page.mouse.move(2, 2);
 }
 
+// Owner report on installed 0.9.5 (2026-12-14): he switched auto gain staging
+// off with the mouse and its pop-up stayed over the loudness number and the
+// profile dropdown until he clicked somewhere else. A mouse click leaves
+// focus on the switch, and the pop-up showed for any focus inside the head
+// row. It is for hover and for keyboard focus. Call right after a mouse
+// click on the switch that leaves the row with a pop-up to show (off).
+const agsTipShown = (page) =>
+  page.evaluate(() => {
+    const tip = document.querySelector(".ags-tip");
+    if (!tip) return false;
+    const style = getComputedStyle(tip);
+    return style.visibility === "visible" && style.opacity !== "0";
+  });
+
+async function agsTipAfterClickCheck(page, report) {
+  const tipShown = () => agsTipShown(page);
+  const focusOnSwitch = () =>
+    page.evaluate((selector) => document.activeElement === document.querySelector(selector), AGS_SWITCH.selector);
+  // The pop-up fades over 120 ms.
+  const settle = () => page.waitForTimeout(300);
+  if (!(await focusOnSwitch())) {
+    report("the mouse click did not leave focus on the gain staging switch, so the pop-up check proves nothing");
+  }
+  await page.mouse.move(2, 2);
+  await settle();
+  if (await tipShown()) report("the gain staging pop-up stays up after a mouse click, with the pointer moved away");
+  // Keyboard focus still shows it: leave the switch and Tab back to it.
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await settle();
+  if (!(await focusOnSwitch())) report("Shift+Tab then Tab did not come back to the gain staging switch");
+  else if (!(await tipShown())) report("the gain staging pop-up does not show on keyboard focus");
+  await page.keyboard.press("Shift+Tab");
+  await settle();
+  if (await tipShown()) report("the gain staging pop-up stays up after keyboard focus has left the switch");
+}
+
 async function idleLayoutCheck(page, report) {
   if ((await page.locator(SMART_MATCH_PILL.selector).getAttribute("aria-label")) !== "Smart Match Beta") {
     report("the idle header control's accessible name is not Smart Match Beta");
@@ -2151,6 +2189,20 @@ async function albumLayoutCheck(page, report) {
     const focusable = await page.locator(selector).first().evaluate((el) => el.tabIndex >= 0);
     if (!focusable) report(`L12: ${selector} cannot take focus in Album`);
   }
+  // And the gain staging sentence shows when Tab lands on its head row (the
+  // pop-up is for keyboard focus, not for the focus a mouse click leaves).
+  let onHead = false;
+  for (let presses = 0; presses < 150 && !onHead; presses += 1) {
+    await page.keyboard.press("Tab");
+    onHead = await page.evaluate(() => document.activeElement?.classList.contains("ags-head") ?? false);
+  }
+  if (!onHead) report("L12: Tab never lands on the gain staging head row in Album");
+  else {
+    await page.waitForTimeout(300);
+    if (!(await agsTipShown(page))) report("L12: the gain staging pop-up does not show on keyboard focus in Album");
+  }
+  // Leave the page as it was for the checks and the screenshot that follow.
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
 }
 
 /** Every number the layout gates read, against main's at this size. */
