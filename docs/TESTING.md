@@ -627,6 +627,27 @@ node scripts/verify-app-headless.mjs --url http://127.0.0.1:5177 --force-fail al
 
 It must exit nonzero and name the scenario, route, viewport, and screenshot path.
 
+**A scenario that throws explains itself (2026-12-14).** A scenario that
+throws (it never settles, or a step times out) used to report only the
+thrown message; once a page stayed blank through the whole settle and
+nothing said why. The failure now also carries what the page did: the page
+at the throw (its address, load state, how much text and how many elements
+it has, whether the app's root has anything in it), whether the renderer
+crashed, page errors, failed requests with their network error, responses
+of 400 and up, and the console messages of every type (the last twelve of
+each in the failure, up to 200 in a `<scenario>-<viewport>.diagnostics.json`
+beside the screenshot). This is evidence only: what passes and what fails
+is unchanged. The standing control reproduces a blank page by aborting
+every script request of one scenario:
+
+```powershell
+node scripts/verify-app-headless.mjs --url http://127.0.0.1:5177 --only auto-gain-staging-advanced-stopped --force-blank auto-gain-staging-advanced-stopped
+```
+
+It must exit nonzero, and each failure must list the aborted scripts under
+"failed requests" (`net::ERR_FAILED`) with an empty page at the throw.
+`npm run verify:headless -- --force-blank <scenario>` forwards it.
+
 ## iPhone Native Bridge Lane
 
 Before integrating changes to shared Rust types, `yes_master_lib` behavior,

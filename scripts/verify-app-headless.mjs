@@ -55,6 +55,12 @@ const forceFailScenario = option("--force-fail");
 // A scan that only ever passes proves nothing about the gate.
 const forceAxeFailScenario = option("--force-axe-fail");
 
+// Blank-page self-test (2026-12-14): every script request of the named
+// scenario is aborted, so the page stays blank through the settle and the
+// scenario throws before any assertion, as one did once on the release
+// session's run. It proves a thrown scenario reports what the page did.
+const forceBlankScenario = option("--force-blank");
+
 // Development convenience: `--only label[,label]` runs just those scenarios
 // (matched by label). The coverage matrices below are then skipped, so a
 // filtered run can never stand in for the lane; verify:headless never passes it.
@@ -3040,6 +3046,106 @@ const records = [];
 const axeRuns = [];
 const browser = await launchHeadless();
 
+// What a page did, kept for the case where its scenario throws (2026-12-14).
+// A thrown scenario used to report only the thrown message: once, a page
+// stayed blank through the whole settle and nothing said why. These are
+// evidence only; what passes and fails is unchanged (console errors and
+// page errors still fail a scenario that runs to its end, below).
+const DIAGNOSTIC_KEEP = 200;
+const DIAGNOSTIC_SHOW = 12;
+const DIAGNOSTIC_TEXT = 300;
+
+function pageDiagnostics(page) {
+  const keep = (list, entry) => {
+    list.push(entry);
+    if (list.length > DIAGNOSTIC_KEEP) list.shift();
+  };
+  const short = (text) =>
+    text.length > DIAGNOSTIC_TEXT ? `${text.slice(0, DIAGNOSTIC_TEXT)}…` : text;
+  const at = () => new Date().toISOString().slice(11, 23);
+  const seen = {
+    console: [],
+    pageErrors: [],
+    failedRequests: [],
+    badResponses: [],
+    crashed: null,
+    closed: null,
+  };
+  // Every console message, of every type and unfiltered: the failure checks
+  // keep their own filtered list.
+  page.on("console", (message) =>
+    keep(seen.console, { at: at(), type: message.type(), text: short(message.text()) }),
+  );
+  page.on("pageerror", (error) =>
+    keep(seen.pageErrors, { at: at(), text: short(String(error?.stack ?? error?.message ?? error)) }),
+  );
+  page.on("requestfailed", (request) =>
+    keep(seen.failedRequests, {
+      at: at(),
+      method: request.method(),
+      type: request.resourceType(),
+      url: short(request.url()),
+      error: request.failure()?.errorText ?? "unknown",
+    }),
+  );
+  page.on("response", (response) => {
+    if (response.status() < 400) return;
+    keep(seen.badResponses, {
+      at: at(),
+      status: response.status(),
+      type: response.request().resourceType(),
+      url: short(response.url()),
+    });
+  });
+  page.on("crash", () => {
+    seen.crashed = at();
+  });
+  page.on("close", () => {
+    seen.closed = at();
+  });
+  return seen;
+}
+
+/** The page as it stood when its scenario threw: is it there, and is it empty? */
+async function pageSnapshot(page) {
+  const snapshot = page
+    .evaluate(() => ({
+      url: location.href,
+      readyState: document.readyState,
+      title: document.title,
+      bodyTextLength: (document.body?.innerText ?? "").length,
+      bodyElements: document.body?.querySelectorAll("*").length ?? 0,
+      appRootChildren: document.getElementById("root")?.childElementCount ?? null,
+    }))
+    .catch((error) => ({ unavailable: String(error?.message ?? error) }));
+  const timeout = new Promise((resolve) =>
+    setTimeout(() => resolve({ unavailable: "the page did not answer within 2 s" }), 2_000),
+  );
+  return Promise.race([snapshot, timeout]);
+}
+
+/** The lines a thrown scenario's failure carries; the full record is in `file`. */
+function diagnosticLines(seen, snapshot, file) {
+  const list = (name, entries) => {
+    if (entries.length === 0) return `    ${name}: none`;
+    const shown = entries.slice(-DIAGNOSTIC_SHOW);
+    const head =
+      shown.length < entries.length
+        ? `    ${name} (last ${shown.length} of ${entries.length}):`
+        : `    ${name} (${entries.length}):`;
+    return [head, ...shown.map((entry) => `      ${JSON.stringify(entry)}`)].join("\n");
+  };
+  return [
+    `    the page at the throw: ${JSON.stringify(snapshot)}`,
+    `    renderer crashed: ${seen.crashed ?? "no"}; page closed: ${seen.closed ?? "no"}`,
+    list("page errors", seen.pageErrors),
+    list("failed requests", seen.failedRequests),
+    list("responses 400 and up", seen.badResponses),
+    list("console messages", seen.console),
+    `    all of it: ${file}`,
+  ].join("\n");
+}
+
 /** Record a failure with everything needed to act on it without re-running. */
 function fail({ scenario, route, viewport, screenshot, message }) {
   failures.push(
@@ -3086,8 +3192,14 @@ for (const scenario of SCENARIOS) {
       consoleMessages.push({ type: message.type(), text });
     });
     page.on("pageerror", (error) => pageErrors.push(error.message));
+    const seen = pageDiagnostics(page);
 
     try {
+      if (forceBlankScenario === label || forceBlankScenario === scenario.name) {
+        await page.route("**/*", (request) =>
+          request.request().resourceType() === "script" ? request.abort() : request.continue(),
+        );
+      }
       if (scenario.previewHold) await installPreviewHold(page);
       await page.goto(url, { waitUntil: "networkidle" });
       let text = await waitForMarker(
@@ -3360,15 +3472,24 @@ for (const scenario of SCENARIOS) {
         pageErrors,
       });
     } catch (error) {
+      const snapshot = await pageSnapshot(page);
       await page
         .screenshot({ path: screenshot, fullPage: false })
         .catch(() => {});
+      const diagnostics = path.join(
+        outDir,
+        `${label}${motionSuffix}-${viewportLabel}.diagnostics.json`,
+      );
+      await writeFile(
+        diagnostics,
+        `${JSON.stringify({ scenario: label + motionSuffix, route, viewport: viewportLabel, threw: String(error?.stack ?? error), snapshot, ...seen }, null, 2)}\n`,
+      ).catch(() => {});
       fail({
         scenario: scenario.name,
         route,
         viewport: viewportLabel,
         screenshot,
-        message: `threw: ${error?.message ?? error}`,
+        message: `threw: ${error?.message ?? error}\n${diagnosticLines(seen, snapshot, diagnostics)}`,
       });
     } finally {
       await context.close();

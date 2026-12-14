@@ -54,6 +54,7 @@ const forceFail = option("--force-fail");
 // Forwarded to the app suite: its post-settle axe negative control
 // (phase-A review #1 — see docs/TESTING.md "Accessibility scans").
 const forceAxeFail = option("--force-axe-fail");
+const forceBlank = option("--force-blank");
 
 /** Ask the OS for a port nobody is using, so parallel runs cannot collide. */
 function findFreePort() {
@@ -249,6 +250,7 @@ try {
         path.join(outDir, "app"),
         ...(forceFail ? ["--force-fail", forceFail] : []),
         ...(forceAxeFail ? ["--force-axe-fail", forceAxeFail] : []),
+        ...(forceBlank ? ["--force-blank", forceBlank] : []),
       ],
     },
   ];
