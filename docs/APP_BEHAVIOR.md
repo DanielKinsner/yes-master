@@ -439,10 +439,15 @@ plan's locked copy
   2026-08-25 carve-out). Off and in Album the block shows the head row alone: the
   line is not drawn but stays the polite live status and is the head row's
   tooltip on hover and keyboard focus (in Album the head row takes focus,
-  since the disabled switch cannot). The focus a mouse click leaves on the
-  switch does not show it (since 2026-12-14: it used to stay up over the
-  loudness number and the profile menu until a click somewhere else); it
-  goes when the pointer leaves the row. On, the line shows the whole lines the
+  since the disabled switch cannot). A click in the head row puts it away at
+  once, with the pointer still on the switch, so the loudness number and the
+  profile menu behind it are seen (owner, 2026-12-14: "Yes, hide on click";
+  before, it stayed up over them until a click somewhere else). So does
+  Enter on the switch; Space there is play/pause, as everywhere outside text
+  fields, checkboxes and radios, and leaves the switch and the tooltip as
+  they are. It comes back on the next arrival: the pointer leaving the row
+  and returning, or focus leaving the head row and returning. The same in
+  Album, where a click on the disabled switch lands on the head row. On, the line shows the whole lines the
   block has room for, at least one at every supported console size, and ends
   in an ellipsis when longer, with the full line in the same tooltip, so the
   deck never grows. At 1700 px wide and up, below 960 px tall (where the deck

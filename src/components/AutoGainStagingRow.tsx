@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { LoudnessPriority } from "../bindings";
 import {
   AUTO_GAIN_STAGING_COPY,
@@ -46,6 +46,19 @@ export function AutoGainStagingRow({
   const rowRef = useRef<HTMLDivElement | null>(null);
   const lineRef = useRef<HTMLParagraphElement | null>(null);
   const hintRef = useRef<HTMLParagraphElement | null>(null);
+
+  // Owner, 2026-12-14 ("Yes, hide on click"): a click in the head row (the
+  // switch, or in Album the row itself, under the disabled switch) puts the
+  // tooltip away at once, with the pointer still there, so the loudness
+  // number and the profile menu behind it are seen. So does Enter on the
+  // switch, which is a click (Space is the transport). It comes back on the
+  // next arrival, tracked apart for the two ways in: for hover once the
+  // pointer has left the row or entered it, for focus once focus has left
+  // the head row or entered it. CSS reads the two marks.
+  const [tipAway, setTipAway] = useState({ hover: false, focus: false });
+  const putTipAway = () => setTipAway({ hover: true, focus: true });
+  const tipBackOnHover = () => setTipAway((away) => (away.hover ? { ...away, hover: false } : away));
+  const tipBackOnFocus = () => setTipAway((away) => (away.focus ? { ...away, focus: false } : away));
 
   // V5 (since-beta verification): the Loudness priority radios are a radio
   // group. Left/Up and Right/Down choose the previous or next radio, wrapping,
@@ -155,9 +168,16 @@ export function AutoGainStagingRow({
       className={"ags-row" + (lineShown ? "" : " is-collapsed")}
       data-state={view.state}
       aria-busy={view.pending || undefined}
+      data-tip-hover-off={tipAway.hover ? "" : undefined}
+      data-tip-focus-off={tipAway.focus ? "" : undefined}
+      onPointerEnter={tipBackOnHover}
+      onPointerLeave={tipBackOnHover}
     >
       <div
         className="ags-head"
+        onClick={putTipAway}
+        onFocus={tipBackOnFocus}
+        onBlur={tipBackOnFocus}
         // A disabled switch cannot take focus; the head row does instead, so
         // keyboard users still reach the Album sentence (the Width slider's
         // tooltip anchor does the same).

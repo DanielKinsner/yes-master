@@ -21,6 +21,12 @@
 > clean stops at 6 dB." (5) The 7b menu and question words stay as
 > written. All built ([running note](2026-12-08-followups.md), "After the
 > release session's check"). Step 8 stays held.
+>
+> **One more answer, 2026-12-14.** Asked "Should the pop-up also drop away
+> the moment you click the switch?", with the recommendation "Hide it on
+> click. The moment you click the switch, the pop-up drops away and stays
+> away until you move off and come back.", the owner answered **"Yes, hide
+> on click"**. Built (running note, "Hide on click").
 
 Steps 1 to 5 of the follow-ups are done and needed no decision
 ([running note](2026-12-08-followups.md)). **Nothing on this page is built.**

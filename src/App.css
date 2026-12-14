@@ -8825,7 +8825,10 @@ button.chain-stage:hover .chain-stage-label { color: var(--text-0); }
 .smart-match-switch[aria-checked="true"] .smart-match-switch-knob,
 .ags-switch[aria-checked="true"] .ags-switch-knob { transform: translateX(12px); }
 .smart-match-switch:disabled,
-.ags-switch:disabled { opacity: 0.45; cursor: default; }
+/* No pointer events on the disabled switch (Album): a browser sends no
+   click for a disabled control, so the click reaches the head row under it
+   instead, and puts the tooltip away like any click there. */
+.ags-switch:disabled { opacity: 0.45; cursor: default; pointer-events: none; }
 .smart-match-remove {
   flex: none;
   width: 24px;
@@ -9251,17 +9254,22 @@ button.chain-stage:hover .chain-stage-label { color: var(--text-0); }
 /* Keyboard focus, not any focus (owner, 2026-12-14): a mouse click leaves
    focus on the switch, and the pop-up then stayed over the loudness number
    and the profile menu until a click somewhere else. `:focus-visible` is
-   focus that arrived by keyboard; the head row itself takes it in Album. */
-.ags-row:is(.is-collapsed, [data-truncated]) > :is(.ags-head:hover, .ags-head:focus-visible, .ags-head:has(:focus-visible), .ags-line:hover) ~ .ags-tip {
+   focus that arrived by keyboard; the head row itself takes it in Album.
+   And a click puts it away at once (owner, the same day: "Yes, hide on
+   click"): the row is marked until the pointer, or focus, leaves and comes
+   back (`AutoGainStagingRow`), and each mark turns off its own way in. */
+.ags-row:is(.is-collapsed, [data-truncated]):not([data-tip-hover-off]) > :is(.ags-head:hover, .ags-line:hover) ~ .ags-tip,
+.ags-row:is(.is-collapsed, [data-truncated]):not([data-tip-focus-off]) > :is(.ags-head:focus-visible, .ags-head:has(:focus-visible)) ~ .ags-tip {
   opacity: 1;
   visibility: visible;
   transform: none;
 }
 /* A web view without `:has()` (macOS 11's) drops the switch's keyboard focus
    from the rule above. There the pop-up keeps showing for any focus in the
-   head row, as it did everywhere before, so the keyboard still reaches it. */
+   head row, as it did everywhere before, so the keyboard still reaches it;
+   a click still puts it away until focus leaves. */
 @supports not selector(:has(a)) {
-  .ags-row:is(.is-collapsed, [data-truncated]) > .ags-head:focus-within ~ .ags-tip {
+  .ags-row:is(.is-collapsed, [data-truncated]):not([data-tip-focus-off]) > .ags-head:focus-within ~ .ags-tip {
     opacity: 1;
     visibility: visible;
     transform: none;

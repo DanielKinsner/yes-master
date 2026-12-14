@@ -298,6 +298,97 @@ describe("Loudness priority radio group keys (V5)", () => {
   });
 });
 
+// Owner, 2026-12-14 ("Yes, hide on click"): clicking the switch puts the
+// pop-up away at once, while the pointer is still on it, so the loudness
+// number and the profile menu behind it are seen. It comes back on the next
+// arrival: the pointer leaving and returning, or focus leaving and
+// returning. Hover and focus are tracked apart, so a keyboard user's next
+// Tab onto the switch shows it even while the mouse rests on the row. CSS
+// reads the two marks (`data-tip-hover-off`, `data-tip-focus-off`); this is
+// the logic that sets and clears them.
+describe("AutoGainStagingRow: the pop-up goes away on a click", () => {
+  const row = (host: HTMLElement) => host.querySelector<HTMLElement>(".ags-row")!;
+  const head = (host: HTMLElement) => host.querySelector<HTMLElement>(".ags-head")!;
+  const away = (host: HTMLElement) => ({
+    hover: row(host).hasAttribute("data-tip-hover-off"),
+    focus: row(host).hasAttribute("data-tip-focus-off"),
+  });
+  // React's enter and leave come from pointerover and pointerout.
+  const pointer = (type: "pointerover" | "pointerout", target: Element, other: Element) =>
+    act(() => {
+      target.dispatchEvent(new MouseEvent(type, { bubbles: true, relatedTarget: other }));
+    });
+
+  it("a click on the switch puts it away for hover and focus alike", () => {
+    const { host, onToggle } = render(OFF);
+    const toggle = host.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    expect(away(host)).toEqual({ hover: false, focus: false });
+    act(() => toggle.focus());
+    act(() => toggle.click());
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(away(host)).toEqual({ hover: true, focus: true });
+  });
+
+  it("comes back for hover once the pointer has left the row and returned", () => {
+    const { host } = render(OFF);
+    const toggle = host.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    pointer("pointerover", toggle, document.body);
+    act(() => toggle.click());
+    expect(away(host).hover).toBe(true);
+    // Moving within the row is not leaving it.
+    pointer("pointerover", head(host), toggle);
+    expect(away(host).hover).toBe(true);
+    pointer("pointerout", toggle, document.body);
+    expect(away(host).hover).toBe(false);
+  });
+
+  it("a key press that flips the switch while the pointer is elsewhere: the next hover shows it", () => {
+    const { host } = render(OFF);
+    const toggle = host.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    act(() => toggle.focus());
+    // Enter on a focused button is a click.
+    act(() => toggle.click());
+    expect(away(host)).toEqual({ hover: true, focus: true });
+    pointer("pointerover", toggle, document.body);
+    expect(away(host).hover).toBe(false);
+    expect(away(host).focus).toBe(true);
+  });
+
+  it("comes back for focus once focus has left the head row and returned", () => {
+    const { host } = render(OFF);
+    const toggle = host.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    act(() => toggle.focus());
+    act(() => toggle.click());
+    expect(away(host).focus).toBe(true);
+    act(() => toggle.blur());
+    expect(away(host).focus).toBe(false);
+    act(() => toggle.focus());
+    expect(away(host).focus).toBe(false);
+  });
+
+  it("a click where focus does not follow (the label) clears on the next focus", () => {
+    const { host } = render(OFF);
+    act(() => host.querySelector<HTMLElement>(".ags-label")!.click());
+    expect(away(host)).toEqual({ hover: true, focus: true });
+    act(() => host.querySelector<HTMLButtonElement>('[role="switch"]')!.focus());
+    expect(away(host).focus).toBe(false);
+  });
+
+  it("Album: a click on the head row puts it away; the disabled switch toggles nothing", () => {
+    const { host, onToggle } = render({
+      ...OFF,
+      disabled: true,
+      line: "Auto gain staging applies to Track Master, not Album renders.",
+    });
+    act(() => head(host).focus());
+    act(() => head(host).click());
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(away(host)).toEqual({ hover: true, focus: true });
+    act(() => head(host).blur());
+    expect(away(host).focus).toBe(false);
+  });
+});
+
 describe("agsLineClamp (L5: the line never makes the deck taller)", () => {
   it("shows as many whole lines as fit, up to the cap", () => {
     expect(agsLineClamp(50, 14, 3)).toBe(3);

@@ -1896,8 +1896,10 @@ async function tooltipCheck(page, report, trigger, tip, expected, what) {
 // off with the mouse and its pop-up stayed over the loudness number and the
 // profile dropdown until he clicked somewhere else. A mouse click leaves
 // focus on the switch, and the pop-up showed for any focus inside the head
-// row. It is for hover and for keyboard focus. Call right after a mouse
-// click on the switch that leaves the row with a pop-up to show (off).
+// row. It is for hover and for keyboard focus, and (his answer the same day,
+// "Yes, hide on click") a click puts it away at once, until the pointer or
+// focus leaves and comes back. Call right after a mouse click on the switch
+// that leaves the row with a pop-up to show (off).
 const agsTipShown = (page) =>
   page.evaluate(() => {
     const tip = document.querySelector(".ags-tip");
@@ -1910,20 +1912,59 @@ async function agsTipAfterClickCheck(page, report) {
   const tipShown = () => agsTipShown(page);
   const focusOnSwitch = () =>
     page.evaluate((selector) => document.activeElement === document.querySelector(selector), AGS_SWITCH.selector);
+  const checked = () => page.locator(AGS_SWITCH.selector).getAttribute("aria-checked");
   // The pop-up fades over 120 ms.
   const settle = () => page.waitForTimeout(300);
   if (!(await focusOnSwitch())) {
     report("the mouse click did not leave focus on the gain staging switch, so the pop-up check proves nothing");
   }
+  // The owner's answer, 2026-12-14 ("Yes, hide on click"): it goes at once,
+  // with the pointer still on the switch, so the loudness behind it is seen.
+  await settle();
+  if (await tipShown()) report("the gain staging pop-up is up straight after a mouse click on the switch, with the pointer still on it");
   await page.mouse.move(2, 2);
   await settle();
   if (await tipShown()) report("the gain staging pop-up stays up after a mouse click, with the pointer moved away");
+  // It comes back on the next hover.
+  await page.locator(".ags-head").first().hover();
+  await settle();
+  if (!(await tipShown())) report("the gain staging pop-up does not come back when the pointer returns after a click");
+  await page.mouse.move(2, 2);
+  await settle();
   // Keyboard focus still shows it: leave the switch and Tab back to it.
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Tab");
   await settle();
-  if (!(await focusOnSwitch())) report("Shift+Tab then Tab did not come back to the gain staging switch");
-  else if (!(await tipShown())) report("the gain staging pop-up does not show on keyboard focus");
+  if (!(await focusOnSwitch())) {
+    report("Shift+Tab then Tab did not come back to the gain staging switch");
+    return;
+  }
+  if (!(await tipShown())) report("the gain staging pop-up does not show on keyboard focus");
+  // Enter flips the switch (Space is the transport) and puts the pop-up away
+  // too; flipped back, it stays away while focus stays on the switch.
+  for (const step of ["on", "back off"]) {
+    const before = await checked();
+    await page.keyboard.press("Enter");
+    await page
+      .waitForFunction(
+        ([selector, was]) => document.querySelector(selector)?.getAttribute("aria-checked") !== was,
+        [AGS_SWITCH.selector, before],
+        { timeout: 3000 },
+      )
+      .catch(() => {});
+    await settle();
+    if ((await checked()) === before) {
+      report(`Enter did not flip the gain staging switch ${step}`);
+      return;
+    }
+    if (await tipShown()) report(`the gain staging pop-up is up after Enter flipped the switch ${step}`);
+  }
+  // It comes back when focus leaves and returns, and goes when focus leaves.
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await settle();
+  if (!(await focusOnSwitch())) report("Shift+Tab then Tab did not come back to the gain staging switch after Enter");
+  else if (!(await tipShown())) report("the gain staging pop-up does not come back on keyboard focus after Enter");
   await page.keyboard.press("Shift+Tab");
   await settle();
   if (await tipShown()) report("the gain staging pop-up stays up after keyboard focus has left the switch");
@@ -2183,6 +2224,17 @@ async function albumLayoutCheck(page, report) {
   await agsDeckCheck({ on: false, line: AGS_ALBUM_LINE })(page, report);
   if (await page.locator("g.eq-sm-bars").count()) report("bars are drawn in Album");
   await tooltipCheck(page, report, ".ags-head", ".ags-tip", AGS_ALBUM_LINE, "gain staging (Album)");
+  // A click on the disabled switch puts the pop-up away too (owner,
+  // 2026-12-14), with the pointer still there, and the next hover shows it.
+  await page.locator(AGS_SWITCH.selector).first().click({ force: true });
+  await page.waitForTimeout(300);
+  if (await agsTipShown(page)) report("L12: the gain staging pop-up is up straight after a click on the disabled switch in Album");
+  await page.mouse.move(2, 2);
+  await page.locator(".ags-head").first().hover();
+  await page.waitForTimeout(300);
+  if (!(await agsTipShown(page))) report("L12: the gain staging pop-up does not come back on the next hover in Album");
+  await page.mouse.move(2, 2);
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
   await tooltipCheck(page, report, ".smart-match-pill-anchor", ".smart-match-pill-tip", SMART_MATCH_ALBUM_LINE, "Smart Match pill (Album)");
   // Keyboard users reach both sentences through the focusable anchors.
   for (const selector of [".ags-head", ".smart-match-pill-anchor"]) {
