@@ -2,9 +2,8 @@
 
 > **2026-12-14 — Follow-ups after the 0.9.5 line: resumed on the owner's
 > word of 2026-12-11 ("yes you can restart on it."); `main` at 0.9.5
-> (`a9c80c5`) is merged in (`a822c36`). Steps 1, 2, 3, 5, 6, 7a and 7b are
-> done and proven; step 8 is held; step 4 (the re-time) is next. Not merged
-> to `main`.** Asked "go with option A on steps 6 and 7,
+> (`a9c80c5`) is merged in (`a822c36`). Steps 1 to 7 are done (6, 7a and 7b
+> at option A, as decided); step 8 is held. Not merged to `main`.** Asked "go with option A on steps 6 and 7,
 > and hold the sound questions until Codex's review lands?", the owner
 > answered "Yes, go". The work was paused on the evening of 2026-12-08
 > (owner: "Let's do your recommendation bro. The follow ups can resume if
@@ -66,12 +65,17 @@
 >   with its own measured level instead of a few seconds before it. No
 >   exported file changes: export identity 987 fields, 0 differences; lanes
 >   948 passed each.
-> - **Step 4, the re-time (`perf-6`): not done.** It is to be taken on the
->   final code after step 5, because F09 changes the estimate's time on
->   small machines. A first pass at `8e804e5` was disturbed (step 5 was
->   being compiled on the other cores) and is not recorded; the clean run
->   on `eb75e24` was stopped ten minutes in for the pause. The method is in
->   the running note's hand-over.
+> - **Step 4, the re-time (`perf-6`): done 2026-12-14** on `ce71a2b`, with
+>   one caveat: Premiere was open on the PC, so every figure is "about".
+>   Pinned to 4 cores an export takes about 6.5 s where this PC takes 4,
+>   the estimate after an edit is heard after 3 to 4 s (here about 1), and
+>   the exact numbers settle in 16 to 27 s (here 8 to 15). The bright test
+>   song on `Push to target` is the bad case: a 29 s cold export on 4
+>   cores. Step 1's reuse holds on every machine (an export after
+>   listening costs the same as with the switch off). Tables:
+>   `reviews/evidence/2026-12-08-followups/retime-ce71a2b.md`. Step 3's
+>   "about 2 seconds" for a `Push to target` export is not settled by this
+>   run; worth one more on an idle PC.
 > - **Step 6, the six wording items: done** (`7dd6b9e`, `f62de90`,
 >   `2a1137b`), at option A on every item of
 >   [the decision brief](reviews/2026-12-08-followups-decisions.md). The

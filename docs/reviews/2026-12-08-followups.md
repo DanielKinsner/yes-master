@@ -783,6 +783,48 @@ wrote plainly: "Choose a file…", "Recent", the question above, "Cancel" and
 the export-identity harness and the phone bridges were not run again for
 this step.
 
+## Step 4: the re-time (`perf-6`). Done, on a PC that was in use.
+
+**Bottom line.** The waits are now measured for a laptop too. A 4-core
+machine takes about 1.7 times as long as this PC for an export and about
+three times as long to play the first estimate after an edit. The one bad
+case is a bright, hard song on `Push to target`: about half a minute.
+Step 1's gain holds on every machine: once you have listened, an export
+with Auto gain staging on costs the same as with it off.
+
+**One caveat up front:** Premiere was open on this PC during the hour, so
+single runs were disturbed. Every figure is "about"; the tables in
+[the evidence file](evidence/2026-12-08-followups/retime-ce71a2b.md) show
+the ranges.
+
+| A 4-minute song, Auto gain staging on | This PC | 8 cores | 4 cores |
+| --- | --- | --- | --- |
+| Export after you have listened | about 4 s | about 4 s | about 6.5 s |
+| The same export with the switch off | about 4 s | about 4 s | about 6.5 s |
+| Export with nothing worked out yet | about 5 to 6 s | about 5 to 5.5 s | about 7 to 8 s |
+| After an edit: the estimate is heard | about 1 to 1.5 s | about 2 s | about 3 to 4 s |
+| After an edit: the exact numbers | about 8 to 15 s | about 10 to 15 s | about 16 to 27 s |
+
+- **The bright test song** (`funk.wav`) is the slow one everywhere. Cold
+  export on `Stay clean`: 7 to 8 s here, about 16 s on 4 cores. On `Push
+  to target`: 16 s here, 13 s on 8 cores, 29 s on 4 cores; an edit settles
+  in 21, 19 and 42 s.
+- **Two- and three-core machines** (the estimate alone, one worker): the
+  estimate is heard after 5 to 7 s and the exact numbers after 23 to 46 s.
+- **The review's guess was right** (`perf-6`: "likely worse on laptops"):
+  the waits grow as the worker budget shrinks, 16 here, 6 on 8 cores, 2 on
+  4.
+- **Step 3's "about 2 seconds" for a `Push to target` export** was meant
+  to be re-taken here. This run does not settle it: the medians were
+  disturbed and the ranges overlap. The least disturbed readings agree
+  with step 3 (9.8 against 11.9 s). Worth one more run on an idle PC.
+
+**What was run:** the release bench built once at `ce71a2b` and run from a
+copy; 31 bench runs over 65 minutes; no compiler running during any of
+them. **Not run:** a real 4-core or 8-core computer (these are this PC
+pinned to fewer processors, which keeps its fast cores and memory); Mac;
+the installed app. Not repeated on an idle machine.
+
 ## Added to the list on 2026-12-14, not started
 
 From the 0.9.5 review and hand test, for this branch's list and not for
