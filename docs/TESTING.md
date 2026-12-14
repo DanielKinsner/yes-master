@@ -1153,6 +1153,23 @@ cargo run --release --example auto_gain_staging_research -- --library "<free-cc 
     chain, moves the drive on every coefficient edit and runs the estimate
     and then the exact resolution as the concurrent worker; compare its
     deadline misses with the same run without the variable.
+- **Reusing a reference (follow-ups step 7b, 2026-12-11):** app only. The
+  list (`recent-references.test.ts`: order, five at most, no duplicates, a
+  loudness never lost, a damaged list, a refusing store), the menu and the
+  question (`ReferenceMenu.test.tsx`: what is offered when, each choice
+  once, focus back on the button, every key stopped before the window,
+  Escape cancelling the question once), the row and the popover
+  (`SmartMatchRow.test.tsx`, `SmartMatchPill.test.tsx`), and the hook
+  (`useTrackMaster.integration.test.tsx`: a pick is remembered, a recent
+  reference applies with no file as one undo step, "Use for every song"
+  copies to every other song as one undo step with each song's amount
+  kept and no target moved, nothing in Album). The headless lane seeds a
+  recent reference and checks the menu in Standard at 1440×900 and
+  1360×740 (whole inside the window, worked from the keyboard, Space
+  choosing without starting playback), and, in Track Master with four
+  songs at 1360×740, "Use for every song" from the Advanced popover: the
+  copy, the question on a second song, Escape cancelling the question
+  only. Twenty-one fault checks, all caught.
 - **The reference's loudness (follow-ups step 7a, 2026-12-11):** in the
   engine, the loudness is the meter's own reading of the decoded audio, 6 dB
   quieter audio reads 6.02 LU lower, and a 1 kHz stereo sine at −23 dBFS

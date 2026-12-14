@@ -96,3 +96,35 @@ another computer does not travel with a project.
 
 Clearing or editing the recent list; references shared between computers;
 "use for every song" from Album mode; built-in references.
+
+## As built (2026-12-14)
+
+Built as planned, after `main` at 0.9.5 was merged into the branch.
+Details the plan left open:
+
+- **Working copy that the decision did not name.** The decision named "Use
+  for every song" and "Choose reference…". The menu and the question
+  needed a few more words, written plainly and listed here for the owner
+  to change: `Choose a file…`, `Recent`, and the question `3 other songs
+  already have a reference. Replace them with "<name>"?` (singular: `1
+  other song already has a reference. Replace it with "<name>"?`) with
+  `Cancel` and `Replace`.
+- **A song is not offered the reference it already has.** So right after a
+  first pick the list is empty for that song, and its button stays the
+  plain button unless the project has other songs.
+- **A recent reference keeps a loudness once it has one.** If the same
+  reference is met again without a loudness (a project from an earlier
+  build), the measured figure on the list is kept.
+- **Where the menu opens.** Under the button when it fits, else above it.
+  Measured at 1360x740 in Standard, where the row sits at the window's
+  bottom edge: above the button, whole inside the window.
+- **In Advanced the popover stays open** under the menu and under the
+  question. Escape closes the menu, or cancels the question, and nothing
+  else.
+- **The undo step.** The copies are made back to back and fall inside the
+  app's existing undo grouping, so one Undo takes them all back. An edit
+  made less than a third of a second before it would be grouped with it,
+  as with any two quick edits.
+- **Focus after using a recent reference** from "Choose reference…" is not
+  on a control: the button it was on is replaced by the reference's
+  controls. The same happens today after a file pick. Not changed here.

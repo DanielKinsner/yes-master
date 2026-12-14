@@ -356,3 +356,89 @@ The heading giving way in short wide windows has no unit test (it depends
 on measured layout). The headless lane is its check: with the heading
 always drawn, the lane's first run failed at 1760x820 and 1920x820 with
 "the gain staging line shows no whole line while on".
+
+## Step 7a (the reference's loudness)
+
+### `export-d66e526.json`
+
+The export-identity harness at `d66e526` (build stamp `d66e526`, no `+`;
+the code under test is `03fea42`), run 2026-12-11. 1 passed, 442 seconds.
+`compare_baseline.py` against `export-5b8afad.json` (step 6),
+`export-eb75e24.json`, `../2026-12-08-rebounce-fix/export-c64292c.json`,
+`../2026-12-08-speed-hunt/export-fe4a076.json` and
+`../2026-12-01-beta-fixes/export-baseline.json`: `compared 987 fields; 0
+differences` for all five.
+
+The first private-fixture lane ran on that clean tree: 56 test programs,
+958 passed, 0 failed. The app then restarted and cut off the second lane
+and the phone bridges. They are covered by the run on the merged tree
+below, which contains this step.
+
+### Fault checks
+
+Nineteen, all caught: sixteen in the app (the view's three loudness
+states, none in Album, the target already at the reference, the offered
+target's range, "Measure again" keeping the switch as a rule and in the
+hook, the tie rule, the row's line, the button's disabled state, both
+buttons' wiring, the card and the popover passing the actions on,
+Standard's mark, Standard's "Measure again", the hook setting the target)
+and three in the engine (the loudness measured at the pick; a reading the
+meter cannot give being no loudness; a reference without a loudness
+written as before).
+
+The headless checks were also run once against a deliberately broken
+build (the Advanced button not wired, the mark not drawn): the lane failed
+at every size with "0 Loudness steps are marked, expected 1" and "after
+"Use reference loudness" the Loudness Target block reads…".
+
+## The merge of `main` at 0.9.5 (`a9c80c5`), 2026-12-14
+
+### `export-07d493c.json`
+
+The export-identity harness at `07d493c` (build stamp `07d493c`, no `+`):
+the merge commit `a822c36` plus one test. 1 passed, 544 seconds.
+`compare_baseline.py` against `export-5b8afad.json`, `export-eb75e24.json`,
+`../2026-12-08-speed-hunt/export-fe4a076.json`,
+`../2026-12-01-beta-fixes/export-baseline.json` and `main`'s own 0.9.5
+record `../2026-12-11-release-095/export-a471d5b.json`: `compared 987
+fields; 0 differences` for all five.
+
+### Lanes
+
+- The private-fixture lane, first run, on the clean committed tree: 56
+  test programs, 962 passed, 0 failed.
+- The private-fixture lane, second run (Doors Open with funk): 56 test
+  programs, 962 passed, 0 failed.
+- The iPhone bridge: `cargo check --all-targets` clean, `cargo test` 46
+  passed, 0 failed. The Android bridge: `cargo test` 26 passed, 0 failed;
+  `cargo ndk -t arm64-v8a --platform 29 check` clean.
+
+The second lane and the bridges ran while app (TypeScript) and document
+files for step 7b were being edited in the same folder. No engine file
+was touched: `git status -- src-tauri apps web` was empty before and
+after. The engine's build script stamps the build from the whole tree, so
+those builds carry a `+`; the engine sources they tested are the
+committed ones.
+
+### How `dsp.rs` merged
+
+No conflict. `git diff --numstat` both ways shows the plain sum: the
+merged file differs from `main`'s by this branch's 258 added and 1 removed
+lines, and from this branch's by `main`'s 264 added and 3 removed.
+
+## Step 7b (reuse a reference)
+
+App only. Twenty-one fault checks, all caught: four on the list (five at
+most, no duplicates, a loudness never lost, bad entries dropped), seven on
+the menu and the question (a plain button when nothing is offered, a
+choice running once, focus back on the button, keys stopped before the
+window, Down on the closed button, the question's Escape handled once, the
+singular wording), one on the popover (the menu counts as inside), four on
+the row (asking before replacing, needing a reference, nothing in Album, a
+recent reference used and not re-picked) and five on the hook (a pick
+remembered, a song not offered its own reference, every other song
+getting the copy, the song's own settings left alone, nothing in Album).
+
+The two new headless scenarios failed on their first run for a reason in
+the check itself (it counted the popover, which is a dialog too, as the
+question). With the selector fixed they pass.

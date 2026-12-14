@@ -341,6 +341,38 @@ picks a reference song) replaces it. What it is and its limits are in
     reference; it has no loudness and offers `Measure again`.
   - Not shown without a reference or in Album. The chain never reads the
     number: a song renders the same samples with it and without it.
+- **Reusing a reference (2026-12-11).** A reference is a name and a few
+  numbers, so one that was measured once can be used again without its
+  file.
+  - **The menu.** `Choose reference…` and `Change…` open a small menu when
+    there is something to offer: `Choose a file…` first (what the button
+    did before), then `Recent` with up to five names, then `Use for every
+    song`. With nothing to offer the button opens the file dialog directly,
+    as before. The menu is the same in Standard and in Advanced's popover,
+    opens under the button or above it, whichever is inside the window, and
+    closes on a choice, Escape, Tab or a click elsewhere, with focus back on
+    the button. The arrow keys move through it, Home and End jump, Enter and
+    Space choose; none of those keys reaches the transport while it is open
+    (Space does not play, the arrows do not seek).
+  - **Recent references** are the last five picked and measured on this
+    computer, newest first: the name, the tone numbers and the loudness. No
+    path and no audio. They are kept in the app window's own storage,
+    outside any project. Using one applies it at once, switched on, with no
+    file dialog and no measuring, as one undo step. Picking or using a
+    reference already on the list moves it to the top. A song is not offered
+    the reference it already has. A damaged list reads as empty.
+  - **Use for every song** shows on a song that has a reference when the
+    project has other songs. It copies that reference to each other song's
+    own settings: switched on there, as after a pick, with that song's own
+    Match amount kept. Nothing else of any song changes, no loudness target
+    included. It is one undo step for all the songs together. When any other
+    song already has a reference it asks first, naming how many (`3 other
+    songs already have a reference. Replace them with "<name>"?`, with
+    `Cancel` and `Replace`); Cancel, Escape and a click beside the question
+    change nothing, and in Advanced the popover stays open under it.
+  - Track Master only: in Album the button is disabled, as before.
+  - Nothing new is stored in a project. A copied reference is an ordinary
+    reference on each song.
 - **Standard at the minimum window.** At 1360×740 the line shows two lines and
   ends in an ellipsis when longer. The full line is on hover, read by screen
   readers, and shown unclamped in Advanced's popover. From 860 px tall it

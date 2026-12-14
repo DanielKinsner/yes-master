@@ -664,12 +664,141 @@ today for any smart-feature project.
   button; the three Loudness choices keep their 39 px. The Advanced popover
   is 355 px tall and inside the window.
 - **Fault checks:** 19 of 19 caught (16 in the app, 3 in the engine).
-- **Export identity, the fixture lanes and the phone bridges:** run on the
-  committed tree after this note was written; the result is in
-  [the evidence note](evidence/2026-12-08-followups/README.md), step 7a.
+- **No exported file moved:** export identity on the committed tree
+  (build stamp `d66e526`, clean): 987 fields, 0 differences against five
+  earlier records. The first private-fixture lane: 958 passed, 0 failed.
+  The second lane and the phone bridges were cut off when the app
+  restarted on 2026-12-11; all of them were run again after the merge
+  below, on a tree that contains this step.
 
 **Not run:** Mac; anything by ear (nothing audible changed); a hand check
 in the installed app with a real reference file; older builds themselves
 were not launched (the claim rests on their source: neither 0.9.4's nor
 0.9.5's records refuse unknown fields, and a test reads the new record
 with 0.9.5's shape).
+
+## Main at 0.9.5 merged in (2026-12-14)
+
+The app restarted on 2026-12-11 and cut the work off. On 2026-12-14 `main`
+was at `a9c80c5`: pull request 68 (four fixes from Codex's DSP review, two
+display fixes from a hand test of the installed build, version 0.9.5).
+Merged into this branch as `a822c36`, a merge and not a rebase.
+
+**Conflicts, and how each was settled.**
+
+- **The app's main hook** (`useTrackMaster.ts`). Both sides touched the
+  Auto gain staging live line. Step 2 here had moved its definition up,
+  where the readout request needs it. Main added a condition to it at the
+  old place: the live line counts only while the loaded audio is the
+  current version of the file. It is defined once, at the earlier place,
+  with main's condition. So the readout request follows it as well: while
+  the loaded audio is an old version, the line for the file on disk is
+  asked for and shown, which is what main's fix is for.
+- **The live queue doc:** both top entries kept.
+- **Landing screenshots and the website demo engine:** generated from
+  sources that differ on this branch, so neither side's copy was kept.
+  Both were re-made from the merged tree.
+
+The engine's `dsp.rs` merged with no conflict and is the plain sum of both
+sides. Main's change is in the stage after the limiter of a chain that
+inherits another's state; this branch's addition there
+(`process_stages_offline`) runs only the stages ahead of the limiter.
+
+**Proof on the merged tree** (`07d493c`).
+
+- Format and both lint passes clean. Engine suite: 56 test programs, 962
+  passed, 0 failed, main's three gain-transition tests included.
+- Export identity (build stamp `07d493c`, clean): 987 fields, 0
+  differences against five earlier records, main's own 0.9.5 record
+  (`export-a471d5b.json`) among them.
+- The private-fixture lane, twice: 56 test programs, 962 passed, 0 failed,
+  each.
+- Phone bridges: iPhone check clean and 46 tests passed; Android 26 tests
+  passed and the API-29 cross-check clean.
+- `npm test` 1327 passed; `npm run verify:headless` passed, 100 checks;
+  the landing screenshot gate passes with the re-made captures.
+
+**Codex's finding 4 and step 6f.** The review found that Smart Match "can
+cut a band it reports as boosted" when two EQ bands are dragged almost onto
+each other. Reproduced here: with Low Mid at 750 Hz and Mid at 800 Hz and a
+reference that wants opposite moves in neighbouring bands, a decided 3.0
+dB low-mid boost leaves the fitted EQ as a 0.2 dB cut. Step 6f already
+reports the delivered value, so the line, the strip and the receipt no
+longer claim the boost; `07d493c` pins that
+(`a_move_the_fitted_eq_reverses_is_not_reported_as_made`). The other half
+of the finding, whether to refuse or reduce a move the EQ reverses, changes
+the sound in those layouts. It is an owner decision and belongs with the
+held step 8.
+
+## Step 7b: reuse a reference. Done.
+
+**Bottom line.** A reference you measured once can be used again without
+its file. "Choose reference…" and "Change…" now open a small menu with
+your last five references and, in a project with several songs, **Use for
+every song**. App only: no engine change, nothing new in a project file.
+
+Like a saved grade you can drop on the next clip, instead of loading the
+reference frame again for every clip.
+
+The short plan came first, as asked:
+[reuse a reference](../plans/2026-12-11-reuse-a-reference-plan.md).
+Opening a project in other builds: nothing new is stored in a project, so
+0.9.5 opens it with every song's reference in place, and 0.9.4 behaves as
+it does today for any smart-feature project.
+
+**What changed** (`fbe64c2`).
+
+- **The menu.** With something to offer, the button opens a menu: "Choose a
+  file…", then "Recent" with up to five names, then "Use for every song".
+  With nothing to offer it opens the file dialog directly, as before.
+- **Recent references.** Picked and measured on this computer, newest
+  first, five at most: name, tone numbers, loudness. No path, no audio,
+  never in a project. Using one is instant.
+- **Use for every song.** Copies the song's reference to every other song,
+  switched on, keeping each song's own Match amount. One Undo takes it all
+  back. If another song already has a reference it asks first: "3 other
+  songs already have a reference. Replace them with "Name"?"
+
+**For you to check.** The decision named "Use for every song" and "Choose
+reference…". The menu and the question needed a few more words, which I
+wrote plainly: "Choose a file…", "Recent", the question above, "Cancel" and
+"Replace". Say if you want any of them worded differently.
+
+**Proof.**
+
+- **App:** type-check clean; `npm test` 108 files, 1358 passed.
+- **Screens:** `npm run verify:headless` passed, 103 checks, with two new
+  scenarios: the menu in Standard at both sizes (whole inside the window,
+  worked from the keyboard, Space choosing without starting playback), and
+  "Use for every song" in Track Master with four songs (the copy, the
+  question on a second song, Escape cancelling the question only).
+- **In the browser, by hand,** before the tests were written: the same
+  flows in Standard and in Advanced's popover, by mouse and by keyboard.
+- **Fault checks:** 21 of 21 caught.
+- **Landing screenshots** re-made for the changed interface; the gate
+  passes.
+
+**Not run:** Mac; a hand check in the installed app; anything by ear
+(nothing audible changed). No engine file changed, so the fixture lanes,
+the export-identity harness and the phone bridges were not run again for
+this step.
+
+## Added to the list on 2026-12-14, not started
+
+From the 0.9.5 review and hand test, for this branch's list and not for
+0.9.5:
+
+- **Codex finding 6:** a replacement file that keeps its old timestamp is
+  not noticed. Step 1's reuse of audition's result at export trusts the
+  same identity (path and timestamp), so a content check would matter most
+  there.
+- **Codex finding 7:** the whole-track tone analysis drops the last
+  partial window (up to 2.7 s at 48 kHz). Changing it moves every song's
+  analysis a little: an owner decision, measured against the fixture
+  corpus first.
+- **The other half of finding 4** (above): with step 8.
+- **Playback stuttered** for the owner while this PC was at 100% on all 24
+  cores from builds. The audio thread's priority is worth a look.
+- After a found bounce the engine prepares the old, still loaded audio
+  once more before the new file.
+- The INSIGHT badge read NEW where the hand-test note says REVIEW.

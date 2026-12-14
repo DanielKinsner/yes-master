@@ -237,6 +237,12 @@ the compressor and limiter.
   and the Equalizer graph draws the gap and the closed part as bars.
 - **Per song, never per preset.** Saving a preset never stores a reference,
   and applying a preset keeps the song's reference.
+- **A reference can be used again** (owner decision 2026-12-11). The last
+  five references picked on this computer are offered under "Choose
+  reference…" and need no file; "Use for every song" copies a song's
+  reference to the project's other songs, asking first when it would
+  replace one. The recent list holds names and numbers only, on this
+  computer, never in a project.
 - **Standard-managed.** The reference and its switch survive Standard's resets
   and Advanced's Reset all. A non-default Match amount is an Advanced edit,
   and those resets put it back to 50%.

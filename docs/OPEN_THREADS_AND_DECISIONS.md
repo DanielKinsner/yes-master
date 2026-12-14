@@ -1,9 +1,10 @@
 # YES Master — Open Threads & Owner Decisions
 
-> **2026-12-11 — Follow-ups after the 0.9.5 line: RESUMED on the owner's word
-> ("yes you can restart on it."). Steps 1, 2, 3, 5, 6 and 7a are done and
-> proven; 7b is next; step 8 is held; step 4 waits for a quiet machine. Not
-> merged to `main`.** Asked "go with option A on steps 6 and 7,
+> **2026-12-14 — Follow-ups after the 0.9.5 line: resumed on the owner's
+> word of 2026-12-11 ("yes you can restart on it."); `main` at 0.9.5
+> (`a9c80c5`) is merged in (`a822c36`). Steps 1, 2, 3, 5, 6, 7a and 7b are
+> done and proven; step 8 is held; step 4 (the re-time) is next. Not merged
+> to `main`.** Asked "go with option A on steps 6 and 7,
 > and hold the sound questions until Codex's review lands?", the owner
 > answered "Yes, go". The work was paused on the evening of 2026-12-08
 > (owner: "Let's do your recommendation bro. The follow ups can resume if
@@ -105,8 +106,37 @@
 >   number (same samples with and without it, pinned). Engine suite 958
 >   passed; `npm test` 1319; headless 100 checks; 19 of 19 fault checks
 >   caught.
-> - **Step 7b, reuse a reference, option A: next,** with its own short
->   plan first.
+> - **`main` at 0.9.5 merged in** (`a822c36`, 2026-12-14; a merge, not a
+>   rebase). The one conflict in code was the Auto gain staging live line
+>   in the app's main hook: defined once, where this branch's step 2 had
+>   moved it, with `main`'s condition (the loaded audio must be the
+>   current version of the file). `dsp.rs` merged without a conflict as
+>   the plain sum of both sides. Captures and demo engine re-made from the
+>   merged tree. On the merged tree: export identity 987 fields, 0
+>   differences (also against `main`'s own 0.9.5 record); engine suite and
+>   both fixture lanes pass; both phone bridge lanes pass; `npm test` and
+>   the headless lane pass.
+> - **Codex's finding 4** (Smart Match can cut a band it reports as
+>   boosted, with two EQ bands dragged almost onto each other): step 6f
+>   already reports the delivered move there, pinned by `07d493c`. Whether
+>   to refuse or reduce such a move changes the sound and waits with step
+>   8.
+> - **Step 7b, reuse a reference: done** (`fbe64c2`), at option A, after
+>   its short plan
+>   ([reuse a reference](plans/2026-12-11-reuse-a-reference-plan.md)).
+>   "Choose reference…" and "Change…" open a menu with the last five
+>   references picked on this computer and "Use for every song", which
+>   asks before replacing a reference another song has. App only; nothing
+>   new in a project file. The menu's and the question's working copy
+>   ("Choose a file…", "Recent", the question, "Cancel", "Replace") is the
+>   owner's to change.
+> - **On this branch's list since 2026-12-14, not started:** Codex's
+>   finding 6 (a replacement that keeps its timestamp; step 1's reuse at
+>   export trusts the same identity) and finding 7 (the tone analysis
+>   drops the last partial window); playback stutter under full CPU load
+>   (audio thread priority); the old audio prepared once more after a
+>   found bounce; the INSIGHT badge reading NEW where the hand-test note
+>   says REVIEW.
 > - **Step 8, the sound questions: held,** the A options included, until
 >   the owner's decision is relayed. Reason given: a Codex review of the
 >   DSP code is under way and "we might have changes".

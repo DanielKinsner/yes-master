@@ -29,6 +29,12 @@ Important frontend helpers:
   `measure_smart_match_reference`), the superseded-pick counter, the refusal
   and the last-readout-while-pending state. Every number shown comes from the
   readout; the frontend never recomputes a correction.
+  `src/lib/recent-references.ts` keeps the last five references in the app
+  window's storage (validated on read, never part of a project), and
+  `src/components/ReferenceMenu.tsx` is the menu under the row's button and
+  the question before "Use for every song" replaces other songs'
+  references. Both are drawn on the page body and carry an attribute the
+  Advanced popover reads, so a click or focus in them counts as inside it.
 
 ## Rust Backend
 

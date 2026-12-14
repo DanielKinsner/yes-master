@@ -12,6 +12,21 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
+## 2026-12-14 — Follow-ups, step 7b: reuse a reference (branch)
+
+Internal entry, not a release. On `claude/loving-raman-8a1bf0`, which now
+contains `main` at 0.9.5 (`a9c80c5`); not merged to `main`. Owner,
+2026-12-11: "Yes, go" to option A of item 7b. App only; no audio changes.
+
+- "Choose reference…" and "Change…" open a small menu when there is
+  something to offer: the file dialog, the last five references picked on
+  this computer, and "Use for every song".
+- A recent reference applies at once, with no file and no measuring. The
+  list holds names and numbers only and is never part of a project.
+- "Use for every song" copies a song's reference to the project's other
+  songs in one undo step, and asks first when it would replace a reference
+  another song already has.
+
 ## 2026-12-11 — Follow-ups, step 7a: the reference's loudness (branch)
 
 Internal entry, not a release. On `claude/loving-raman-8a1bf0`; not merged
