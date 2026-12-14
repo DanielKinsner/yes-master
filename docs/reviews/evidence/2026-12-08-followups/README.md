@@ -426,6 +426,105 @@ No conflict. `git diff --numstat` both ways shows the plain sum: the
 merged file differs from `main`'s by this branch's 258 added and 1 removed
 lines, and from this branch's by `main`'s 264 added and 3 removed.
 
+## After the release session's check (2026-12-14): one fix and two changes
+
+### `export-c8c9fbf.json`
+
+The export-identity harness at `c8c9fbf` (build stamp `c8c9fbf`, no `+`):
+the merge of `main` at `73a6b73` (`5c1e616`), the content check
+(`48e48f5`), the export note (`7f39aef`), the pop-up (`9a9f017`) and their
+documents. 1 passed, 969 seconds (the phone bridge lanes were compiling
+beside it). `compare_baseline.py` against `export-07d493c.json`,
+`export-5b8afad.json`, `../2026-12-08-speed-hunt/export-fe4a076.json`,
+`../2026-12-08-rebounce-fix/export-c64292c.json`,
+`../2026-12-01-beta-fixes/export-baseline.json` and the published 0.9.5's
+`../2026-12-11-release-095/export-a471d5b.json`: `compared 987 fields; 0
+differences`, exit 0, for all six. `check_comparator.py` passed its four
+controls.
+
+The harness has both features off, so it shows that nothing else moved.
+The content check itself is pinned by the three tests below.
+
+### Lanes
+
+On the committed tree at `c8c9fbf`:
+
+- The private-fixture lane ("It's a coat" with funk), tree clean: 56 test
+  programs, 965 passed, 0 failed, 62 ignored.
+- The private-fixture lane ("Doors Open" with funk): 56 test programs, 965
+  passed, 0 failed. This record was copied into `docs/` while it ran (one
+  untracked file; no source touched).
+- The iPhone bridge: `cargo check --all-targets` clean, `cargo test` 46
+  passed, 0 failed, 1 ignored. The Android bridge: `cargo test` 26 passed,
+  0 failed; `cargo ndk -t arm64-v8a --platform 29 check` clean.
+- `cargo fmt --check` clean; `cargo clippy --all-targets -- -D warnings`
+  clean, and again with `--features gain-staging-research` (run on the
+  working tree just before the commits).
+- `npm test`: 108 files, 1,359 passed. `npm run verify:headless`: passed,
+  the landing suite and 103 app checks. `npm run verify:landing-assets`:
+  passed.
+
+### Seen failing first
+
+Every new test and check was run against the code before its change:
+
+| what | the test or check | how it failed |
+| --- | --- | --- |
+| the export took gains for other audio | `an_export_resolves_for_itself_when_a_replacement_keeps_the_timestamp` | "the export took gains resolved on other audio" (the plain render's stages ran) |
+| audition used the old mix's level | `auditions_resolution_of_a_replacement_uses_the_replacements_own_level` | delivered -11.80 LUFS, level in -7.6 dB; the cold export -11.12 LUFS, level in +4.5 dB |
+| the fingerprint, with the hash stubbed to zero | `the_audio_fingerprint_tells_decoded_audio_apart_bit_for_bit` | "one bit of sample 0" compared equal |
+| the note's wording | `reach_target_heavy_limiting_is_noted_on_the_export`, and the parity test in `smart-feature-parity.test.ts` | the old names |
+| the pop-up after a mouse click | headless, `auto-gain-staging-advanced-stopped` | "stays up after a mouse click, with the pointer moved away", at all three sizes |
+| keyboard focus on the switch (rule branch removed) | the same scenario | "does not show on keyboard focus" |
+| keyboard focus on the head row in Album (rule branch removed) | headless, `advanced-layout-album` | "does not show on keyboard focus in Album", at all six sizes |
+
+The parity test first passed against the old wording: it matched the Rust
+test's expected text in the same file. It now matches the message's own
+template, with its `{…}` placeholders, and failed before the wording
+changed.
+
+### The landing captures
+
+`App.css` is a capture input, so `npm run capture:landing` was run.
+Compared pixel by pixel with `main`'s captures at `73a6b73`:
+
+| capture | against `main`'s |
+| --- | --- |
+| `desktop-standard-ui.png` | identical (0 pixels differ; the file is byte-identical) |
+| `desktop-advanced-ui.png` | identical (0 pixels differ; the file is byte-identical) |
+| `desktop-album-ui.png` | differs in the track list only |
+
+The Album capture depends on timing, not on this change. Three runs gave
+three track lists: "1 track left to analyze" with "analyzing…" on the
+fourth song (the capture `main` has published; also the first run here,
+taken while a compile was running), no such line (this branch's previous
+capture), and each song with "±0.0 LU" and its role (the second run here,
+with nothing else running; committed). The script's settle rule for Album
+waits for the track count and one second.
+
+### What the content check costs
+
+`speed_bench::speed_gain_staging_waits` at `e064d36` (the code is that of
+`c8c9fbf`), release build, run from a copy, `YES_SPEED_RUNS=3`,
+`YES_SPEED_PRIORITIES="clean;reach"`, on "It's a coat-original-test.wav"
+(4:05) only; `available_parallelism` 24, offline budget 16. The process ran
+at below-normal priority: the PC was in use (processor load 51, 51, 97 %
+sampled just before, 25, 27, 40 % just after; no compiler running). Single
+runs were disturbed; the comparison that matters is within the run.
+Medians in seconds (range).
+
+| | Clean | Reach target |
+| --- | --- | --- |
+| export, switch off | 5.52 (5.52-14.05) | 5.73 (3.80-9.56) |
+| export, on, nothing resolved | 7.33 (6.64-8.51) | 9.95 (5.15-10.36) |
+| export, on, after audition | 5.41 (3.92-6.69) | 5.84 (4.65-6.98) |
+| its content check alone | 0.056 (0.030-0.087) | 0.046 (0.044-0.070) |
+| reused (1 = yes) | 1, all three | 1, all three |
+
+The check is one pass over the decoded samples (about 23.5 million for a
+4:05 stereo song at 48 kHz) on one thread, taken only when there is an
+answer to check.
+
 ## Step 7b (reuse a reference)
 
 App only. Twenty-one fault checks, all caught: four on the list (five at

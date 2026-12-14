@@ -825,15 +825,147 @@ them. **Not run:** a real 4-core or 8-core computer (these are this PC
 pinned to fewer processors, which keeps its fast cores and memory); Mac;
 the installed app. Not repeated on an idle machine.
 
+## After the release session's check (2026-12-14): one fix and two changes. Done.
+
+The release session checked this branch at `04e6633` (every lane passed
+there) and read every engine commit. It found one defect in step 1 and put
+five items to the owner with a recommendation on each. His answer: **"Yes,
+all five"** (the five are in the
+[decision brief](2026-12-08-followups-decisions.md)). Three of them change
+something, and all three are built. `main` at `73a6b73` (0.9.5 published)
+was merged in first (`5c1e616`): both sides kept in the changelog and the
+open threads, no code conflict.
+
+### The fix: an export checks the audio before it takes audition's gains (`48e48f5`)
+
+**Bottom line.** Step 1 let an export skip its own search when audition had
+already worked out the gains for the same file and settings. "The same
+file" meant the same path and the same "date modified". A new mix written
+over the file can keep its date. The export then delivered the new mix with
+the old mix's gains: peaks held, loudness off target. That is a wrong
+master, and it could not happen before step 1. Now the export takes the
+gains only when the audio it decoded is, bit for bit, the audio they were
+worked out on. Anything else searches, as every export did before step 1.
+
+In studio terms: the gains were filed under the tape's label, its name and
+date. They are now filed with a fingerprint of what is on the tape, and the
+export checks the fingerprint before it trusts the label.
+
+- **How.** Every answer in the shared cache is kept with a fingerprint of
+  the decoded audio: sample rate, channel count, number of samples and a
+  64-bit hash of every sample's bits (the standard library's hasher, the
+  one the settings key already uses; no new dependency). The export
+  fingerprints its own decode, only when there is an answer to take, and
+  compares. On a mismatch it searches and the log says so.
+- **A second hole, found by the second test.** The source level audition
+  remembers per file was filed under path and date too. After a
+  replacement, once audition had decoded the new mix, it worked out the new
+  mix's answer from the old mix's level; an export that took that answer
+  delivered -11.80 LUFS where a cold export delivers -11.12 (the test's
+  song). The remembered level is now bound to the same fingerprint.
+- **What it costs.** About 0.05 s on a 4-minute song (the bench's own row
+  for the check alone: median 0.046 to 0.056 s, 0.03 to 0.09 s over six
+  runs; "It's a coat", 4:05, release build). Step 1's gain survives: an
+  export after listening still costs what an export with the switch off
+  costs (5.4 s against 5.5 s on `Stay clean`, 5.8 against 5.7 on `Push to
+  target`), against 7.3 and 9.9 s with nothing worked out yet, and all six
+  took audition's gains. The PC was busy during this run (load 51 to 97 %
+  just before), so the export times are high and wide; the comparison is
+  within one run. The fingerprint is taken only when there is an answer to
+  check, so an export that searches pays nothing for it.
+- **Not changed, because not asked:** audition's own reads. After such a
+  replacement audition can keep the old mix's numbers, and its audio where
+  it still holds the old decode: those are filed under the same path and
+  date too. How long that lasts was not traced. The export is right either
+  way. This is the rest of Codex's finding 6: the app as a whole does not
+  notice a replacement that keeps its date.
+- **Tests,** each seen failing before the change: other audio over the
+  same file with the same date makes the export search and write what a
+  cold export writes
+  (`an_export_resolves_for_itself_when_a_replacement_keeps_the_timestamp`);
+  a replacement audition has decoded and resolved is reused and equals a
+  cold export
+  (`auditions_resolution_of_a_replacement_uses_the_replacements_own_level`);
+  the fingerprint tells audio apart by one bit of one sample anywhere, two
+  samples changing places, the count, the rate, the channel count, and
+  `-0.0` against `0.0`
+  (`the_audio_fingerprint_tells_decoded_audio_apart_bit_for_bit`). The two
+  tests that pin step 1's reuse still pass: same audio, same bytes.
+
+No sound change: with the same audio the export takes the same gains as
+before, and export identity is unchanged (below).
+
+### The pop-up no longer stays up after a mouse click (`9a9f017`)
+
+The owner's report on installed 0.9.5: he switched Auto gain staging off
+and its pop-up stayed over the loudness number and the profile menu until
+he clicked somewhere else. Cause, as the release session found: the rule
+showed it for any focus inside the head row, and a mouse click leaves focus
+on the switch. It now shows on hover and on keyboard focus only.
+
+- **Still true, and reported as asked, with nothing added for it:**
+  straight after the click the pointer is still over the switch, so the
+  pop-up is still up and still covers the loudness number and the profile
+  menu (measured in the browser: both covered). It goes the moment the
+  pointer leaves the row. No click elsewhere is needed any more.
+- By keyboard nothing changed: Tab onto the switch shows it, and in Album
+  Tab onto the head row shows it (the disabled switch cannot take focus).
+- A web view too old for the selector this needs (`:has()`, missing on
+  macOS 11) keeps the old rule, so the keyboard still reaches the pop-up
+  there; the mouse fix does not apply on those. Not exercised: there is no
+  such web view here.
+- Headless, each check seen failing first: after a mouse click with the
+  pointer moved away the pop-up is gone; Tab back shows it; leaving hides
+  it; in Album, Tab onto the head row shows it.
+- `App.css` is one of the landing captures' inputs, so the captures were
+  re-made. Standard and Advanced came out byte-identical to `main`'s.
+  **Album did not, and not because of this change:** that capture depends
+  on timing. Its settle rule waits for the track count and one second, not
+  for the album analysis, and three variants came out of three runs today:
+  with "1 track left to analyze" (the one `main` has published), without
+  it, and with each song's role ("Opener", "Album track", "Closer"). The
+  committed one is the last, the settled list, taken with nothing else
+  running. Making that capture wait for the analysis is on the list below.
+
+### The export note uses the tab names (`7f39aef`)
+
+"Push to target limited this song by up to 9.4 dB to get to -9.0 LUFS.
+Check it by ear. Stay clean stops at 6 dB." A test reads the message's own
+template in the engine and checks it against the tab names the interface
+uses, so a rename on one side is noticed.
+
+### Kept as built, on the owner's answer
+
+The 6a heading (on its own line, giving way in the shortest wide windows)
+and the 7b menu and question words.
+
+### What was run
+
+On the committed tree at `c8c9fbf`: export identity 987 values, 0
+differences against six earlier records, the published 0.9.5's among them;
+both private-fixture lanes 56 programs, 965 passed, 0 failed; the iPhone
+bridge (check clean, 46 tests) and the Android bridge (26 tests, API-29
+check clean); `npm test` 108 files, 1,359 passed; `npm run
+verify:headless` passed, 103 app checks; the landing captures' gate
+passed. `cargo fmt` and strict clippy (both ways) clean. The timing on
+`e064d36`, release build, one song. No demo engine rebuild: none of its
+files changed. Details: [evidence](evidence/2026-12-08-followups/README.md),
+"After the release session's check".
+
+**Not run:** Mac; anything by ear; a hand check in the installed app (the
+pop-up was checked in the browser preview and by the headless lane, not in
+an installed build); the fallback for web views without `:has()`.
+
 ## Added to the list on 2026-12-14, not started
 
 From the 0.9.5 review and hand test, for this branch's list and not for
 0.9.5:
 
 - **Codex finding 6:** a replacement file that keeps its old timestamp is
-  not noticed. Step 1's reuse of audition's result at export trusts the
-  same identity (path and timestamp), so a content check would matter most
-  there.
+  not noticed. Step 1's reuse of audition's result at export trusted the
+  same identity (path and timestamp). **The export's part is fixed** (the
+  section above). Still open: the app as a whole does not notice such a
+  replacement, so audition can keep the old mix's numbers.
 - **Codex finding 7:** the whole-track tone analysis drops the last
   partial window (up to 2.7 s at 48 kHz). Changing it moves every song's
   analysis a little: an owner decision, measured against the fixture
@@ -844,3 +976,9 @@ From the 0.9.5 review and hand test, for this branch's list and not for
 - After a found bounce the engine prepares the old, still loaded audio
   once more before the new file.
 - The INSIGHT badge read NEW where the hand-test note says REVIEW.
+- **The landing page's Album screenshot depends on timing** (found
+  2026-12-14 while re-making the captures): its settle rule in
+  `scripts/capture-landing-assets.mjs` waits for the track count and one
+  second, not for the album analysis. The one `main` has published shows
+  "1 track left to analyze" and "analyzing…" on the fourth song. It should
+  wait for the analysis, and the published one is worth re-taking.

@@ -12,6 +12,25 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
+## 2026-12-14 — Follow-ups: one fix and two changes after the release session's check (branch)
+
+Internal entry, not a release. On `claude/loving-raman-8a1bf0`, which now
+contains `main` at `73a6b73`; not merged to `main`. Owner, 2026-12-14, to
+five items the release session put to him: "Yes, all five".
+
+- **Fix, never released:** with Auto gain staging on, an export takes the
+  gains audition already worked out only when the audio it decoded is the
+  audio they were worked out on. A new mix written over the file with its
+  "date modified" kept was exported with the old mix's gains: peaks held,
+  loudness off target. The reuse is from this branch's step 1.
+- The Auto gain staging pop-up shows on hover and keyboard focus only. On
+  0.9.5 it stays up after a mouse click on the switch until a click
+  somewhere else.
+- The export's heavy-limiting note uses the tab names: "Push to target
+  limited this song by up to 9.4 dB to get to -9.0 LUFS. Check it by ear.
+  Stay clean stops at 6 dB."
+- Exported audio is unchanged: export identity 987 values, 0 differences.
+
 ## 2026-12-14 — Follow-ups, step 7b: reuse a reference (branch)
 
 Internal entry, not a release. On `claude/loving-raman-8a1bf0`, which now

@@ -1,9 +1,11 @@
 # YES Master — Open Threads & Owner Decisions
 
 > **2026-12-14 — Follow-ups after the 0.9.5 line: resumed on the owner's
-> word of 2026-12-11 ("yes you can restart on it."); `main` at 0.9.5
-> (`a9c80c5`) is merged in (`a822c36`). Steps 1 to 7 are done (6, 7a and 7b
-> at option A, as decided); step 8 is held. Not merged to `main`.** Asked "go with option A on steps 6 and 7,
+> word of 2026-12-11 ("yes you can restart on it."); `main` at `73a6b73`
+> (0.9.5 published) is merged in (`5c1e616`). Steps 1 to 7 are done (6, 7a
+> and 7b at option A, as decided), and so are the one fix and two changes
+> the owner approved on 2026-12-14 ("Yes, all five"); step 8 is held. Not
+> merged to `main`.** Asked "go with option A on steps 6 and 7,
 > and hold the sound questions until Codex's review lands?", the owner
 > answered "Yes, go". The work was paused on the evening of 2026-12-08
 > (owner: "Let's do your recommendation bro. The follow ups can resume if
@@ -89,7 +91,22 @@
 >   cut). No audio changes: export identity 987 fields, 0 differences;
 >   lanes 952 passed each; both phone bridge lanes pass; `npm test` 1293;
 >   headless 100 checks; 17 of 17 fault checks caught.
-> - **Two owner questions from step 6, both built as approved meanwhile.**
+> - **After the release session's check of `04e6633` (2026-12-14): one
+>   fix and two changes, done** (`48e48f5`, `9a9f017`, `7f39aef`). The
+>   owner's answer to its five items: "Yes, all five". (1) An export takes
+>   audition's gains only when its decoded audio is the audio they were
+>   worked out on; a new mix written over the file with its date kept was
+>   exported with the old mix's gains (step 1's reuse; never released).
+>   (2) The Auto gain staging pop-up shows on hover and keyboard focus
+>   only; straight after a click it is still up while the pointer is over
+>   the switch, and goes when the pointer leaves. (3) The 6a heading stays
+>   as built. (4) The export note uses the tab names. (5) The 7b words stay
+>   as written. Export identity 987 values, 0 differences; both fixture
+>   lanes 965 passed; both phone bridge lanes pass; `npm test` 1,359;
+>   headless 103 checks.
+> - **Two owner questions from step 6: answered 2026-12-14** (the heading
+>   stays; the note uses the tab names; see the entry above). As written
+>   on 2026-12-11:
 >   (1) The heading is on its own line above the tabs, not on the tabs'
 >   line (it does not fit there), and in the deck's shortest wide windows
 >   (1760x820, 1920x820) it gives way to the status line. My
@@ -134,13 +151,15 @@
 >   new in a project file. The menu's and the question's working copy
 >   ("Choose a file…", "Recent", the question, "Cancel", "Replace") is the
 >   owner's to change.
-> - **On this branch's list since 2026-12-14, not started:** Codex's
->   finding 6 (a replacement that keeps its timestamp; step 1's reuse at
->   export trusts the same identity) and finding 7 (the tone analysis
+> - **On this branch's list since 2026-12-14, not started:** the rest of
+>   Codex's finding 6 (the app does not notice a replacement that keeps
+>   its timestamp, so audition can keep the old mix's numbers; the
+>   export's part is fixed) and finding 7 (the tone analysis
 >   drops the last partial window); playback stutter under full CPU load
 >   (audio thread priority); the old audio prepared once more after a
 >   found bounce; the INSIGHT badge reading NEW where the hand-test note
->   says REVIEW.
+>   says REVIEW; the landing page's Album screenshot depends on timing
+>   (the published one shows "1 track left to analyze").
 > - **Step 8, the sound questions: held,** the A options included, until
 >   the owner's decision is relayed. Reason given: a Codex review of the
 >   DSP code is under way and "we might have changes".
