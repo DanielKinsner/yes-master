@@ -486,3 +486,51 @@ fn a_withheld_boost_is_marked_in_the_readout() {
         assert!(readout.bands.iter().all(|b| !b.withheld), "{readout:?}");
     }
 }
+
+/// Codex's DSP review, finding 4 (2026-12-11). With Low Mid and Mid dragged
+/// almost onto each other (750 and 800 Hz) and a reference that wants
+/// opposite moves in neighbouring bands, the fitted EQ delivers a small cut
+/// in the low mids where the decision was a 3 dB boost. Before the reporting
+/// change (follow-ups 6f) the line and the receipt said the boost was made.
+/// They now carry what the EQ did, with its sign: never a boost where it
+/// cut. Whether to refuse or reduce such a move changes the sound in these
+/// layouts and is an owner decision; nothing here decides it.
+#[test]
+fn a_move_the_fitted_eq_reverses_is_not_reported_as_made() {
+    use yes_master_lib::smart_match::{reported_correction_db, REPORT_TOLERANCE_DB};
+    let track = with_offsets([0.0; 6]);
+    let reference = with_offsets([0.0, -12.0, 6.0, -12.0, 6.0, 0.0]);
+    let mut s = settings(Some(track), state(Some(reference), true, 0.5));
+    // The Style's positions first: the boost is decided and delivered.
+    assert_eq!(decide_for_settings(&s).correction_db[2], 3.0);
+    assert!((delivered_db(&s)[2] - 3.0).abs() < 0.05);
+    assert!(receipt_digest(&s).unwrap().contains("warmth"));
+
+    s.eq_bands.low_mid_hz = 750.0;
+    s.eq_bands.mid_hz = 800.0;
+    let decided = decide_for_settings(&s).correction_db;
+    assert_eq!(decided[2], 3.0, "the decision never looks at the EQ");
+    let delivered = delivered_db(&s);
+    assert!(
+        delivered[2] < 0.0,
+        "the finding: the EQ cuts where a boost was decided ({delivered:.2?})"
+    );
+    let reported = reported_correction_db(&s);
+    assert!((f64::from(reported[2]) - delivered[2]).abs() < 0.02);
+    assert!(reported[2] <= 0.0, "{reported:?}");
+    // In no band does the report name the opposite of what the EQ did.
+    for b in 0..6 {
+        let opposite = f64::from(reported[b]) * delivered[b] < 0.0;
+        assert!(
+            !opposite || delivered[b].abs() <= f64::from(REPORT_TOLERANCE_DB),
+            "band {b}: reported {} delivered {}",
+            reported[b],
+            delivered[b]
+        );
+    }
+    // The readout and the receipt carry it: no low-mid boost is claimed.
+    let readout = readout_for(&s).smart_match.expect("a readout");
+    assert_eq!(readout.bands[2].correction_db, reported[2]);
+    let receipt = receipt_digest(&s).unwrap();
+    assert!(!receipt.contains("warmth"), "{receipt}");
+}
