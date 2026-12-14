@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SMART_MATCH_DEFAULT_AMOUNT, SMART_MATCH_REFUSAL_REASONS } from "../bindings";
-import { TARGET_NOT_REACHED_LU } from "./auto-gain-staging";
+import { AUTO_GAIN_STAGING_COPY, TARGET_NOT_REACHED_LU } from "./auto-gain-staging";
 import { NAMED_MOVE_MIN_DB, namedMoves } from "./smart-match";
 
 function source(path: string): string {
@@ -60,6 +60,17 @@ describe("the smart features' shared constants match the backend's", () => {
   it("how far short of the target counts as not reached", () => {
     const exports = source("../../src-tauri/src/exports.rs");
     expect(TARGET_NOT_REACHED_LU).toBe(rustConstant(exports, "TARGET_NOT_REACHED_LU"));
+  });
+
+  it("the export's heavy-limiting note names the two tabs as the interface does", () => {
+    // Owner, 2026-12-14: the note uses the tab names. It is written by the
+    // backend; the tabs are named here. The message's own template is
+    // matched (its `{…}` placeholders), not the Rust test's expected text.
+    const exports = source("../../src-tauri/src/exports.rs");
+    expect(exports).toContain(
+      `"${AUTO_GAIN_STAGING_COPY.reachTarget} limited this song by up to {load:.1} dB to get to {target:.1} LUFS. ` +
+        `Check it by ear. ${AUTO_GAIN_STAGING_COPY.clean} stops at {:.0} dB."`,
+    );
   });
 
   it("the clean limit the gain staging stop line names", () => {

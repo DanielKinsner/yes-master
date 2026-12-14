@@ -23,7 +23,9 @@ export const AUTO_GAIN_STAGING_COPY = {
   album: "Auto gain staging applies to Track Master, not Album renders.",
   /// The priority tabs' visible heading and names (owner-approved
   /// 2026-12-11, review `product-4`). The engine, the receipt's stop phrases
-  /// and the docs keep the names Clean and Reach target.
+  /// and the docs keep the names Clean and Reach target. The export's
+  /// heavy-limiting note uses the tab names (owner, 2026-12-14): keep
+  /// `exports.rs` in sync, as `smart-feature-parity.test.ts` checks.
   priority: "If it can't get this loud cleanly:",
   refining: " · refining…",
   /// Owner-approved 2026-12-08 (review `product-3`): with `Preview LUFS` off

@@ -124,7 +124,10 @@ pub fn export_checks_for_report(
     // Clean stops, to get to the target (verification item V13). The line
     // shows the figure while auditioning; the export says so too. Advice,
     // never a block: Reach target is the mode the user chose. The load is
-    // the receipt line's own figure.
+    // the receipt line's own figure. The note names the two modes as the
+    // tabs do, `Push to target` and `Stay clean` (owner, 2026-12-14; keep in
+    // sync with `AUTO_GAIN_STAGING_COPY`, checked by
+    // `smart-feature-parity.test.ts`).
     if report.measurements_are_rendered {
         let reach_target = settings.is_some_and(|s| {
             s.advanced
@@ -142,7 +145,7 @@ pub fn export_checks_for_report(
                     level: QualityLevel::Info,
                     code: "reach_target_heavy_limiting".to_string(),
                     message: format!(
-                        "Reach target limited this song by up to {load:.1} dB to get to {target:.1} LUFS. Check it by ear. Clean stops at {:.0} dB.",
+                        "Push to target limited this song by up to {load:.1} dB to get to {target:.1} LUFS. Check it by ear. Stay clean stops at {:.0} dB.",
                         crate::gain_staging::CLEAN_LIMIT_DB
                     ),
                 });
@@ -484,7 +487,7 @@ mod tests {
         assert!(matches!(found.level, QualityLevel::Info));
         assert_eq!(
             found.message,
-            "Reach target limited this song by up to 9.4 dB to get to -9.0 LUFS. Check it by ear. Clean stops at 6 dB."
+            "Push to target limited this song by up to 9.4 dB to get to -9.0 LUFS. Check it by ear. Stay clean stops at 6 dB."
         );
         // Also when the search stopped by the peak check.
         assert!(note(line("11.0", " \u{b7} stopped by the peak check"), &reach).is_some());
