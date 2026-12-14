@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { SmartMatchView } from "../lib/smart-match";
 import { SMART_MATCH_COPY, displayReferenceName } from "../lib/smart-match";
 import { SmartMatchCard, type SmartMatchActions } from "./SmartMatchRow";
+import { SMART_MATCH_OVERLAY_ATTRIBUTE } from "./ReferenceMenu";
 
 // Smart Match in Advanced (advanced layout plan, 2026-11-30, L8 to L12): a
 // header control in the Equalizer header. After the owner's look it was
@@ -67,6 +68,8 @@ export function SmartMatchPill({
   onRemove,
   onUseReferenceLoudness,
   onMeasureAgain,
+  recent,
+  everySong,
   onAmount,
 }: SmartMatchActions & { view: SmartMatchView; onAmount: (amount: number) => void }) {
   const [open, setOpen] = useState(false);
@@ -129,20 +132,26 @@ export function SmartMatchPill({
     if (album) setOpen(false);
   }, [album]);
 
-  // The pill and its popover are one widget for focus and clicks.
-  const inside = (node: Node | null): boolean =>
-    !!node && (!!anchorRef.current?.contains(node) || !!panelRef.current?.contains(node));
+  // The pill and its popover are one widget for focus and clicks. So are the
+  // reference menu and its question, which are drawn on the page body.
+  const inside = (node: Node | null): boolean => {
+    if (!node) return false;
+    if (anchorRef.current?.contains(node) || panelRef.current?.contains(node)) return true;
+    const element = node instanceof Element ? node : node.parentElement;
+    return !!element?.closest(`[${SMART_MATCH_OVERLAY_ATTRIBUTE}]`);
+  };
 
   // Outside click closes it (SourceInsight's rule).
   useEffect(() => {
     if (!shown) return;
     const onDown = (event: Event) => {
-      const target = event.target as Node;
-      if (anchorRef.current?.contains(target) || panelRef.current?.contains(target)) return;
+      if (inside(event.target as Node)) return;
       setOpen(false);
     };
     window.addEventListener("pointerdown", onDown);
     return () => window.removeEventListener("pointerdown", onDown);
+    // `inside` reads refs only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown]);
 
   // Escape while focus is momentarily on <body> (the Match amount's number
@@ -342,6 +351,8 @@ export function SmartMatchPill({
               onRemove={onRemove}
               onUseReferenceLoudness={onUseReferenceLoudness}
               onMeasureAgain={onMeasureAgain}
+              recent={recent}
+              everySong={everySong}
               onAmount={onAmount}
               live={false}
             >

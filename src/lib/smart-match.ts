@@ -78,6 +78,15 @@ export function referenceLoudnessTarget(lufs: number): number {
   return Math.min(LOUDNESS_TARGET_MAX_LUFS, Math.max(LOUDNESS_TARGET_MIN_LUFS, rounded));
 }
 
+/// The question before "Use for every song" replaces references other songs
+/// already have.
+export function replaceReferencesQuestion(count: number, name: string): string {
+  const shown = displayReferenceName(name);
+  return count === 1
+    ? `1 other song already has a reference. Replace it with "${shown}"?`
+    : `${count} other songs already have a reference. Replace them with "${shown}"?`;
+}
+
 /// The locked sentence phrases, per band: [cut, boost], with X for the amount.
 const SENTENCE_PHRASES: readonly (readonly [string, string])[] = [
   ["tamed X dB of sub rumble", "added X dB of deep bass"],
@@ -123,6 +132,16 @@ export const SMART_MATCH_COPY = {
   /// A reference picked by an earlier build has no loudness; picking its
   /// file once more measures it.
   measureAgain: "Measure again",
+  /// Reusing a reference (owner decision 2026-12-11, decision brief 7b). The
+  /// two names in the brief are "Use for every song" and "Choose
+  /// reference…"; the rest is plain working copy for the menu and the
+  /// question, on the owner wording list.
+  menuLabel: "Reference",
+  chooseFile: "Choose a file…",
+  recent: "Recent",
+  useForEverySong: "Use for every song",
+  replaceCancel: "Cancel",
+  replaceConfirm: "Replace",
   amountLabel: "Match amount",
   stripCaption: "Tone only. Loudness and width are not matched.",
   stripCaptionDynamics:

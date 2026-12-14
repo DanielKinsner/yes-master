@@ -466,3 +466,40 @@ describe("the reference's loudness in the popover", () => {
     expect(onMeasureAgain).toHaveBeenCalledTimes(1);
   });
 });
+
+// 2026-12-11, follow-ups step 7b: the reference menu and its question are
+// drawn on the page body, and still belong to the popover.
+describe("the reference menu belongs to the popover", () => {
+  it("a click or focus inside the menu does not close the popover; one outside does", async () => {
+    await render(
+      <SmartMatchPill
+        {...props(makeView())}
+        recent={{
+          references: [{ name: "Night Drive", spectral_6: { sub: 0.2, low: 0.28, low_mid: 0.2, mid: 0.16, presence: 0.1, air: 0.06 } }],
+          onUse: vi.fn(),
+        }}
+      />,
+    );
+    await click(pill());
+    expect(popover()).not.toBeNull();
+    await click(popover()!.querySelector("button.smart-match-change"));
+    const menu = document.querySelector<HTMLElement>(".smart-match-menu")!;
+    expect(menu).not.toBeNull();
+    // On the page body, outside the popover's own element.
+    expect(popover()!.contains(menu)).toBe(false);
+    await act(async () => {
+      menu.querySelector("button")!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
+    expect(popover()).not.toBeNull();
+    // Focus moved into the menu when it opened; the popover took that as staying inside.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+    expect(popover()).not.toBeNull();
+    expect(menu.contains(document.activeElement)).toBe(true);
+    await act(async () => {
+      document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
+    expect(popover()).toBeNull();
+  });
+});

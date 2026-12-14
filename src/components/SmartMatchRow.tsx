@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import type { SmartMatchReference } from "../bindings";
 import type { SmartMatchView } from "../lib/smart-match";
 import {
   SMART_MATCH_BAND_LABELS,
@@ -8,6 +9,11 @@ import {
   signedDb,
 } from "../lib/smart-match";
 import { NumberField } from "./fields";
+import {
+  ReferenceMenuButton,
+  ReplaceReferencesDialog,
+  type ReferenceMenuGroup,
+} from "./ReferenceMenu";
 
 // Smart Match (plan Slice 7). One row: the label, the Beta tag, the controls
 // and the result line from the locked copy table. Standard shows the row;
@@ -25,6 +31,17 @@ export interface SmartMatchActions {
   /// "Measure again": pick the file of a reference that has no loudness once
   /// more. Without it a reference with no loudness shows no loudness line.
   onMeasureAgain?: () => void;
+  /// The last references picked on this computer, newest first, without the
+  /// song's own. Offered under the button; using one needs no file.
+  recent?: {
+    references: readonly SmartMatchReference[];
+    onUse: (reference: SmartMatchReference) => void;
+  };
+  /// "Use for every song": copy this song's reference to the project's
+  /// other songs. `others` is how many other songs there are, and
+  /// `withReference` how many of them already have a reference (the row
+  /// asks before replacing those).
+  everySong?: { others: number; withReference: number; onApply: () => void };
 }
 
 export function SmartMatchRow({
@@ -34,6 +51,8 @@ export function SmartMatchRow({
   onRemove,
   onUseReferenceLoudness,
   onMeasureAgain,
+  recent,
+  everySong,
   className = "",
   live = true,
   note,
@@ -55,6 +74,35 @@ export function SmartMatchRow({
   // The reference's own loudness (2026-12-11). A reference from an earlier
   // build has none: the line then shows a dash and offers "Measure again".
   const loudness = hasReference ? view.referenceLoudness : null;
+  // Reusing a reference (2026-12-11): what the button offers besides the
+  // file dialog. With nothing to offer it opens the dialog directly.
+  const [asking, setAsking] = useState(false);
+  const canUseForEverySong = hasReference && !!everySong && everySong.others > 0;
+  const menu: ReferenceMenuGroup[] = album
+    ? []
+    : [
+        {
+          label: SMART_MATCH_COPY.recent,
+          items: (recent?.references ?? []).map((reference, index) => ({
+            key: `recent-${index}`,
+            label: displayReferenceName(reference.name),
+            title: reference.name,
+            onSelect: () => recent?.onUse(reference),
+          })),
+        },
+        {
+          items: canUseForEverySong
+            ? [
+                {
+                  key: "every-song",
+                  label: SMART_MATCH_COPY.useForEverySong,
+                  onSelect: () =>
+                    everySong.withReference > 0 ? setAsking(true) : everySong.onApply(),
+                },
+              ]
+            : [],
+        },
+      ];
   const loudnessShown = typeof loudness === "number" || (loudness === "unmeasured" && !!onMeasureAgain);
   return (
     <div
@@ -69,14 +117,14 @@ export function SmartMatchRow({
         </span>
         <div className="smart-match-controls">
           {!hasReference ? (
-            <button
-              type="button"
+            <ReferenceMenuButton
               className="smart-match-choose"
               disabled={album || busy}
-              onClick={onChoose}
+              onChooseFile={onChoose}
+              groups={menu}
             >
               {SMART_MATCH_COPY.choose}
-            </button>
+            </ReferenceMenuButton>
           ) : (
             <>
               <span
@@ -99,14 +147,14 @@ export function SmartMatchRow({
               >
                 <span className="smart-match-switch-knob" aria-hidden="true" />
               </button>
-              <button
-                type="button"
+              <ReferenceMenuButton
                 className="smart-match-change"
                 disabled={busy}
-                onClick={onChoose}
+                onChooseFile={onChoose}
+                groups={menu}
               >
                 {SMART_MATCH_COPY.change}
-              </button>
+              </ReferenceMenuButton>
               <button
                 type="button"
                 className="smart-match-remove"
@@ -139,6 +187,17 @@ export function SmartMatchRow({
           </>
         )}
       </p>
+      {asking && canUseForEverySong && (
+        <ReplaceReferencesDialog
+          name={view.name ?? ""}
+          count={everySong.withReference}
+          onCancel={() => setAsking(false)}
+          onReplace={() => {
+            setAsking(false);
+            everySong.onApply();
+          }}
+        />
+      )}
       {loudnessShown && loudness !== null && (
         <p className="smart-match-reference-loudness">
           <span className="smart-match-reference-loudness-value">{referenceLoudnessLine(loudness)}</span>
@@ -182,6 +241,8 @@ export function SmartMatchCard({
   onRemove,
   onUseReferenceLoudness,
   onMeasureAgain,
+  recent,
+  everySong,
   onAmount,
   live = true,
   children,
@@ -203,6 +264,8 @@ export function SmartMatchCard({
           onRemove={onRemove}
           onUseReferenceLoudness={onUseReferenceLoudness}
           onMeasureAgain={onMeasureAgain}
+          recent={recent}
+          everySong={everySong}
           className="is-advanced"
           live={live}
         />

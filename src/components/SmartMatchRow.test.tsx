@@ -449,3 +449,153 @@ describe("the reference's loudness", () => {
     await act(async () => root.unmount());
   });
 });
+
+// 2026-12-11, follow-ups step 7b: reusing a reference.
+describe("reusing a reference", () => {
+  const SHARES = { sub: 0.2, low: 0.28, low_mid: 0.2, mid: 0.16, presence: 0.1, air: 0.06 };
+  const RECENT = [
+    { name: "Night Drive", spectral_6: SHARES, loudness_lufs: -8.3 },
+    { name: "x".repeat(70), spectral_6: SHARES },
+  ];
+  const menuItems = () =>
+    Array.from(document.querySelectorAll<HTMLButtonElement>('.smart-match-menu [role="menuitem"]'));
+  const click = async (el: Element | null | undefined) => {
+    await act(async () => {
+      el?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+  };
+
+  it("with nothing to offer, the buttons open the file dialog as before", async () => {
+    const a = actions();
+    const { container, root } = await render(
+      <SmartMatchRow
+        view={makeView()}
+        {...a}
+        recent={{ references: [], onUse: vi.fn() }}
+        everySong={{ others: 0, withReference: 0, onApply: vi.fn() }}
+      />,
+    );
+    const change = container.querySelector<HTMLButtonElement>("button.smart-match-change")!;
+    expect(change.hasAttribute("aria-haspopup")).toBe(false);
+    await click(change);
+    expect(a.onChoose).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(".smart-match-menu")).toBeNull();
+    await act(async () => root.unmount());
+  });
+
+  it("offers recent references under Choose reference…, and using one needs no file", async () => {
+    const a = actions();
+    const onUse = vi.fn();
+    const { container, root } = await render(
+      <SmartMatchRow
+        view={makeView({ state: "no_reference", name: null, bands: null, line: "Pick a song you want this track to sit next to." })}
+        {...a}
+        recent={{ references: RECENT, onUse }}
+        // No reference yet: nothing to use for every song, whatever the project holds.
+        everySong={{ others: 3, withReference: 0, onApply: vi.fn() }}
+      />,
+    );
+    const choose = container.querySelector<HTMLButtonElement>("button.smart-match-choose")!;
+    expect(choose.getAttribute("aria-haspopup")).toBe("menu");
+    await click(choose);
+    expect(menuItems().map((i) => i.textContent)).toEqual([
+      "Choose a file…",
+      "Night Drive",
+      `${"x".repeat(59)}…`,
+    ]);
+    // The full name is on hover.
+    expect(menuItems()[2].title).toBe("x".repeat(70));
+    await click(menuItems()[1]);
+    expect(onUse).toHaveBeenCalledTimes(1);
+    expect(onUse).toHaveBeenCalledWith(RECENT[0]);
+    expect(a.onChoose).not.toHaveBeenCalled();
+    await click(choose);
+    await click(menuItems()[0]);
+    expect(a.onChoose).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
+  });
+
+  it("\"Use for every song\" just does it when no other song has a reference", async () => {
+    const onApply = vi.fn();
+    const { container, root } = await render(
+      <SmartMatchRow
+        view={makeView()}
+        {...actions()}
+        everySong={{ others: 3, withReference: 0, onApply }}
+      />,
+    );
+    await click(container.querySelector("button.smart-match-change"));
+    expect(menuItems().map((i) => i.textContent)).toEqual(["Choose a file…", "Use for every song"]);
+    await click(menuItems()[1]);
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await act(async () => root.unmount());
+  });
+
+  it("\"Use for every song\" asks before replacing other songs' references", async () => {
+    const onApply = vi.fn();
+    const { container, root } = await render(
+      <SmartMatchRow
+        view={makeView()}
+        {...actions()}
+        everySong={{ others: 3, withReference: 2, onApply }}
+      />,
+    );
+    const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+    const press = (label: string) =>
+      click(Array.from(dialog()!.querySelectorAll("button")).find((b) => b.textContent === label));
+
+    await click(container.querySelector("button.smart-match-change"));
+    await click(menuItems()[1]);
+    expect(onApply).not.toHaveBeenCalled();
+    expect(dialog()!.querySelector(".modal-body")!.textContent).toBe(
+      '2 other songs already have a reference. Replace them with "Reference Song"?',
+    );
+    await press("Cancel");
+    expect(dialog()).toBeNull();
+    expect(onApply).not.toHaveBeenCalled();
+
+    await click(container.querySelector("button.smart-match-change"));
+    await click(menuItems()[1]);
+    await press("Replace");
+    expect(dialog()).toBeNull();
+    expect(onApply).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
+  });
+
+  it("offers nothing in Album, and the Advanced card carries both through", async () => {
+    const album = await render(
+      <SmartMatchRow
+        view={makeView({ state: "album_disabled", bands: null, line: "Smart Match applies to Track Master, not Album renders." })}
+        {...actions()}
+        recent={{ references: RECENT, onUse: vi.fn() }}
+        everySong={{ others: 3, withReference: 1, onApply: vi.fn() }}
+      />,
+    );
+    const choose = album.container.querySelector<HTMLButtonElement>("button.smart-match-choose")!;
+    expect(choose.disabled).toBe(true);
+    expect(choose.hasAttribute("aria-haspopup")).toBe(false);
+    await act(async () => album.root.unmount());
+
+    const onUse = vi.fn();
+    const onApply = vi.fn();
+    const card = await render(
+      <SmartMatchCard
+        view={makeView()}
+        {...actions()}
+        recent={{ references: RECENT.slice(0, 1), onUse }}
+        everySong={{ others: 1, withReference: 0, onApply }}
+        onAmount={vi.fn()}
+      />,
+    );
+    await click(card.container.querySelector("button.smart-match-change"));
+    expect(menuItems().map((i) => i.textContent)).toEqual([
+      "Choose a file…",
+      "Night Drive",
+      "Use for every song",
+    ]);
+    await click(menuItems()[2]);
+    expect(onApply).toHaveBeenCalledTimes(1);
+    await act(async () => card.root.unmount());
+  });
+});

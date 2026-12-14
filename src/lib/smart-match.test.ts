@@ -18,6 +18,7 @@ import {
   referenceLoudnessTarget,
   referenceLoudnessTargetFor,
   refusalLine,
+  replaceReferencesQuestion,
   resetSmartMatchAmount,
   smartMatchView,
   standardSmartMatchView,
@@ -502,5 +503,22 @@ describe("the reference's loudness", () => {
     const standard = standardSmartMatchView(view({ settings: withMatch(measured(-8.27)) }));
     expect(standard.referenceLoudness).toBe(-8.27);
     expect(standard.line).toContain(" at half strength");
+  });
+});
+
+// 2026-12-11, follow-ups step 7b: the question before "Use for every song"
+// replaces references other songs already have.
+describe("replaceReferencesQuestion", () => {
+  it("counts the songs, in the singular for one, and names the reference", () => {
+    expect(replaceReferencesQuestion(1, "Night Drive")).toBe(
+      '1 other song already has a reference. Replace it with "Night Drive"?',
+    );
+    expect(replaceReferencesQuestion(3, "Night Drive")).toBe(
+      '3 other songs already have a reference. Replace them with "Night Drive"?',
+    );
+  });
+
+  it("shortens a long name as the row does", () => {
+    expect(replaceReferencesQuestion(2, "x".repeat(70))).toContain(`"${"x".repeat(59)}…"`);
   });
 });

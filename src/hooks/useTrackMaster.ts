@@ -64,6 +64,13 @@ import {
   withoutSmartMatchReference,
   type SmartMatchView,
 } from "../lib/smart-match";
+import {
+  browserReferenceStore,
+  readRecentReferences,
+  sameReference,
+  withRecentReference,
+  writeRecentReferences,
+} from "../lib/recent-references";
 import { userErrorMessage, type UserErrorContext } from "../lib/user-errors";
 import {
   AUDIO_DIALOG_FILTER,
@@ -75,6 +82,7 @@ import type {
   AutoGainStagingStatus,
   LoudnessPriority,
   SmartMatchReadout,
+  SmartMatchReference,
   SmartMatchReferenceMeasurement,
   SmartMatchRefusal,
   AdvancedSettings,
@@ -1943,6 +1951,20 @@ export function useTrackMaster() {
     updateSettingsRef.current = updateSettings;
   }, [updateSettings]);
 
+  // The last references picked on this computer (2026-12-11): read once
+  // from the app window's storage, written back on each change. Never part
+  // of a project.
+  const [recentReferences, setRecentReferences] = useState<SmartMatchReference[]>(() =>
+    readRecentReferences(browserReferenceStore()),
+  );
+  const rememberReference = useCallback((reference: SmartMatchReference) => {
+    setRecentReferences((prev) => {
+      const next = withRecentReference(prev, reference);
+      writeRecentReferences(browserReferenceStore(), next);
+      return next;
+    });
+  }, []);
+
   // Smart Match (plan Slice 7, contract rule 12). Choosing, switching,
   // removing and the amount are each one settings edit, so one undo step. A
   // newer pick for the same song supersedes an older one still being
@@ -1999,10 +2021,47 @@ export function useTrackMaster() {
         (prev) => withSmartMatchReference(prev, reference, keepSwitch),
         { trackSettings: true },
       );
+      rememberReference(reference);
     } else {
       setSmartMatchRefusal({ trackId, reason: result.reason });
     }
-  }, [selectedTrackId, mode, captureProject]);
+  }, [selectedTrackId, mode, captureProject, rememberReference]);
+
+  // Reusing a reference (2026-12-11, owner: decision brief 7b).
+  //
+  // A recent reference is applied as a pick is, without a file: it starts
+  // switched on, the amount is kept, one undo step. It supersedes a pick
+  // still being measured for the song.
+  const applyRecentSmartMatchReference = useCallback(
+    (reference: SmartMatchReference) => {
+      if (!selectedTrackId || mode === "album") return;
+      smartMatchPickBySong.current.delete(selectedTrackId);
+      setSmartMatchMeasuring((prev) => withoutTrack(prev, selectedTrackId));
+      setSmartMatchRefusal(null);
+      updateSettings(selectedTrackId, (prev) => withSmartMatchReference(prev, reference));
+      rememberReference(reference);
+    },
+    [selectedTrackId, mode, updateSettings, rememberReference],
+  );
+
+  // "Use for every song": the selected song's reference is copied to each
+  // other song's own Track settings. There it starts switched on, as after a
+  // pick, and that song's Match amount is kept. The edits run back to back,
+  // inside the undo coalescing window, so Undo takes them all back at once.
+  // Nothing else of any song changes.
+  const applySmartMatchReferenceToEverySong = useCallback(() => {
+    if (!selectedTrackId || mode === "album") return;
+    const reference = settingsMap[selectedTrackId]?.advanced.smart_match?.reference;
+    if (!reference) return;
+    for (const track of tracks) {
+      if (track.id === selectedTrackId) continue;
+      smartMatchPickBySong.current.delete(track.id);
+      updateSettings(track.id, (prev) => withSmartMatchReference(prev, reference), {
+        trackSettings: true,
+      });
+    }
+    setSmartMatchMeasuring((prev) => (prev.size === 0 ? prev : new Set()));
+  }, [selectedTrackId, mode, settingsMap, tracks, updateSettings]);
 
   const measureSmartMatchReferenceAgain = useCallback(
     () => chooseSmartMatchReference({ keepSwitch: true }),
@@ -4420,6 +4479,21 @@ export function useTrackMaster() {
     analysisHasProfile: selectedAnalysis?.spectral_balance_6band != null,
   });
 
+  // Reusing a reference: the recent list without the song's own reference
+  // (offering it would do nothing), and what "Use for every song" would
+  // touch. Track Master only.
+  const ownReference = selectedSettings.advanced.smart_match?.reference ?? null;
+  const recentSmartMatchReferences =
+    mode === "album"
+      ? []
+      : recentReferences.filter((r) => !ownReference || !sameReference(r, ownReference));
+  const otherTracks = tracks.filter((t) => t.id !== selectedTrackId);
+  const smartMatchEverySong = {
+    others: mode === "album" || !selectedTrackId ? 0 : otherTracks.length,
+    withReference: otherTracks.filter((t) => !!settingsMap[t.id]?.advanced.smart_match?.reference)
+      .length,
+  };
+
   // The loaded Mastered song's live line wins: it is what the audio plays
   // now, `Measuring` while the chain holds pending gains (rule 8). Not while
   // the loaded audio is an older version of the file: see `liveGainStaging`
@@ -4526,6 +4600,10 @@ export function useTrackMaster() {
     chooseSmartMatchReference,
     measureSmartMatchReferenceAgain,
     applyReferenceLoudness,
+    recentSmartMatchReferences,
+    applyRecentSmartMatchReference,
+    smartMatchEverySong,
+    applySmartMatchReferenceToEverySong,
     toggleSmartMatch,
     removeSmartMatchReference,
     setSmartMatchAmount,

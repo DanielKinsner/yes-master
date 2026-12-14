@@ -1697,6 +1697,14 @@ function TrackMaster({ tm }: { tm: ReturnType<typeof useTrackMaster> }) {
             onRemove: tm.removeSmartMatchReference,
             onUseReferenceLoudness: tm.applyReferenceLoudness,
             onMeasureAgain: () => void tm.measureSmartMatchReferenceAgain(),
+            recent: {
+              references: tm.recentSmartMatchReferences,
+              onUse: tm.applyRecentSmartMatchReference,
+            },
+            everySong: {
+              ...tm.smartMatchEverySong,
+              onApply: tm.applySmartMatchReferenceToEverySong,
+            },
             onAmount: tm.setSmartMatchAmount,
           }}
           autoGainStaging={{
@@ -2429,6 +2437,8 @@ export function Macros({
                 onRemove={smartMatch.onRemove}
                 onUseReferenceLoudness={smartMatch.onUseReferenceLoudness}
                 onMeasureAgain={smartMatch.onMeasureAgain}
+                recent={smartMatch.recent}
+                everySong={smartMatch.everySong}
                 onAmount={smartMatch.onAmount}
               />
             )}

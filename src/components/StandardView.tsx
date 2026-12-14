@@ -797,6 +797,14 @@ export function StandardView({
               onToggle={tm.toggleSmartMatch}
               onRemove={tm.removeSmartMatchReference}
               onMeasureAgain={() => void tm.measureSmartMatchReferenceAgain()}
+              recent={{
+                references: tm.recentSmartMatchReferences,
+                onUse: tm.applyRecentSmartMatchReference,
+              }}
+              everySong={{
+                ...tm.smartMatchEverySong,
+                onApply: tm.applySmartMatchReferenceToEverySong,
+              }}
               note={SMART_MATCH_COPY.standardNote}
             />
           </div>

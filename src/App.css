@@ -9332,3 +9332,58 @@ button.chain-stage:hover .chain-stage-label { color: var(--text-0); }
   padding: 0 0.45rem;
   line-height: 1.15;
 }
+
+/* Smart Match: the reference menu under "Choose reference…" / "Change…"
+   (2026-12-11, owner: reuse a reference). Drawn on the page body so that
+   Standard's card, which clips what overflows it, cannot cut it. */
+.smart-match-menu {
+  position: fixed;
+  /* Over the Advanced popover it can open from. */
+  z-index: calc(var(--z-dropdown) + 1);
+  min-width: 190px;
+  max-width: min(320px, calc(100vw - 16px));
+  overflow-y: auto;
+  padding: 0.3rem;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-1);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.smart-match-menu-group { display: flex; flex-direction: column; }
+.smart-match-menu-group + .smart-match-menu-group {
+  margin-top: 0.15rem;
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--border);
+}
+.smart-match-menu-label {
+  padding: 0.15rem 0.55rem 0.1rem;
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.smart-match-menu-item {
+  display: block;
+  width: 100%;
+  min-height: 26px;
+  padding: 0.28rem 0.55rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-0);
+  font: inherit;
+  font-size: 0.76rem;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.smart-match-menu-item:hover,
+.smart-match-menu-item:focus-visible {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  outline: none;
+}

@@ -125,6 +125,19 @@ const SMART_MATCH_REFERENCE_UNMEASURED = "Your reference: — LUFS";
 const SMART_MATCH_USE_LOUDNESS = "Use reference loudness";
 const SMART_MATCH_MEASURE_AGAIN = "Measure again";
 const SMART_MATCH_CLOSEST = "closest to your reference";
+// Reusing a reference (2026-12-11, owner: decision brief 7b). The recent
+// list lives in the app window's own storage; the lane seeds it and reloads.
+const RECENT_REFERENCES_KEY = "yes-master:smart-match-recent-references";
+const RECENT_REFERENCE_NAME = "Night Drive (seeded by the headless lane)";
+const RECENT_REFERENCES_SEED = JSON.stringify([
+  {
+    name: RECENT_REFERENCE_NAME,
+    spectral_6: { sub: 0.2, low: 0.28, low_mid: 0.2, mid: 0.16, presence: 0.1, air: 0.06 },
+    loudness_lufs: -8.3,
+  },
+]);
+const SMART_MATCH_MENU_ITEMS = ["Choose a file…", RECENT_REFERENCE_NAME];
+const SMART_MATCH_EVERY_SONG = "Use for every song";
 const SMART_MATCH_CAPTIONS = [
   "Tone only. Loudness and width are not matched.",
   "Moves are applied before the compressor and limiter, so the final change can be smaller on loud material.",
@@ -514,6 +527,43 @@ const SCENARIOS = [
       await page.waitForTimeout(200);
       await standardReferenceLoudnessCheck({ closest: null })(page, report);
     },
+  },
+  // Reusing a reference (2026-12-11). With a recent reference on this
+  // computer, "Choose reference…" opens a menu instead of the file dialog.
+  {
+    name: "smart-match-none",
+    label: "smart-match-standard-recent",
+    scenarioId: "S-F1",
+    purpose:
+      "Reusing a reference in Standard: Choose reference… offers the recent references in a menu " +
+      "that stays inside the window; the keyboard chooses one without a file and without the transport.",
+    viewports: [LAPTOP, MIN_DESKTOP],
+    settle: "ready",
+    drive: async (page) => {
+      await seedRecentReferences(page, "ready");
+      await driveToLoadedStandard(page);
+      await page.locator(".std-smart-match button.smart-match-choose").click();
+      await page.waitForSelector(".smart-match-menu");
+    },
+    mustContainAfterDrive: SMART_MATCH_MENU_ITEMS,
+    assert: referenceMenuCheck,
+  },
+  {
+    name: "album-4",
+    label: "smart-match-every-song",
+    scenarioId: "S-F1",
+    purpose:
+      "Use for every song, in Track Master with four songs: from the Advanced popover's menu it " +
+      "copies the reference to the other songs, and asks before replacing references they have.",
+    viewports: [MIN_DESKTOP],
+    settle: "album",
+    drive: async (page) => {
+      await seedRecentReferences(page, "album");
+      await page.locator("button", { hasText: /^Track Master$/ }).first().click();
+      await page.waitForSelector(SMART_MATCH_PILL.selector);
+      await page.waitForTimeout(300);
+    },
+    assert: useForEverySongCheck,
   },
   // Smart Match in Advanced (advanced layout plan, 2026-11-30, L8 to L11):
   // the Equalizer pill opens a popover with today's card and the graph
@@ -1234,6 +1284,137 @@ async function smartMatchStandardInteractions(page, report) {
   if (prompt !== `${SMART_MATCH_NONE_LINE}${SMART_MATCH_STANDARD_NOTE}`) report(`after Remove the line reads "${prompt}", expected the invitation and Standard's note`);
   const note = await page.locator('.std-smart-match .smart-match-note').first().textContent().catch(() => null);
   if (note !== SMART_MATCH_STANDARD_NOTE) report(`Standard's Smart Match note reads "${note}"`);
+}
+
+/** Put one recent reference in the app window's storage and load again. */
+async function seedRecentReferences(page, settle) {
+  await page.evaluate(
+    ([key, value]) => localStorage.setItem(key, value),
+    [RECENT_REFERENCES_KEY, RECENT_REFERENCES_SEED],
+  );
+  await page.reload({ waitUntil: "networkidle" });
+  await waitForMarker(page, SETTLE_MARKERS[settle], settle);
+}
+
+/** The open reference menu: its choices, and whether it is whole on screen. */
+async function referenceMenuState(page) {
+  return page.evaluate(() => {
+    const menu = document.querySelector(".smart-match-menu");
+    if (!menu) return { found: false };
+    const r = menu.getBoundingClientRect();
+    return {
+      found: true,
+      role: menu.getAttribute("role"),
+      items: [...menu.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent),
+      itemHeights: [...menu.querySelectorAll('[role="menuitem"]')].map((el) => el.getBoundingClientRect().height),
+      focused: document.activeElement?.textContent ?? null,
+      inside: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth,
+      scrolls: menu.scrollHeight > menu.clientHeight + 1,
+      rect: [r.left, r.top, r.right, r.bottom].map(Math.round),
+      playing: !!document.querySelector('button[aria-label="Pause"]'),
+    };
+  });
+}
+
+/**
+ * Reusing a reference in Standard: the menu under "Choose reference…" is
+ * whole inside the window (the row sits at the window's bottom edge at
+ * 1360x740), offers the file dialog first and then the recent reference,
+ * and is worked from the keyboard without the transport hearing of it:
+ * arrows move, Escape closes to the button, Enter on a recent reference
+ * applies it with no file.
+ */
+async function referenceMenuCheck(page, report) {
+  const open = await referenceMenuState(page);
+  if (!open.found) {
+    report("the reference menu is not open");
+    return;
+  }
+  if (open.role !== "menu") report(`the reference menu has role "${open.role}"`);
+  if (JSON.stringify(open.items) !== JSON.stringify(SMART_MATCH_MENU_ITEMS)) report(`the reference menu offers ${JSON.stringify(open.items)}`);
+  if (!open.inside) report(`the reference menu is not whole inside the window (${open.rect.join(", ")})`);
+  if (open.scrolls) report("the reference menu scrolls with two choices");
+  if (open.itemHeights.some((h) => h < 24)) report(`a menu choice is under 24 px tall (${open.itemHeights.join(", ")})`);
+  if (open.focused !== SMART_MATCH_MENU_ITEMS[0]) report(`opening the menu put focus on "${open.focused}"`);
+  // Escape closes it and puts focus back on the button.
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+  if ((await page.locator(".smart-match-menu").count()) !== 0) report("Escape did not close the reference menu");
+  const back = await page.evaluate(() => document.activeElement?.className ?? "");
+  if (!back.includes("smart-match-choose")) report(`after Escape focus is on "${back}", expected the Choose reference button`);
+  // Down opens it from the button; Down again moves to the recent reference.
+  await page.keyboard.press("ArrowDown");
+  await page.waitForSelector(".smart-match-menu");
+  await page.keyboard.press("ArrowDown");
+  const moved = await referenceMenuState(page);
+  if (moved.focused !== RECENT_REFERENCE_NAME) report(`ArrowDown put focus on "${moved.focused}"`);
+  // Space is the transport's Play everywhere else: here it must only choose.
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(400);
+  const after = await page.evaluate(() => ({
+    menu: !!document.querySelector(".smart-match-menu"),
+    name: document.querySelector(".std-smart-match .smart-match-name")?.getAttribute("title") ?? null,
+    loudness: document.querySelector(".std-smart-match .smart-match-reference-loudness-value")?.textContent ?? null,
+    playing: !!document.querySelector('button[aria-label="Pause"]'),
+  }));
+  if (after.menu) report("choosing a recent reference left the menu open");
+  if (after.name !== RECENT_REFERENCE_NAME) report(`the recent reference was not applied (the row names "${after.name}")`);
+  if (after.loudness !== SMART_MATCH_REFERENCE_LOUDNESS) report(`the recent reference's loudness reads "${after.loudness}"`);
+  if (moved.playing || after.playing) report("a key meant for the reference menu started playback");
+}
+
+/**
+ * "Use for every song" from the Advanced popover's menu, in Track Master
+ * with four songs. The popover stays open under its menu; with no other
+ * reference to replace the copy just happens; on a second song, where three
+ * others now have one, it asks first, and Escape cancels the question only.
+ */
+async function useForEverySongCheck(page, report) {
+  const openMenu = async (button) => {
+    await page.locator(`.smart-match-popover button.${button}`).click();
+    await page.waitForSelector(".smart-match-menu");
+  };
+  const choose = (label) =>
+    page.locator('.smart-match-menu [role="menuitem"]', { hasText: label }).first().click();
+  const popoverOpen = async () => (await page.locator(".smart-match-popover").count()) === 1;
+
+  await openSmartMatchPopover(page);
+  await openMenu("smart-match-choose");
+  const first = await referenceMenuState(page);
+  if (!first.inside) report(`the reference menu is not whole inside the window (${first.rect.join(", ")})`);
+  if (!(await popoverOpen())) report("opening the reference menu closed the popover");
+  await choose(RECENT_REFERENCE_NAME);
+  await page.waitForTimeout(300);
+  if (!(await popoverOpen())) report("choosing a recent reference closed the popover");
+
+  await openMenu("smart-match-change");
+  const second = await referenceMenuState(page);
+  if (!second.items?.includes(SMART_MATCH_EVERY_SONG)) report(`with a reference and other songs the menu offers ${JSON.stringify(second.items)}`);
+  await choose(SMART_MATCH_EVERY_SONG);
+  await page.waitForTimeout(300);
+  // The popover is itself a (non-modal) dialog: the question is the modal one.
+  const question = page.locator('.modal-scrim[role="dialog"]');
+  if ((await question.count()) !== 0) report("it asked before copying though no other song had a reference");
+
+  // The second song now has the copy; from there it would replace three.
+  await page.keyboard.press("Escape");
+  await page.locator("button.track-pick").nth(1).click();
+  await page.waitForTimeout(400);
+  await openSmartMatchPopover(page);
+  const copied = await page.locator(".smart-match-popover .smart-match-name").first().getAttribute("title");
+  if (copied !== RECENT_REFERENCE_NAME) report(`the second song's reference is "${copied}", expected the copy`);
+  await openMenu("smart-match-change");
+  await choose(SMART_MATCH_EVERY_SONG);
+  await question.waitFor({ state: "visible", timeout: 2_000 }).catch(() => {});
+  const asked = await question.locator(".modal-body").textContent({ timeout: 1_000 }).catch(() => null);
+  const expected = `3 other songs already have a reference. Replace them with "${RECENT_REFERENCE_NAME}"?`;
+  if (asked !== expected) report(`the question reads "${asked}", expected "${expected}"`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+  if ((await question.count()) !== 0) report("Escape did not cancel the question");
+  if (!(await popoverOpen())) report("cancelling the question closed the popover under it");
+  const focus = await page.evaluate(() => document.activeElement?.className ?? "");
+  if (!focus.includes("smart-match-change")) report(`after cancelling, focus is on "${focus}", expected the Change… button`);
 }
 
 /**

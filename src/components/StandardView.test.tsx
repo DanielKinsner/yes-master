@@ -149,7 +149,9 @@ function fakeTm(overrides: Partial<TM> = {}): TM {
       partial: false, measuring: false, pending: false, bands: null,
       referenceLoudness: null, atReferenceLoudness: false,
     },
-    chooseSmartMatchReference: noop, measureSmartMatchReferenceAgain: noop, applyReferenceLoudness: noop, toggleSmartMatch: noop, removeSmartMatchReference: noop,
+    chooseSmartMatchReference: noop, measureSmartMatchReferenceAgain: noop, applyReferenceLoudness: noop,
+    recentSmartMatchReferences: [], applyRecentSmartMatchReference: noop,
+    smartMatchEverySong: { others: 0, withReference: 0 }, applySmartMatchReferenceToEverySong: noop, toggleSmartMatch: noop, removeSmartMatchReference: noop,
     ...overrides,
   } as unknown as TM;
 }

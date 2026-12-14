@@ -6835,6 +6835,151 @@ describe("Smart Match (plan Slice 7)", () => {
     await act(async () => harness.root.unmount());
   });
 
+  // 2026-12-11, follow-ups step 7b: reusing a reference.
+  const RECENT_KEY = "yes-master:smart-match-recent-references";
+
+  async function importSongs(ids: string[]) {
+    const tracks = ids.map((id) => makeTrack(id, `C:/audio/${id}.wav`));
+    mocks.api.importTracks.mockResolvedValue(tracks);
+    mocks.api.analyzeTracks.mockImplementation((asked: Array<{ id: TrackId }>) =>
+      Promise.resolve(
+        (asked ?? []).map((t) => ({ ...makeAnalysis(t.id), spectral_balance_6band: SHARES })),
+      ),
+    );
+    const harness = await renderHookHarness();
+    await act(async () => {
+      await harness.current().importFiles(tracks.map((t) => t.path));
+    });
+    await waitFor(() => {
+      expect(harness.current().tracks).toHaveLength(ids.length);
+      expect(harness.current().selectedAnalysis).not.toBeNull();
+    });
+    return harness;
+  }
+
+  async function matchOf(harness: Awaited<ReturnType<typeof importSongs>>, id: string) {
+    await act(async () => harness.current().selectTrack(id as TrackId));
+    await waitFor(() => expect(harness.current().selectedTrackId).toBe(id));
+    return harness.current().selectedSettings.advanced.smart_match;
+  }
+
+  it("remembers a measured pick on this computer, and does not offer a song its own reference", async () => {
+    localStorage.removeItem(RECENT_KEY);
+    answerReadouts();
+    const harness = await importWithProfile("sm-recent");
+    expect(harness.current().recentSmartMatchReferences).toEqual([]);
+    await pickReference(harness, REF_A);
+    // Stored, outside any project, with nothing but the reference.
+    expect(JSON.parse(localStorage.getItem(RECENT_KEY)!)).toEqual([REF_A]);
+    expect(harness.current().recentSmartMatchReferences).toEqual([]);
+
+    await pastCoalesceWindow();
+    await act(async () => harness.current().removeSmartMatchReference());
+    await waitFor(() => expect(harness.current().smartMatch.state).toBe("no_reference"));
+    expect(harness.current().recentSmartMatchReferences).toEqual([REF_A]);
+
+    await pickReference(harness, REF_B);
+    expect(JSON.parse(localStorage.getItem(RECENT_KEY)!)).toEqual([REF_B, REF_A]);
+    expect(harness.current().recentSmartMatchReferences).toEqual([REF_A]);
+    await act(async () => harness.root.unmount());
+  });
+
+  it("applies a recent reference without a file, switched on, as one undo step", async () => {
+    localStorage.setItem(RECENT_KEY, JSON.stringify([REF_B, REF_A]));
+    answerReadouts();
+    const harness = await importWithProfile("sm-recent-use");
+    expect(harness.current().recentSmartMatchReferences).toEqual([REF_B, REF_A]);
+    mocks.open.mockClear();
+    mocks.api.measureSmartMatchReference.mockClear();
+
+    await act(async () => harness.current().applyRecentSmartMatchReference(REF_A));
+    await waitFor(() => expect(harness.current().smartMatch.state).toBe("applied"));
+    expect(harness.current().selectedSettings.advanced.smart_match).toEqual({
+      reference: REF_A,
+      enabled: true,
+      amount: 0.5,
+    });
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.api.measureSmartMatchReference).not.toHaveBeenCalled();
+    // Used again: it moves to the top of the list.
+    expect(JSON.parse(localStorage.getItem(RECENT_KEY)!)).toEqual([REF_A, REF_B]);
+    expect(harness.current().recentSmartMatchReferences).toEqual([REF_B]);
+
+    await act(async () => harness.current().undo());
+    await waitFor(() => expect(harness.current().smartMatch.state).toBe("no_reference"));
+    expect(harness.current().selectedSettings.advanced.smart_match).toBeUndefined();
+    await act(async () => harness.root.unmount());
+    localStorage.removeItem(RECENT_KEY);
+  });
+
+  it("\"Use for every song\" copies the reference to every other song as one undo step", async () => {
+    localStorage.removeItem(RECENT_KEY);
+    answerReadouts();
+    const harness = await importSongs(["every-1", "every-2", "every-3"]);
+    // Song 2 has its own Match amount, set before it has a reference.
+    await act(async () => harness.current().selectTrack("every-2" as TrackId));
+    await waitFor(() => expect(harness.current().selectedTrackId).toBe("every-2"));
+    await act(async () => harness.current().setSmartMatchAmount(0.8));
+    await act(async () => harness.current().selectTrack("every-1" as TrackId));
+    await waitFor(() => expect(harness.current().selectedTrackId).toBe("every-1"));
+    await pickReference(harness, { ...REF_A, loudness_lufs: -8.27 });
+    const own = { ...REF_A, loudness_lufs: -8.27 };
+    expect(harness.current().smartMatchEverySong).toEqual({ others: 2, withReference: 0 });
+    const targets = async () => {
+      const seen: Array<number | null> = [];
+      for (const id of ["every-1", "every-2", "every-3"]) {
+        await act(async () => harness.current().selectTrack(id as TrackId));
+        await waitFor(() => expect(harness.current().selectedTrackId).toBe(id));
+        seen.push(harness.current().selectedSettings.advanced.lufs_offset_db);
+      }
+      await act(async () => harness.current().selectTrack("every-1" as TrackId));
+      await waitFor(() => expect(harness.current().selectedTrackId).toBe("every-1"));
+      return seen;
+    };
+    const before = await targets();
+
+    await pastCoalesceWindow();
+    await act(async () => harness.current().applySmartMatchReferenceToEverySong());
+
+    // Each other song has its own copy: switched on, its own amount kept.
+    expect(await matchOf(harness, "every-2")).toEqual({ reference: own, enabled: true, amount: 0.8 });
+    expect(harness.current().smartMatchEverySong).toEqual({ others: 2, withReference: 2 });
+    expect(await matchOf(harness, "every-3")).toEqual({ reference: own, enabled: true, amount: 0.5 });
+    expect(await matchOf(harness, "every-1")).toEqual({ reference: own, enabled: true, amount: 0.5 });
+    // Nothing else of any song moved: no loudness target was set.
+    expect(await targets()).toEqual(before);
+
+    // One Undo takes it back from every song; the first song keeps its pick.
+    await act(async () => harness.current().undo());
+    expect(await matchOf(harness, "every-2")).toEqual({ reference: null, enabled: true, amount: 0.8 });
+    expect(await matchOf(harness, "every-3")).toBeUndefined();
+    expect(await matchOf(harness, "every-1")).toEqual({ reference: own, enabled: true, amount: 0.5 });
+    await act(async () => harness.root.unmount());
+    localStorage.removeItem(RECENT_KEY);
+  });
+
+  it("\"Use for every song\" does nothing without a reference, and nothing is offered in Album", async () => {
+    localStorage.setItem(RECENT_KEY, JSON.stringify([REF_A]));
+    answerReadouts();
+    const harness = await importSongs(["album-a", "album-b"]);
+    const untouched = harness.current().selectedSettings;
+    await act(async () => harness.current().applySmartMatchReferenceToEverySong());
+    expect(harness.current().selectedSettings).toBe(untouched);
+    expect(await matchOf(harness, "album-b")).toBeUndefined();
+
+    await act(async () => harness.current().setMode("album"));
+    await waitFor(() => expect(harness.current().mode).toBe("album"));
+    expect(harness.current().recentSmartMatchReferences).toEqual([]);
+    expect(harness.current().smartMatchEverySong.others).toBe(0);
+    await act(async () => harness.current().applyRecentSmartMatchReference(REF_A));
+    await act(async () => harness.current().setMode("track"));
+    await waitFor(() => expect(harness.current().mode).toBe("track"));
+    expect(await matchOf(harness, "album-a")).toBeUndefined();
+    expect(await matchOf(harness, "album-b")).toBeUndefined();
+    await act(async () => harness.root.unmount());
+    localStorage.removeItem(RECENT_KEY);
+  });
+
   it("sets the match amount, and says so when it is at 0", async () => {
     answerReadouts();
     const harness = await importWithProfile("sm-amount");
