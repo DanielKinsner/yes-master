@@ -68,8 +68,10 @@ describe("every wait in the hook is followed by a guarded write (repair R9 sweep
   // Re-bounce fix (2026-12-08): hook rows 58 to 65 are the "which files
   // changed on disk" check and the re-analysis behind it, and one wait on
   // that check before each play, preview render and export.
-  it("the number of waits matches the sweep table (65 in the hook, 13 in App)", () => {
-    expect(countWaits(HOOK)).toBe(65);
+  // Codex review (2026-12-11): hook row 66 is that check's probe of a changed
+  // file's length and format, guarded by the project the check was asked in.
+  it("the number of waits matches the sweep table (66 in the hook, 13 in App)", () => {
+    expect(countWaits(HOOK)).toBe(66);
     expect(countWaits(APP)).toBe(13);
   });
 });
