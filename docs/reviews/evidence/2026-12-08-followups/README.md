@@ -525,6 +525,62 @@ The check is one pass over the decoded samples (about 23.5 million for a
 4:05 stereo song at 48 kHz) on one thread, taken only when there is an
 answer to check.
 
+## Hide on click, and a thrown scenario that explains itself (2026-12-14)
+
+App and lane only; no engine file changed, so no engine lanes and no
+export identity this round.
+
+### Seen failing first
+
+| what | the test or check | how it failed |
+| --- | --- | --- |
+| the marks a click sets and the arrivals that clear them | six tests in `AutoGainStagingRow.test.tsx` | all six: no marks |
+| the pop-up straight after a mouse click, pointer still on the switch | headless, `auto-gain-staging-advanced-stopped` | "is up straight after a mouse click on the switch, with the pointer still on it", at all three sizes |
+| the pop-up after Enter flips the switch | the same scenario | "is up after Enter flipped the switch back off" at all three sizes, and "… on" at 1440x900 and 1360x740, where the line is cut short |
+| a click on the disabled switch in Album | headless, `advanced-layout-album` | "is up straight after a click on the disabled switch in Album", at all six sizes |
+| a thrown scenario's report | `--force-blank auto-gain-staging-advanced-stopped` | three failures reading only "never reached the "ready" state within 20000ms; last text began:" |
+
+With the change, `--force-blank` gives three failures that each list the
+three aborted script requests (`@vite/client`, `src/main.tsx`,
+`@react-refresh`, `net::ERR_FAILED`), the three console errors they caused,
+no page errors and no crash, and the page at the throw: loaded
+(`readyState` complete), no text, two elements, nothing in the app's root.
+
+### By hand, browser preview, 1440x900
+
+A mouse click on the switch (on to off): the pointer still on the switch,
+both marks set, the pop-up hidden, "−9.0 LUFS" and "Hot master (−9)"
+visible. Keyboard focus on the switch (Shift+Tab, Tab): the pop-up shown.
+Space there: playback started (the button read Pause), the switch stayed
+off, the pop-up stayed up.
+
+### The landing captures
+
+Three runs of `npm run capture:landing` on this PC, compared pixel by pixel
+with `main`'s captures at `73a6b73` and this branch's at `4d15afe`:
+
+| run | Standard | Advanced | Album |
+| --- | --- | --- | --- |
+| first (committed) | 575 pixels differ from `main`'s, the "Mastered" button only | identical to `main`'s | differs from `main`'s in the track list: no "1 track left to analyze", every song analyzed |
+| second | 565 pixels differ, the same button | 22 pixels differ | identical to `main`'s (with "1 track left to analyze") |
+
+So the captures are not repeatable here, apart from this change. The
+committed set passes `npm run verify:landing-assets`.
+
+### The one failure in the full lane
+
+The first full `npm run verify:headless` of this round, on the working
+tree that became `1ed8615`, failed one check: `advanced-layout-smart-match-off`
+at 1760x1125, "header control (fit 1): hovering shows no tooltip" (the
+Smart Match header control's tooltip did not appear within 3 s of the
+hover). That tooltip is `SmartMatchPill`'s, shown from its own mouse-enter
+state; nothing in this round touches it. The screenshot at the end of the
+scenario looks normal. The scenario alone, four times in a row at all six
+sizes (24 checks): passed. The full lane again on the committed tree at
+`1ed8615` (processor load 38, 20, 29 % at the start): passed, 103 checks.
+Not reproduced; cause unknown. A check that waits 3 s for a hover is
+exposed to a busy machine; that is a guess, not a finding.
+
 ## Step 7b (reuse a reference)
 
 App only. Twenty-one fault checks, all caught: four on the list (five at

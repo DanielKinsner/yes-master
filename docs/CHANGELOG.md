@@ -23,9 +23,14 @@ five items the release session put to him: "Yes, all five".
   audio they were worked out on. A new mix written over the file with its
   "date modified" kept was exported with the old mix's gains: peaks held,
   loudness off target. The reuse is from this branch's step 1.
-- The Auto gain staging pop-up shows on hover and keyboard focus only. On
-  0.9.5 it stays up after a mouse click on the switch until a click
-  somewhere else.
+- The Auto gain staging pop-up shows on hover and keyboard focus only, and
+  a click on the switch puts it away at once ("Yes, hide on click"); it
+  comes back when the pointer or focus leaves and returns. On 0.9.5 it
+  stays up after a mouse click on the switch until a click somewhere
+  else.
+- The browser lane: a scenario that throws now reports what the page did
+  (page errors, failed requests, bad responses, console messages, a
+  renderer crash), with a standing control that reproduces a blank page.
 - The export's heavy-limiting note uses the tab names: "Push to target
   limited this song by up to 9.4 dB to get to -9.0 LUFS. Check it by ear.
   Stay clean stops at 6 dB."

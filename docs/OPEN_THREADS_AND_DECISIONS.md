@@ -98,12 +98,16 @@
 >   worked out on; a new mix written over the file with its date kept was
 >   exported with the old mix's gains (step 1's reuse; never released).
 >   (2) The Auto gain staging pop-up shows on hover and keyboard focus
->   only; straight after a click it is still up while the pointer is over
->   the switch, and goes when the pointer leaves. (3) The 6a heading stays
+>   only, and (asked again, the owner: "Yes, hide on click"; `e1d81df`) a
+>   click puts it away at once, with the pointer still on the switch; it
+>   comes back when the pointer or focus leaves and returns. Enter on the
+>   switch does the same; Space there stays play/pause. (3) The 6a heading stays
 >   as built. (4) The export note uses the tab names. (5) The 7b words stay
 >   as written. Export identity 987 values, 0 differences; both fixture
 >   lanes 965 passed; both phone bridge lanes pass; `npm test` 1,359;
->   headless 103 checks.
+>   headless 103 checks. Then (`1ed8615`) a headless scenario that throws
+>   reports what the page did, after one blank-page failure on the release
+>   session's run that the lane could not explain; `npm test` 1,365.
 > - **Two owner questions from step 6: answered 2026-12-14** (the heading
 >   stays; the note uses the tab names; see the entry above). As written
 >   on 2026-12-11:

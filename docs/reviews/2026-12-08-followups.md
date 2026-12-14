@@ -908,6 +908,8 @@ on the switch. It now shows on hover and on keyboard focus only.
   pop-up is still up and still covers the loudness number and the profile
   menu (measured in the browser: both covered). It goes the moment the
   pointer leaves the row. No click elsewhere is needed any more.
+  (Answered the same day: "Yes, hide on click". A click now puts it away
+  at once; see "Hide on click" below.)
 - By keyboard nothing changed: Tab onto the switch shows it, and in Album
   Tab onto the head row shows it (the disabled switch cannot take focus).
 - A web view too old for the selector this needs (`:has()`, missing on
@@ -956,6 +958,112 @@ files changed. Details: [evidence](evidence/2026-12-08-followups/README.md),
 pop-up was checked in the browser preview and by the headless lane, not in
 an installed build); the fallback for web views without `:has()`.
 
+## Hide on click, and a thrown scenario that explains itself (2026-12-14). Done.
+
+**Bottom line.** Click the Auto gain staging switch and its pop-up is gone
+at once, with the pointer still on the switch: the loudness number and the
+profile menu behind it are in view straight away. It comes back the next
+time you arrive. Separately, when the browser lane's scenario fails by
+throwing, the failure now says what the page did, so a blank page explains
+itself.
+
+The owner's words: asked "Should the pop-up also drop away the moment you
+click the switch?", he answered **"Yes, hide on click"**.
+
+### Hide on click (`e1d81df`)
+
+- **What happens.** A click in the head row (the switch, its label, or in
+  Album the row itself) puts the pop-up away. It comes back on the next
+  arrival, counted separately for the two ways in: for the mouse, once the
+  pointer has left the row and come back; for the keyboard, once focus has
+  left the head row and come back. So a keyboard user's next Tab onto the
+  switch shows it even if the mouse is still resting on the row.
+- **The keyboard, my call as asked.** Enter flips the switch and puts the
+  pop-up away, the same as a click: you just acted, and want to see the
+  result. Space on the switch is play/pause, as everywhere in the app except
+  text fields, checkboxes and radios (the existing transport rule); it does
+  not flip the switch and leaves the pop-up up. I did not change that rule.
+  Tab away and back shows the pop-up again.
+- **Album.** The switch is disabled there, and a browser sends no click for
+  a disabled control. It now lets the pointer through to the head row, so a
+  click there puts the pop-up away too. Nothing else changes: the head row
+  had the same cursor.
+- **How.** Two marks on the row (`data-tip-hover-off`, `data-tip-focus-off`)
+  set by a click and cleared by the pointer entering or leaving the row, or
+  by focus entering or leaving the head row. The CSS shows the pop-up for
+  hover only without the first and for keyboard focus only without the
+  second. The fallback for web views without `:has()` honours the focus
+  mark too, so there a click now also puts it away until focus leaves.
+- **Seen by hand** in the browser preview at 1440x900: right after the
+  click, pointer still on the switch, the pop-up is hidden and "−9.0 LUFS"
+  and "Hot master (−9)" are visible. Space with keyboard focus on the
+  switch started playback and left the switch off and the pop-up up.
+- **Tests, each seen failing first:** six component tests (the click marks
+  both; the pointer leaving and returning clears the hover mark and moving
+  inside the row does not; a key press with the pointer elsewhere leaves
+  the next hover free; focus leaving and returning clears the focus mark; a
+  click on the label clears on the next focus; Album). The headless lane:
+  straight after the mouse click, with the pointer still on the switch, the
+  pop-up is hidden; it comes back when the pointer returns; Enter flips the
+  switch on and off and the pop-up stays away; Tab away and back shows it;
+  in Album, a click on the disabled switch hides it and the next hover
+  shows it.
+
+### A thrown scenario explains itself (`1ed8615`)
+
+The release session's first full headless run of `4d15afe` failed once:
+`auto-gain-staging-advanced-stopped` at 1760x1125 stayed a blank page for
+the whole 20-second settle and threw before any check ran. It passed on a
+re-run and 70 reloads. The lane had kept nothing to explain it: on a throw
+it reported only the thrown message.
+
+- **Now** a thrown scenario's failure also carries: the page at the throw
+  (address, load state, text length, element count, whether the app's root
+  has anything in it), whether the renderer crashed, page errors, failed
+  requests with their network error, responses of 400 and up, and every
+  console message. The last twelve of each are in the failure; up to 200
+  are in a `.diagnostics.json` beside the screenshot. Pass and fail are
+  unchanged: nothing new fails a scenario.
+- **Proved with a new standing control,** `--force-blank <scenario>`, which
+  aborts every script request of one scenario. Before the change its three
+  failures read exactly like the release session's: "never reached the
+  "ready" state within 20000ms; last text began:" and nothing more. After
+  it, each names the three aborted scripts (`net::ERR_FAILED`), shows the
+  page loaded with no text and nothing in the app's root, and no crash.
+- **Causes I would look at first** (not established): a script request
+  failing at the network level, which leaves the page exactly this blank.
+  On 2026-12-14 one of my own full runs failed in the landing suite with
+  `net::ERR_NO_BUFFER_SPACE` on an image (Windows ran out of socket buffer
+  space) while lanes, bridges and other checks ran at the same time; the
+  same on a script would give this blank page. Or the renderer crashing
+  under memory pressure, which the lane never recorded either. Both would
+  now show in the failure.
+
+### The landing captures
+
+`App.css` and the row are capture inputs, so the captures were re-made.
+They are not repeatable on this PC: two runs a few minutes apart gave
+different Standard and Album shots, and neither change comes from this
+round. Standard differs from `main`'s in the "Mastered" button's
+background, caught partway through a transition (575 pixels). Album
+alternates between its variants. Advanced came out byte-identical to
+`main`'s in the committed run. The committed set is the first run's: its
+Album shot shows every song analyzed, with no "analyzing…" left. Making
+the capture wait for a settled page is on the list.
+
+### What was run
+
+`npm test`: 108 files, 1,365 passed (the six new tests among them), on
+the code committed as `1ed8615`. `npm run verify:headless` on the
+committed tree at `1ed8615`: passed, the landing suite and 103 app checks.
+`npm run verify:landing-assets`: passed. Type check clean. The first full
+headless run failed once on a check this round did not touch; see "The
+one failure in the full lane" in the
+[evidence](evidence/2026-12-08-followups/README.md).
+
+**Not run:** Mac; the installed app; the fallback for web views without
+`:has()`. No engine file changed, so no engine lanes this round.
+
 ## Added to the list on 2026-12-14, not started
 
 From the 0.9.5 review and hand test, for this branch's list and not for
@@ -981,4 +1089,10 @@ From the 0.9.5 review and hand test, for this branch's list and not for
   `scripts/capture-landing-assets.mjs` waits for the track count and one
   second, not for the album analysis. The one `main` has published shows
   "1 track left to analyze" and "analyzing…" on the fourth song. It should
-  wait for the analysis, and the published one is worth re-taking.
+  wait for the analysis, and the published one is worth re-taking. The
+  Standard shot varies too (the "Mastered" button caught partway through a
+  transition), so the whole capture should wait for a settled page.
+- **A one-off in the headless lane** (2026-12-14): the Smart Match header
+  control's tooltip did not appear within 3 s once, at 1760x1125, and never
+  again in 24 runs of that check, nor in the full re-run. Not reproduced;
+  recorded in the evidence file, "Hide on click".
