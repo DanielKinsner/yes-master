@@ -1470,10 +1470,15 @@ pub fn mastering_render_format_staged(
     // falls through to the unchanged render below.
     //
     // When audition has already resolved exactly these settings for exactly
-    // this file version (the Advanced line shows its numbers), the export
-    // takes those gains and the plain render below, which delivers the same
-    // file: the search here would arrive at the same gains bit for bit, and
-    // its delivered pass is the chain built from them (rule 9, pinned by
+    // this audio (the Advanced line shows its numbers), the export takes
+    // those gains and the plain render below, which delivers the same file.
+    // "This audio" is the file version, by path and modification time, and
+    // the decoded samples themselves: a new mix written over the file can
+    // keep its modification time, and must not get the old mix's gains
+    // (`an_export_resolves_for_itself_when_a_replacement_keeps_the_timestamp`).
+    // Why the file is the same: the search here would arrive at the same
+    // gains bit for bit, and its delivered pass is the chain built from them
+    // (rule 9, pinned by
     // `the_export_equals_a_chain_built_from_the_resolved_gains`). That saves
     // the search and uses the three-lane renderer and its cancel checks.
     let reused_gains = (render_settings.auto_gain_staging_enabled()
@@ -1485,7 +1490,9 @@ pub fn mastering_render_format_staged(
             &version_before.path,
             version_before.mtime,
             &render_settings,
+            &samples,
             pcm.sample_rate,
+            pcm.channels,
             encoding,
         )
     })

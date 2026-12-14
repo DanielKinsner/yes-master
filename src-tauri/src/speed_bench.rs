@@ -326,6 +326,8 @@ fn speed_gain_staging_waits() {
                 });
                 let reused = diagnostics_lines(log.path(), "already resolved in audition").len();
                 table.time("export, on, after audition", || export(&path, &warm));
+                // What that export pays to know the gains are for its audio.
+                table.time("  (its content check alone)", || song.content_check());
                 // 1 when that export took audition's resolution, 0 when it
                 // searched for itself.
                 table.add(

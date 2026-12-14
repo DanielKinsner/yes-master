@@ -2032,20 +2032,60 @@ fn v2_worker_timeline() {
 /// The music-like song as a 32-bit float file on disk, for the tests that
 /// export it.
 fn song_on_disk(dir: &std::path::Path) -> PathBuf {
-    let pcm = music_like();
     let path = dir.join("song.wav");
+    write_song(&path, &music_like());
+    path
+}
+
+fn write_song(path: &std::path::Path, pcm: &PlaybackPcm) {
     let spec = hound::WavSpec {
         channels: pcm.channels,
         sample_rate: pcm.sample_rate,
         bits_per_sample: 32,
         sample_format: hound::SampleFormat::Float,
     };
-    let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+    let mut writer = hound::WavWriter::create(path, spec).unwrap();
     for sample in pcm.samples.iter() {
         writer.write_sample(*sample).unwrap();
     }
     writer.finalize().unwrap();
-    path
+}
+
+fn set_modified(path: &std::path::Path, time: SystemTime) {
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(time)
+        .unwrap();
+}
+
+/// Other audio written over a file, with the file's modification time put
+/// back: the path and the time still name the old mix.
+fn replace_keeping_the_timestamp(path: &std::path::Path, pcm: &PlaybackPcm) {
+    let stamp = std::fs::metadata(path).unwrap().modified().unwrap();
+    write_song(path, pcm);
+    set_modified(path, stamp);
+    assert_eq!(std::fs::metadata(path).unwrap().modified().unwrap(), stamp);
+}
+
+/// What an export delivers when nothing is resolved for the file: its
+/// modification time is moved first, so no earlier answer has its name.
+fn cold_export(
+    source: &std::path::Path,
+    settings: &MasteringSettings,
+    out: &std::path::Path,
+) -> (Vec<u8>, crate::types::RenderedMeasurements) {
+    set_modified(
+        source,
+        SystemTime::now() - std::time::Duration::from_secs(300),
+    );
+    let (bytes, measured, stages) = export_bytes(source, settings, out);
+    assert!(
+        !stages.contains(&crate::engine::RenderStage::Verify),
+        "a cold export searches: {stages:?}"
+    );
+    (bytes, measured)
 }
 
 /// One Track export: the delivered file's bytes, its measurements and the
@@ -2173,16 +2213,120 @@ fn an_export_resolves_for_itself_when_the_file_or_the_settings_differ() {
     // The same audio written again (another modification time): another
     // file version, so not reused, and the file is the same as before.
     let (before, _, _) = export_bytes(&source, &settings, &dir.path().join("before"));
-    let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(300);
-    std::fs::File::options()
-        .write(true)
-        .open(&source)
-        .unwrap()
-        .set_modified(earlier)
-        .unwrap();
+    set_modified(
+        &source,
+        SystemTime::now() - std::time::Duration::from_secs(300),
+    );
     let (after, _, stages) = export_bytes(&source, &settings, &dir.path().join("after"));
     assert!(searched(&stages), "a new file version: {stages:?}");
     assert!(after == before);
+}
+
+/// What the export's content check rests on: the fingerprint is the same for
+/// the same decoded audio wherever it sits in memory, and different for one
+/// bit of one sample anywhere, for two samples changing places, for a sample
+/// more or fewer, for another rate or channel count, and for `-0.0` in the
+/// place of `0.0`.
+#[test]
+fn the_audio_fingerprint_tells_decoded_audio_apart_bit_for_bit() {
+    let audio = music_like();
+    let of = |samples: &[f32]| AudioFingerprint::of(samples, 48_000, 2);
+    let same = of(&audio.samples);
+    assert_eq!(same, of(&audio.samples.to_vec()));
+
+    let last = audio.samples.len() - 1;
+    for index in [0, 1, last / 2, last / 2 + 1, last - 1, last] {
+        let mut other = audio.samples.to_vec();
+        other[index] = f32::from_bits(other[index].to_bits() ^ 1);
+        assert_ne!(same, of(&other), "one bit of sample {index}");
+    }
+    let mut swapped = audio.samples.to_vec();
+    swapped.swap(1_000, 1_001);
+    assert_ne!(audio.samples[1_000], audio.samples[1_001]);
+    assert_ne!(same, of(&swapped), "left and right of one frame exchanged");
+    // An odd number of samples: the last one counts too.
+    let odd = &audio.samples[..last];
+    assert_ne!(same, of(odd));
+    let mut odd_changed = odd.to_vec();
+    odd_changed[last - 1] = f32::from_bits(odd_changed[last - 1].to_bits() ^ 1);
+    assert_ne!(of(odd), of(&odd_changed), "the last of an odd number");
+    let mut longer = audio.samples.to_vec();
+    longer.push(0.0);
+    assert_ne!(same, of(&longer));
+
+    assert_ne!(same, AudioFingerprint::of(&audio.samples, 44_100, 2));
+    assert_ne!(same, AudioFingerprint::of(&audio.samples, 48_000, 1));
+    assert_ne!(of(&[0.0, 0.5]), of(&[-0.0, 0.5]));
+    assert_ne!(of(&[]), of(&[0.0]));
+}
+
+/// Review finding on `perf-1` (2026-12-14; Codex's finding 6). A new mix
+/// written over the file with the old modification time kept has the name
+/// audition's resolution is stored under and none of its audio. The export
+/// must not deliver the new mix with the old mix's level in and drive: it
+/// resolves for itself and writes what a cold export of the new mix writes.
+#[test]
+fn an_export_resolves_for_itself_when_a_replacement_keeps_the_timestamp() {
+    use crate::engine::RenderStage;
+    let dir = tempfile::tempdir().unwrap();
+    let source = song_on_disk(dir.path());
+    let settings = switched_on(-9.2, LoudnessPriority::Clean);
+    let old_gains =
+        crate::audio::BenchSong::load(&source).resolve_exact(&settings, ExportEncoding::Wav);
+
+    // The same song 12 dB down, over the same file, same modification time.
+    replace_keeping_the_timestamp(&source, &quiet_music());
+
+    let (replaced, replaced_measured, stages) =
+        export_bytes(&source, &settings, &dir.path().join("replaced"));
+    assert!(
+        !stages.contains(&RenderStage::Verify),
+        "the export took gains resolved on other audio: {stages:?}"
+    );
+    let (cold, cold_measured) = cold_export(&source, &settings, &dir.path().join("cold"));
+    assert_eq!(replaced_measured, cold_measured);
+    assert!(
+        replaced == cold,
+        "the delivered file differs from a cold export's"
+    );
+    // The case is a real one: the old mix's gains are not the new mix's.
+    let mut with_old_gains = settings.clone();
+    with_old_gains.advanced.gain_staging_resolved = Some(old_gains);
+    assert_ne!(
+        replaced_measured.auto_gain_staging_digest,
+        crate::gain_staging::receipt_digest(&with_old_gains)
+    );
+}
+
+/// The same replacement once audition has decoded the new mix (the song was
+/// loaded again) and resolved it: that answer is for the new mix throughout,
+/// its source level included, so the export takes it, and writes what a cold
+/// export writes. The level remembered for the old mix under the same path
+/// and time is not used for it.
+#[test]
+fn auditions_resolution_of_a_replacement_uses_the_replacements_own_level() {
+    use crate::engine::RenderStage;
+    let dir = tempfile::tempdir().unwrap();
+    let source = song_on_disk(dir.path());
+    let first = switched_on(-9.2, LoudnessPriority::Clean);
+    crate::audio::BenchSong::load(&source).resolve_exact(&first, ExportEncoding::Wav);
+
+    replace_keeping_the_timestamp(&source, &quiet_music());
+    let second = switched_on(-10.0, LoudnessPriority::Clean);
+    crate::audio::BenchSong::load(&source).resolve_exact(&second, ExportEncoding::Wav);
+
+    let (reused, reused_measured, stages) =
+        export_bytes(&source, &second, &dir.path().join("reused"));
+    assert!(
+        stages.contains(&RenderStage::Verify),
+        "resolved on this very audio, so reused: {stages:?}"
+    );
+    let (cold, cold_measured) = cold_export(&source, &second, &dir.path().join("cold"));
+    assert_eq!(reused_measured, cold_measured);
+    assert!(
+        reused == cold,
+        "the delivered file differs from a cold export's"
+    );
 }
 
 /// `perf-2`. The prepare job's "already done?" check with auto gain staging
@@ -2230,6 +2374,7 @@ fn the_prepare_job_sees_a_level_already_measured_with_the_switch_on() {
             exact,
             audition: exact.gains,
         },
+        AudioFingerprint::of(&[], 48_000, 2),
     );
     // The same settings, as the frontend sends them (no gains): done.
     assert!(check(&on, &path, mtime), "the level is already measured");

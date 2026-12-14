@@ -65,6 +65,50 @@ impl Key {
     }
 }
 
+/// The decoded audio an answer was worked out on, named by what it is: its
+/// sample rate, its channel count, how many samples it has and a 64-bit hash
+/// of every sample's bits.
+///
+/// A path and a modification time name a file, and a new mix can be written
+/// over a file and keep both (a copy or a sync tool that preserves times, a
+/// coarse file-system clock, two bounces within one tick). This names what
+/// was decoded, bit for bit: `-0.0` is not `0.0`. The hash is the standard
+/// library's SipHash with its fixed key, the one `settings_landing_hash`
+/// uses, so two different songs agree by accident about once in 2^64. It is
+/// compared only within one run of the app and never stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct AudioFingerprint {
+    sample_rate: u32,
+    channels: u16,
+    samples: usize,
+    hash: u64,
+}
+
+impl AudioFingerprint {
+    pub(super) fn of(samples: &[f32], sample_rate: u32, channels: u16) -> Self {
+        use std::hash::Hasher;
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        // Two samples to a word: the same bits in half the hasher's rounds.
+        let mut pairs = samples.chunks_exact(2);
+        for pair in &mut pairs {
+            hasher.write_u64((u64::from(pair[0].to_bits()) << 32) | u64::from(pair[1].to_bits()));
+        }
+        if let [last] = pairs.remainder() {
+            hasher.write_u32(last.to_bits());
+        }
+        Self {
+            sample_rate,
+            channels,
+            samples: samples.len(),
+            hash: hasher.finish(),
+        }
+    }
+
+    fn of_pcm(pcm: &PlaybackPcm) -> Self {
+        Self::of(&pcm.samples, pcm.sample_rate, pcm.channels)
+    }
+}
+
 /// One song's settings, resolved: the exact resolution (what an export
 /// delivers and the line shows) and the gains audition plays. Audition keeps
 /// a fast estimate's drive when the exact one is within
@@ -102,15 +146,19 @@ pub(super) fn audition_gains(
     }
 }
 
-type Entries = VecDeque<(Key, LiveEntry)>;
+/// Each answer with the audio it was worked out on. Audition reads by the
+/// key alone; an export also checks the audio ([`lookup_for_audio`]).
+type Entries = VecDeque<(Key, LiveEntry, AudioFingerprint)>;
 
 fn cache() -> &'static Mutex<Entries> {
     static CACHE: OnceLock<Mutex<Entries>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(VecDeque::new()))
 }
 
-fn levels() -> &'static Mutex<VecDeque<(PathBuf, Option<SystemTime>, SourceLevel)>> {
-    type Levels = Mutex<VecDeque<(PathBuf, Option<SystemTime>, SourceLevel)>>;
+/// Each song's level with the audio it was measured on.
+type Levels = Mutex<VecDeque<(PathBuf, Option<SystemTime>, AudioFingerprint, SourceLevel)>>;
+
+fn levels() -> &'static Levels {
     static LEVELS: OnceLock<Levels> = OnceLock::new();
     LEVELS.get_or_init(|| Mutex::new(VecDeque::new()))
 }
@@ -148,7 +196,7 @@ fn remember_rate(key: &Key, rate: u32) {
 }
 
 fn find(entries: &Entries, key: &Key) -> Option<LiveEntry> {
-    entries.iter().find(|(k, _)| k == key).map(|(_, r)| *r)
+    entries.iter().find(|(k, ..)| k == key).map(|(_, r, _)| *r)
 }
 
 /// For the audio command thread: never waits. A busy lock reads as a miss,
@@ -167,27 +215,62 @@ pub(super) fn lookup(key: &Key) -> Option<LiveEntry> {
     )
 }
 
-fn insert(key: Key, resolution: LiveEntry) {
+/// For an export: the answer held for `key`, only when it was worked out on
+/// the very audio the export decoded. The key names the file by its path and
+/// modification time, and a replacement can keep both; an export that took
+/// the old mix's level in and drive would deliver the new mix off its target.
+/// On any difference the caller resolves for itself, as an export always did
+/// before it could reuse an answer. `decoded` is only asked for (it hashes
+/// the whole decode) when there is an answer to check.
+pub(super) fn lookup_for_audio(
+    key: &Key,
+    decoded: impl FnOnce() -> AudioFingerprint,
+) -> Option<LiveEntry> {
+    let (entry, resolved_on) = cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .iter()
+        .find(|(k, ..)| k == key)
+        .map(|(_, entry, audio)| (*entry, *audio))?;
+    if resolved_on == decoded() {
+        return Some(entry);
+    }
+    crate::diagnostics::info(
+        "auto gain staging: the answer held for this file was worked out on other audio \
+         (the file changed and kept its modification time); the export resolves for itself",
+    );
+    None
+}
+
+fn insert(key: Key, resolution: LiveEntry, audio: AudioFingerprint) {
     let mut entries = cache()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    entries.retain(|(k, _)| *k != key);
+    entries.retain(|(k, ..)| *k != key);
     while entries.len() >= MAX_ENTRIES {
         entries.pop_front();
     }
-    entries.push_back((key, resolution));
+    entries.push_back((key, resolution, audio));
 }
 
 /// The source's level, measured once per song with the export's own
 /// measurement (`measure_source_level` over the decoded file), so audition's
-/// level in is exactly the export's.
-fn source_level(key: &Key, pcm: &PlaybackPcm) -> CommandResult<SourceLevel> {
+/// level in is exactly the export's. A level kept under this file's name is
+/// used only for the audio it was measured on (`audio` names `pcm`): after a
+/// replacement that kept the modification time, the level is the new mix's.
+fn source_level(
+    key: &Key,
+    pcm: &PlaybackPcm,
+    audio: AudioFingerprint,
+) -> CommandResult<SourceLevel> {
     if let Some(level) = levels()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .iter()
-        .find(|(path, mtime, _)| key.same_source(path, *mtime))
-        .map(|(_, _, level)| *level)
+        .find(|(path, mtime, measured_on, _)| {
+            key.same_source(path, *mtime) && *measured_on == audio
+        })
+        .map(|(.., level)| *level)
     {
         return Ok(level);
     }
@@ -195,10 +278,11 @@ fn source_level(key: &Key, pcm: &PlaybackPcm) -> CommandResult<SourceLevel> {
     let mut entries = levels()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    entries.retain(|(path, mtime, ..)| !key.same_source(path, *mtime));
     while entries.len() >= MAX_LEVELS {
         entries.pop_front();
     }
-    entries.push_back((key.path.clone(), key.mtime, level));
+    entries.push_back((key.path.clone(), key.mtime, audio, level));
     Ok(level)
 }
 
@@ -219,7 +303,7 @@ pub(super) fn estimate(
     }
     let level = match analysis {
         Some(level) => level,
-        None => source_level(key, pcm)?,
+        None => source_level(key, pcm, AudioFingerprint::of_pcm(pcm))?,
     };
     let mut unresolved = settings.clone();
     unresolved.advanced.gain_staging_resolved = None;
@@ -248,7 +332,8 @@ pub(super) fn resolve_cached(
     if let Some(hit) = lookup(key) {
         return Ok(Some(hit));
     }
-    let level = source_level(key, pcm)?;
+    let audio = AudioFingerprint::of_pcm(pcm);
+    let level = source_level(key, pcm, audio)?;
     let mut unresolved = settings.clone();
     unresolved.advanced.gain_staging_resolved = None;
     let resolution = crate::gain_staging::resolve_preview(
@@ -266,7 +351,7 @@ pub(super) fn resolve_cached(
     if let Some(entry) = entry {
         if !cancel.load(std::sync::atomic::Ordering::Relaxed) {
             remember_rate(key, pcm.sample_rate);
-            insert(key.clone(), entry);
+            insert(key.clone(), entry, audio);
         }
     }
     Ok(entry)

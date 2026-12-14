@@ -60,6 +60,17 @@ impl BenchSong {
         self.resolve(settings, encoding).exact.gains
     }
 
+    /// The export's content check on this song: the fingerprint of the
+    /// whole decode, which an export takes once before it accepts audition's
+    /// gains, and audition takes once for each answer it works out.
+    pub(crate) fn content_check(&self) {
+        std::hint::black_box(gain_staging_live::AudioFingerprint::of(
+            &self.pcm.samples,
+            self.pcm.sample_rate,
+            self.pcm.channels,
+        ));
+    }
+
     /// Audition's fast estimate for these settings (priority Clean), as the
     /// worker computes it before the exact result. Never cached.
     pub(crate) fn estimate(
@@ -519,16 +530,26 @@ pub async fn prepare_preview_level(
 /// the export can skip its search. `None` on any difference in the file
 /// version, the settings or the export format: the export then resolves for
 /// itself, as before.
+///
+/// `samples` is the audio the export decoded. The gains are handed over only
+/// when they were worked out on that very audio (2026-12-14): a new mix
+/// written over the file can keep its modification time, and would otherwise
+/// be exported with the old mix's level in and drive.
 pub(crate) fn resolved_gain_staging_for_export(
     canonical: &Path,
     mtime: Option<std::time::SystemTime>,
     settings: &MasteringSettings,
+    samples: &[f32],
     source_rate: u32,
+    channels: u16,
     encoding: ExportEncoding,
 ) -> Option<ResolvedGainStaging> {
     let preview = output_route::preview_settings(settings, source_rate, encoding);
     let key = gain_staging_live::Key::new(canonical, mtime, &preview)?;
-    gain_staging_live::lookup(&key).map(|entry| entry.exact.gains)
+    gain_staging_live::lookup_for_audio(&key, || {
+        gain_staging_live::AudioFingerprint::of(samples, source_rate, channels)
+    })
+    .map(|entry| entry.exact.gains)
 }
 
 /// Whether the prepared preview level already held is the one these settings
