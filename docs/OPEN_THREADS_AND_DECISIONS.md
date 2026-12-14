@@ -1,5 +1,54 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-12-14 — YES Master 0.9.5 is published and the site offers it.**
+>
+> - **The merge.** Pull request #68's checks were all green on `a9c80c5`
+>   the evening of 2026-12-11. Nothing wakes the release session when a
+>   pull request's checks pass and the app restarted that night, so the
+>   merge the owner had approved ("Yes, merge on green"; "meh you can just
+>   merge it to main when the build is green.") waited until he asked on
+>   2026-12-14. Merged then by fast-forward: `main` was `a9c80c5`.
+> - **The owner's word.** Asked "Publish 0.9.5 and update the site as soon
+>   as the draft passes my checks?" (the alternative: wait for his
+>   listening check of the playback fix), he answered **"Yes, publish it"**.
+> - **The release run** (`49342666255`, #13) from `main`. GitHub gave the
+>   Mac build no machine twice ("not acquired by Runner", with its own
+>   capacity note); the third attempt passed every job, the audit of the
+>   complete draft included. 14 files; the 13 listed in `SHA256SUMS.txt`
+>   all verified after download.
+> - **Installed check, office PC.** The draft's Windows installer
+>   (`42fab129…20f1`), silent install over the unsigned test build: the
+>   log reads `YES Master 0.9.5 (build a9c80c5 · 2026-12-14 17:48)
+>   starting`, then `update check: up to date`; the saved session was
+>   untouched. The screen-driven hand test of 2026-12-11 was on the test
+>   build `3931e75`; the two display fixes after it (`a2806de`) are covered
+>   by tests, not by a screen check of this build.
+> - **Published** 2026-12-14T18:34:34Z as `yes-master-v0.9.5-manual-13`
+>   (release `482060314`), marked latest. Downloaded again without signing
+>   in: `latest.json`, the Windows installer and the Mac disk image match
+>   `SHA256SUMS.txt`, and the updater feed
+>   (`releases/latest/download/latest.json`) says 0.9.5.
+> - **The site** (`0f9fb10`): `RELEASE_TAG` and `RELEASE_METADATA` point at
+>   the release (sizes and digests as published). `npm test` 1,288 passed,
+>   `npm run verify:headless` passed (landing suite, 100 app checks).
+>   Production deployment `dpl_6j8mwHcU5SyA41Re1hgHsaituByk` from that
+>   commit; `npm run verify:landing-smoke -- https://www.yesdsp.com`
+>   passed, and the live scripts name only the 0.9.5 tag and files.
+>   Rollback target: `dpl_2WUpSA1H7BXzEN4FnUe7HB9CbtXA` (the 0.9.4 site).
+> - **Not checked:** the playback fix by ear (the owner chose to publish
+>   without his listening check; measured only); nobody has opened the Mac
+>   build; the in-app update from 0.9.4 to 0.9.5 was not watched (the
+>   office PC went from a test build to this one). CI on `main` at
+>   `a9c80c5` shows red because GitHub cancelled four Mac jobs for lack of
+>   machines while the release run held them; the same commit passed all 11
+>   checks on the pull request. CI on `0f9fb10` was running when this was
+>   written.
+> - **Still open:** the follow-ups on `claude/loving-raman-8a1bf0` (steps 6
+>   and 7 approved at option A; step 8 held; its finished steps not yet
+>   checked by the release session), Codex's findings 4, 6 and 7, playback
+>   on a saturated machine, and the MP3 quality change (pull request #66,
+>   draft, conflicting).
+
 > **2026-12-11 — The smart features are on `main`; Codex's DSP review held
 > 0.9.5 for four fixes, which are on a branch with version 0.9.5. Not
 > merged, no release, no deployment.**

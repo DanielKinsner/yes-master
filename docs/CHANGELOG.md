@@ -12,6 +12,36 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
+## 2026-12-14 — YES Master 0.9.5 published
+
+Tag `yes-master-v0.9.5-manual-13`, built from `a9c80c5`, published
+2026-12-14T18:34:34Z on the owner's word ("Yes, publish it"). The site
+offers it since the same day (`0f9fb10`).
+
+- **Smart Match (Beta):** pick a reference song and the tone is nudged
+  toward it, in Standard and Advanced.
+- **Auto gain staging (Beta, off by default):** level-aware drive into the
+  limiter, in Advanced, with a `Clean` and a `Reach target` priority.
+- **Advanced layout:** both features sit in the main column, out of the
+  right rail.
+- **A mix bounced over the same file is noticed** when the window becomes
+  active, before a play and before an export, and is analysed again with
+  its own loudness, tone, length and format. A Play or an export that was
+  already waiting takes the new file too, the receipt describes it, and the
+  Auto gain staging line shows its numbers.
+- **The first switch-on of Auto gain staging** changes nothing until a
+  verified result.
+- **Playback:** a live edit that trades gain ahead of the limiter for gain
+  after it no longer sends audio out above the steady level (in 0.9.4 a
+  large input gain step with `Preview LUFS` on could peak above full
+  scale). Exports were never affected.
+- **Speed:** the launch and preview work merged on 2026-12-08 ships here.
+- With both Beta features off, exports are bit-identical to 0.9.4's (987
+  compared values, 0 differences).
+
+Not in this release: the MP3 quality change, and the follow-ups from the
+2026-12-08 review and from Codex's review (its findings 4, 6 and 7).
+
 ## 2026-12-08 — The 0.9.5 fix set on the smart features (branch)
 
 Internal entry, not a release. On `claude/loving-raman-8a1bf0`; not merged
