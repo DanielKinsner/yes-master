@@ -439,7 +439,10 @@ plan's locked copy
   2026-08-25 carve-out). Off and in Album the block shows the head row alone: the
   line is not drawn but stays the polite live status and is the head row's
   tooltip on hover and keyboard focus (in Album the head row takes focus,
-  since the disabled switch cannot). On, the line shows the whole lines the
+  since the disabled switch cannot). The focus a mouse click leaves on the
+  switch does not show it (since 2026-12-14: it used to stay up over the
+  loudness number and the profile menu until a click somewhere else); it
+  goes when the pointer leaves the row. On, the line shows the whole lines the
   block has room for, at least one at every supported console size, and ends
   in an ellipsis when longer, with the full line in the same tooltip, so the
   deck never grows. At 1700 px wide and up, below 960 px tall (where the deck

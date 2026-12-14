@@ -281,7 +281,9 @@ note (Checkpoint C) is `docs/reviews/2026-11-25-auto-gain-staging-phase-c.md`.
   loudest peak automatically: it stops there and says what loudness it
   reached. **Reach target** (the tab reads `Push to target`) goes past the
   clean limit; the existing export checks still apply, and an export that
-  limited by more than 6 dB carries an advisory note saying by how much. Some songs cannot
+  limited by more than 6 dB carries an advisory note saying by how much, in
+  the tabs' names ("Push to target limited this song by up to 9.4 dB to get
+  to -9.0 LUFS. Check it by ear. Stay clean stops at 6 dB."). Some songs cannot
   reach a loud target at all under the ceiling, because the export's final
   true-peak check holds them down; Reach target then stops and says so. It
   keeps the loudest result it found, with the least limiting that reaches

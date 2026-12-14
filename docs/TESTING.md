@@ -1040,12 +1040,18 @@ cargo run --release --example auto_gain_staging_research -- --library "<free-cc 
   delivered bytes, measurements and receipt line equal an export that
   resolves for itself: Clean, Reach target, a delivery at another rate),
   `an_export_resolves_for_itself_when_the_file_or_the_settings_differ`,
+  `an_export_resolves_for_itself_when_a_replacement_keeps_the_timestamp`
+  (other audio over the same file with the same modification time: the
+  export searches and writes what a cold export writes),
+  `auditions_resolution_of_a_replacement_uses_the_replacements_own_level`,
+  `the_audio_fingerprint_tells_decoded_audio_apart_bit_for_bit`,
   `the_prepare_job_sees_a_level_already_measured_with_the_switch_on` and
   `the_worker_reuses_the_estimates_landing_only_for_the_same_chain`. A
   change to how the export, the prepare job or the audition worker reuse a
   resolution or a measurement runs these and the export-identity harness.
   Timings: `speed_bench::speed_gain_staging_waits` (opt-in, release build;
-  `YES_SPEED_PRIORITIES="clean;reach"`), before and after.
+  `YES_SPEED_PRIORITIES="clean;reach"`), before and after; its "content
+  check alone" row is what the export's fingerprint costs.
 - **The one preview-worker permit (2026-12-08 follow-ups, step 2), in the
   normal suite:**
   `the_advanced_line_reads_a_resolved_answer_while_the_permit_is_held` (the

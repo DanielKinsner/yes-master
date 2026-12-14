@@ -9,6 +9,18 @@
 > option A (running note, step 7b; plan
 > `docs/plans/2026-12-11-reuse-a-reference-plan.md`); step 8 is held, the A
 > options included.
+>
+> **Answered 2026-12-14.** The release session checked the branch at
+> `04e6633` and put five items to the owner with a recommendation on each
+> ("Go with my recommendation on all five?"). His answer: **"Yes, all
+> five"**. (1) Step 1's reuse at export gets a content check before it
+> lands. (2) The Auto gain staging pop-up shows on hover and keyboard focus
+> only, not on the focus a mouse click leaves. (3) The 6a heading stays as
+> built. (4) The 6e export note uses the tab names: "Push to target limited
+> this song by up to 9.4 dB to get to -9.0 LUFS. Check it by ear. Stay
+> clean stops at 6 dB." (5) The 7b menu and question words stay as
+> written. All built ([running note](2026-12-08-followups.md), "After the
+> release session's check"). Step 8 stays held.
 
 Steps 1 to 5 of the follow-ups are done and needed no decision
 ([running note](2026-12-08-followups.md)). **Nothing on this page is built.**
@@ -95,7 +107,8 @@ the figure, and the export warns only when the result is louder than
 - **A (my recommendation).** An advisory note on the export (not a block)
   when `Reach target` limited by more than 6 dB: **"Reach target limited
   this song by up to 9.4 dB to get to -9.0 LUFS. Check it by ear. Clean
-  stops at 6 dB."**
+  stops at 6 dB."** (Since 2026-12-14 the note uses the tab names: "Push to
+  target limited… Stay clean stops at 6 dB.")
 - **B.** The same note, and also in the Advanced line while auditioning.
 - **C.** Leave as is: `Reach target` is the opt-in mode and the figure is on
   screen.

@@ -191,7 +191,17 @@ measurements. A superseded resolution is cancelled and never stored. A Track
 export reads the same cache (`audio::resolved_gain_staging_for_export`): for
 the same file version, settings and export format it takes the exact gains
 and the plain three-lane render, which delivers the same bytes as its own
-search; on any difference it searches for itself. With priority Clean, the worker first plays
+search; on any difference it searches for itself. The file version (path
+and modification time) is not enough for that: a new mix written over a
+file can keep its modification time. So every answer is kept with a
+fingerprint of the decoded audio it was worked out on
+(`gain_staging_live::AudioFingerprint`: sample rate, channel count, sample
+count and a 64-bit hash of every sample's bits), the export fingerprints
+its own decode when there is an answer to take, and takes it only when the
+two are equal (`lookup_for_audio`; since 2026-12-14). The source level
+remembered per file is bound to the same fingerprint, so an answer is never
+worked out from another mix's level. Audition's own reads are by the key
+alone, as before. With priority Clean, the worker first plays
 a fast estimate (Slice 8, `gain_staging::estimate_preview`: the same search
 on chunks run on the shared peak-measurement thread budget, its final
 check emulated from the lowpass half of the qualified peak meter; the
