@@ -22,10 +22,33 @@
 >   checks, first run). No engine, bridge or dependency file differs
 >   between the two commits. Taking out each half of the export fix
 >   (`48e48f5`) made that half's new test fail.
+> - **Test build on the office PC, for the owner's look (2026-12-14, 19:02
+>   local; owner: "Go for it.").** Unsigned, built from `d1636ab` with
+>   `npm run build:windows` on a clean tree, installer SHA-256
+>   `c4926739…f860fc`, silent install over the published 0.9.5. Started
+>   once and closed again: the log reads `YES Master 0.9.5 (build d1636ab ·
+>   2026-12-14 19:01) starting`, the saved session came back (2 songs,
+>   only its save time changed), "update check: up to date", no warnings
+>   or errors. The build line in Help is the only thing that tells it from
+>   the published 0.9.5. `session.json` backup:
+>   `session-2026-12-14-before-followups-test-build.json`. To go back:
+>   install 0.9.5 from the site. **The owner's look is pending**, about
+>   five minutes, nothing by ear:
+>   1. Help (`?`) reads `build d1636ab`.
+>   2. Advanced, Auto gain staging off: the pointer on its switch shows the
+>      pop-up; a click on the switch puts it away at once, pointer still
+>      there; off the row and back, it shows again.
+>   3. Auto gain staging on: the heading "If it can't get this loud
+>      cleanly:" over the tabs `Stay clean` and `Push to target`.
+>   4. Smart Match, "Choose reference…", pick a song: the row reads "Your
+>      reference: … LUFS"; Advanced offers "Use reference loudness";
+>      Standard marks one Loudness choice "closest to your reference".
+>   5. "Change…" on that row opens a small menu: the file dialog first,
+>      then recent references and "Use for every song".
 > - **Not checked:** any Mac build beyond CI; the new screens in an
->   installed app; anything by ear; the pop-up's fallback for a web view
->   without `:has()` (macOS 11). The speed figures are the follow-up
->   session's own measurements.
+>   installed app beyond the one start above; anything by ear; the
+>   pop-up's fallback for a web view without `:has()` (macOS 11). The
+>   speed figures are the follow-up session's own measurements.
 > - **Open, none blocking:** two one-off browser-lane failures, causes
 >   unknown and not reproduced (the release session's: one scenario stayed
 >   a blank page for 20 s, and 70 loads afterwards, 30 of them with every
