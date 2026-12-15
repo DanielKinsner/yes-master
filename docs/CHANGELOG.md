@@ -12,11 +12,31 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
+## 2026-12-14 — The smart-feature follow-ups are on `main` (not a release)
+
+Internal entry, not a release: no version change, no build published, no
+site deployment. `main` moved from `73a6b73` to `b8bba6f` by fast-forward
+on 2026-12-15T02:07:22Z, on the owner's word ("yes merge on green."),
+after all 11 checks passed on that commit
+([#69](https://github.com/DanielKinsner/yes-master/pull/69), 47 commits).
+0.9.5 stays the published version; this work ships with the next release.
+
+- On `main` now: the five follow-up entries dated 2026-12-08 to 2026-12-14
+  in this ledger (speed, plainer words, the reference's loudness, reuse a
+  reference, and the one fix and two changes after the release session's
+  check).
+- Exported audio with both Beta features off is unchanged: export identity
+  987 values, 0 differences against the 0.9.5 release record (run on
+  `4d15afe`; no engine file changed after it).
+- Not on `main`: step 8 (the sound questions, held), Codex's findings 4, 6
+  beyond the export guard and 7, and the MP3 quality change
+  ([#66](https://github.com/DanielKinsner/yes-master/pull/66), draft).
+
 ## 2026-12-14 — Follow-ups: one fix and two changes after the release session's check (branch)
 
-Internal entry, not a release. On `claude/loving-raman-8a1bf0`, which now
-contains `main` at `73a6b73`; not merged to `main`. Owner, 2026-12-14, to
-five items the release session put to him: "Yes, all five".
+Internal entry, not a release. Built on `claude/loving-raman-8a1bf0`; on
+`main` since 2026-12-14 (`b8bba6f`). Owner, 2026-12-14, to five items the
+release session put to him: "Yes, all five".
 
 - **Fix, never released:** with Auto gain staging on, an export takes the
   gains audition already worked out only when the audio it decoded is the
@@ -38,9 +58,9 @@ five items the release session put to him: "Yes, all five".
 
 ## 2026-12-14 — Follow-ups, step 7b: reuse a reference (branch)
 
-Internal entry, not a release. On `claude/loving-raman-8a1bf0`, which now
-contains `main` at 0.9.5 (`a9c80c5`); not merged to `main`. Owner,
-2026-12-11: "Yes, go" to option A of item 7b. App only; no audio changes.
+Internal entry, not a release. Built on `claude/loving-raman-8a1bf0`; on
+`main` since 2026-12-14 (`b8bba6f`). Owner, 2026-12-11: "Yes, go" to
+option A of item 7b. App only; no audio changes.
 
 - "Choose reference…" and "Change…" open a small menu when there is
   something to offer: the file dialog, the last five references picked on
@@ -83,9 +103,9 @@ Not in this release: the MP3 quality change, and the follow-ups from the
 
 ## 2026-12-11 — Follow-ups, step 7a: the reference's loudness (branch)
 
-Internal entry, not a release. On `claude/loving-raman-8a1bf0`; not merged
-to `main`. Owner, 2026-12-11: "Yes, go" to option A of item 7a. No audio
-changes.
+Internal entry, not a release. Built on `claude/loving-raman-8a1bf0`; on
+`main` since 2026-12-14 (`b8bba6f`). Owner, 2026-12-11: "Yes, go" to
+option A of item 7a. No audio changes.
 
 - Picking a Smart Match reference also measures its loudness, from the
   audio already decoded, and keeps that one number with the reference.
@@ -100,9 +120,9 @@ changes.
 
 ## 2026-12-11 — Follow-ups, step 6: plainer words on the smart features (branch)
 
-Internal entry, not a release. On `claude/loving-raman-8a1bf0`; not merged
-to `main`. Owner, 2026-12-11: "Yes, go" to option A on every item of step 6
-in the decision brief. No audio changes.
+Internal entry, not a release. Built on `claude/loving-raman-8a1bf0`; on
+`main` since 2026-12-14 (`b8bba6f`). Owner, 2026-12-11: "Yes, go" to
+option A on every item of step 6 in the decision brief. No audio changes.
 
 - Auto gain staging's two tabs have a visible heading, "If it can't get
   this loud cleanly:", and read `Stay clean` and `Push to target`. In the
@@ -123,8 +143,8 @@ in the decision brief. No audio changes.
 
 ## 2026-12-08 — Follow-ups after the 0.9.5 line (branch, under way)
 
-Internal entry, not a release. On `claude/loving-raman-8a1bf0`, after the
-frozen 0.9.5 line; not merged to `main`.
+Internal entry, not a release. Built on `claude/loving-raman-8a1bf0`, after
+the frozen 0.9.5 line; on `main` since 2026-12-14 (`b8bba6f`).
 
 - Speed, part 1: with Auto gain staging on, an export reuses the gains
   audition already resolved for the same file and settings (about 4.7 s

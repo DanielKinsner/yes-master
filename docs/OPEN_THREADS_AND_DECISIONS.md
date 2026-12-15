@@ -1,11 +1,53 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-12-14 — The smart-feature follow-ups are on `main` (`b8bba6f`).
+> Not a release: no version change, no build published, no deployment.**
+> `main` moved from `73a6b73` to `b8bba6f` by fast-forward on
+> 2026-12-15T02:07:22Z
+> ([#69](https://github.com/DanielKinsner/yes-master/pull/69), 47
+> commits), on the owner's word: "yes merge on green." 0.9.5 stays the
+> published version; this work ships with the next release.
+>
+> - **What is on `main` now:** steps 1 to 7 of the follow-ups (speed,
+>   plainer words, the reference's loudness, reuse a reference) and the
+>   one fix and two changes of 2026-12-14. The entry below has each step.
+> - **The checks.** All 11 jobs of CI run 49425507756 passed on `b8bba6f`
+>   (the Windows desktop job took 73 minutes: its build cache missed). The
+>   release session's own runs on the office PC: on `4d15afe`, `cargo fmt`,
+>   `cargo clippy --all-targets`, `cargo test` (965 passed), both phone
+>   bridge lanes, `npm test` (1,359), export identity (987 values, 0
+>   differences against the 0.9.5 release record) and `verify:headless`
+>   (103 checks, on its second run: see "Open" below); on `b8bba6f`,
+>   `npm test` (1,365), `verify:landing-assets` and `verify:headless` (103
+>   checks, first run). No engine, bridge or dependency file differs
+>   between the two commits. Taking out each half of the export fix
+>   (`48e48f5`) made that half's new test fail.
+> - **Not checked:** any Mac build beyond CI; the new screens in an
+>   installed app; anything by ear; the pop-up's fallback for a web view
+>   without `:has()` (macOS 11). The speed figures are the follow-up
+>   session's own measurements.
+> - **Open, none blocking:** two one-off browser-lane failures, causes
+>   unknown and not reproduced (the release session's: one scenario stayed
+>   a blank page for 20 s, and 70 loads afterwards, 30 of them with every
+>   core busy, had 0 failures; the follow-up session's: a tooltip not shown
+>   within 3 s); the landing captures do not repeat run to run on the
+>   office PC, and the capture script does not wait for album analysis;
+>   `.smart-match-switch:disabled` now also ignores the pointer (no visible
+>   effect found); after a new mix is written over a file with its date
+>   kept, audition can still show and play the old mix's numbers until a
+>   re-analysis (the export is right).
+> - **Held, as before:** step 8 (the sound questions), Codex's findings 4,
+>   6 beyond the export guard and 7, playback on a saturated machine, and
+>   the MP3 quality change
+>   ([#66](https://github.com/DanielKinsner/yes-master/pull/66), draft,
+>   conflicting).
+
 > **2026-12-14 — Follow-ups after the 0.9.5 line: resumed on the owner's
 > word of 2026-12-11 ("yes you can restart on it."); `main` at `73a6b73`
 > (0.9.5 published) is merged in (`5c1e616`). Steps 1 to 7 are done (6, 7a
 > and 7b at option A, as decided), and so are the one fix and two changes
-> the owner approved on 2026-12-14 ("Yes, all five"); step 8 is held. Not
-> merged to `main`.** Asked "go with option A on steps 6 and 7,
+> the owner approved on 2026-12-14 ("Yes, all five"); step 8 is held. On
+> `main` since 2026-12-14 (`b8bba6f`, the entry above).** Asked "go with option A on steps 6 and 7,
 > and hold the sound questions until Codex's review lands?", the owner
 > answered "Yes, go". The work was paused on the evening of 2026-12-08
 > (owner: "Let's do your recommendation bro. The follow ups can resume if
