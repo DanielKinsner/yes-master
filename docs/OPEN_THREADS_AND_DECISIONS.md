@@ -1,5 +1,46 @@
 # YES Master — Open Threads & Owner Decisions
 
+> **2026-12-23 — 0.9.6 is prepared on `claude/release-0.9.6` (local). Not
+> merged, not published, not deployed; the engine lane is not finished.**
+> Owner: "Prep 0.9.6", to option (a) of that day's look at the project:
+> "the finished follow-ups, the missing feature copy, the wording trims, and
+> the faster MP3 export you already picked. Publishing stays your call."
+>
+> - **In it, on top of `main` (`9c7939a`):** the MP3 quality change
+>   ([#66](https://github.com/DanielKinsner/yes-master/pull/66), merged in);
+>   version 0.9.6; both Beta features named in Help, the user and testing
+>   guides, the README, the site's Advanced section (matrix S-15, S-16) and
+>   the release notes; the Auto gain staging line with the plain result
+>   first; two Smart Match captions instead of three (the G6 limitation
+>   stays); new app captures. `CHANGELOG.md` has the list. The new sentences
+>   are proposed wording: the owner has not read them yet.
+> - **Passed, office PC:** `cargo fmt --check`; `cargo clippy --all-targets
+>   -- -D warnings`; the MP3 tests (4 unit, 3 export), the LAME quality read
+>   back from the delivered file included; `cargo metadata --locked` for the
+>   three lockfiles; `npm test` before the captures were retaken: 1,366
+>   passed and the capture freshness gate failed as it should, then that
+>   gate and the 280 tests in the files the last wording touches; the landing
+>   browser suite; the app browser suite, 176 screens, with one failure
+>   (`album-4` reduced motion, an image not loaded:
+>   `ERR_INSUFFICIENT_RESOURCES`, the PC was out of memory) that passed when
+>   rerun alone.
+> - **Not finished, no failure seen:** the full engine tests, the private
+>   fixture lane and the export-identity comparison. After Effects held 48
+>   to 73 GB and Windows had about 1 GB left to allocate, so the build ran
+>   out of memory and later runs were stopped on purpose to protect the
+>   owner's open projects. They must pass before the merge: run them from
+>   `src-tauri` with After Effects closed (the fixture lane in
+>   `TESTING.md`; `--test export_baseline -- --ignored --nocapture`, then
+>   `compare_outside_mp3.py` in `reviews/evidence/2026-12-08-mp3-quality-2/`
+>   against `2026-12-11-release-095/export-a471d5b.json`: only MP3 outputs
+>   may differ).
+> - **Not checked:** CI (it needs the push), any Mac, an installed 0.9.6,
+>   anything by ear.
+> - **Next, each on the owner's word:** push and open the pull request;
+>   merge; the release run and publishing; the site deployment. Step 8 (the
+>   sound questions) stays held: nothing here changes what a master sounds
+>   like except the MP3 encoder's setting.
+
 > **2026-12-14 — The smart-feature follow-ups are on `main` (`b8bba6f`).
 > Not a release: no version change, no build published, no deployment.**
 > `main` moved from `73a6b73` to `b8bba6f` by fast-forward on
