@@ -12,6 +12,28 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
+## 2026-12-23 — YES Master 0.9.6 prepared (branch, not published)
+
+Branch `claude/release-0.9.6`. Nothing is merged, published or deployed; the
+site and GitHub still offer 0.9.5. Owner, 2026-12-23: "Prep 0.9.6".
+
+- **MP3 exports are faster:** LAME quality 2 instead of 0, the owner's choice
+  of 2026-12-08 ([#66](https://github.com/DanielKinsner/yes-master/pull/66)).
+  A 4-minute song at 320 kbps took 11.3 s instead of 17.8 s when it was
+  measured. Only MP3 files change.
+- **The follow-ups that were on `main`** since 2026-12-14 (speed, plainer
+  words, the reference's loudness, reuse a reference) ship with it.
+- **Both Beta features are now described where people look:** in-app Help, the
+  user and testing guides, the README, the site's Advanced section and the
+  release notes. 0.9.5 shipped them with no mention outside `PRODUCT.md`.
+- **Wording:** the Auto gain staging line starts with the plain result ("No
+  limiting needed.", "Limiting up to 3.1 dB."), then the two gains. Smart
+  Match's popover has two short captions instead of three.
+- **Release notes** now have a "What's new" part, and a test ties it to the
+  version number.
+- The user guide no longer says a master is written next to the source file;
+  the app asks where to save.
+
 ## 2026-12-14 — The smart-feature follow-ups are on `main` (not a release)
 
 Internal entry, not a release: no version change, no build published, no
