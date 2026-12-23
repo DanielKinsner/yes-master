@@ -123,7 +123,7 @@ execution spec is `docs/plans/2026-06-12-shippability-roadmap.md`.
 
 ## Build from source
 
-Prerequisites: Node 22+, Rust (stable), and the Tauri 2 platform
+Prerequisites: Node 22.22.2+ or 24.15+, Rust (stable), and the Tauri 2 platform
 prerequisites for your OS.
 
 ```powershell

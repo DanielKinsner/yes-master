@@ -170,8 +170,11 @@ describe("MasterOutPanel", () => {
     );
     const pips = container.querySelectorAll(".lufs-bar-hold");
     expect(pips.length).toBe(2);
-    // -6 dB on a -36..0 scale sits at 83.33% from the bottom.
-    expect((pips[0] as HTMLElement).style.bottom).toBe("83.33333333333334%");
+    // -6 dB on a -36..0 scale sits at 83.33% from the bottom. Compared as a
+    // number: browsers, and jsdom from 30 on, round the text to six digits.
+    const { bottom } = (pips[0] as HTMLElement).style;
+    expect(bottom.endsWith("%")).toBe(true);
+    expect(parseFloat(bottom)).toBeCloseTo((30 / 36) * 100, 3);
     await act(async () => {
       root.unmount();
     });
