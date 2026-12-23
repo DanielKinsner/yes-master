@@ -16,38 +16,49 @@
 >   first; two Smart Match captions instead of three (the G6 limitation
 >   stays); new app captures. `CHANGELOG.md` has the list. The new sentences
 >   are proposed wording: the owner has not said he has read them.
-> - **Passed, office PC, on `98093c7`** (only documents changed after it):
+> - **Passed, office PC, on `98093c7`** (only documents changed before the merge):
 >   the full engine tests with the private fixture lane, 967 passed, 0
 >   failed, 61 ignored; `npm test`, 1,367 passed; the landing and app browser
->   suites, except the one screen below; export identity: nothing but the MP3 files differs from
->   0.9.5, and those equal the 2026-12-08 quality-2 record
+>   suites, except the one screen below; export identity: nothing but the MP3
+>   files differs from 0.9.5, and those equal the 2026-12-08 quality-2 record
 >   ([evidence](reviews/evidence/2026-12-23-release-096/README.md)).
 >   Earlier the same day, on the same Rust code: `cargo fmt --check` and
 >   `cargo clippy --all-targets -- -D warnings`.
-> - **Open, small, on `main` before this work too:** at the minimum window
->   (1360x740), Standard's Create Master hangs 14 px below the bottom edge
->   while "Measuring preview level…" shows after a Smart Match pick. The
->   extra line makes the Preview panel taller; when it goes, everything
->   fits. The browser check `smart-match-standard-pick` therefore fails now
->   and then: 1 of 4 reruns here and 3 of 6 on `9c7939a`, at the same pixel.
->   CI's "Web E2E" can go red for this alone. The fix is to keep that line's
->   space reserved.
+> - **Fixed after the merge, same day (owner: "Fix them").** Both were on
+>   `main` before 0.9.6 too.
+>   - **Create Master at the minimum window (1360x740).** While "Measuring
+>     preview level…" showed, the button hung 14 px below the bottom edge.
+>     The line takes its height from the level meter, and the meter's 112 px
+>     floor had nothing left to give at that size. The floor is 80 px while
+>     the line shows, and the button does not move. The browser check used
+>     to see this only when its timing caught the line; it now asks every
+>     time (3 of 3 runs failed on the old styles, 4 of 4 pass).
+>   - **CI's "Dependency advisories".** `jsdom` is 31.3.0 (test-only; clears
+>     the high `parse5` advisory; 27 to 29 cannot find an attribute value
+>     containing "&"). Both phone lockfiles are on Tauri 2.12.7 and `tao`
+>     0.37.3, like the desktop one (clears RUSTSEC-2026-0717). `npm audit`
+>     reports 0 and `cargo audit` exits 0 on all three lockfiles. The
+>     desktop lockfile did not change. Development now needs Node 22.22.2 or
+>     24.15, or newer.
+>   - **Found on the way: an iPhone test that failed at random.** One test
+>     switches the shared Adaptive Compressor gate on while others compare
+>     two renders. 13 of 45 full runs failed, 0 of 45 without that test.
+>     They share a lock now: 60 of 60 pass. Test code only.
+>   - **Checks:** `npm test`, 1,367 passed; the landing and app browser
+>     suites, every screen on the first run; iPhone 46 passed, Android 26 passed and its ARM64 check.
+>     No engine or desktop dependency file changed, so the engine lane above
+>     still stands.
+> - **CI on `ff1047a`** (run 51449087050): seven jobs passed. "Dependency
+>   advisories" failed for the reason above. The Intel Mac encoder job was
+>   cancelled ("not acquired by Runner": GitHub was short of Macs), so **the
+>   Windows and macOS desktop lanes were skipped, not passed.** The run for
+>   these fixes is the first real one for 0.9.6.
 > - **Skipped:** the bright song `funk.wav`, in one engine test and in the
 >   export comparison. The file is gone from `test-output` (see the
 >   evidence note).
-> - **CI's "Dependency advisories" job is expected red, and was going to be
->   on any push.** Two advisories arrived after the last green run; neither
->   comes from this work and neither is in the desktop app:
->   `parse5` (high, through the test-only `jsdom` 25; `npm audit
->   --omit=dev` finds 0) and `tao` 0.35.3 in the two parked phone lockfiles
->   (RUSTSEC-2026-0717, a Linux/BSD crash; the desktop lockfile has 0.37.3
->   and passes). Clearing them means `jsdom` 27.0.1 or newer and Tauri 2.12
->   in the phone lockfiles.
-> - **Not checked:** the phone bridge lanes here (CI runs them), any Mac by
->   hand, an installed 0.9.6, anything by ear.
-> - **Next, each on the owner's word:** the two dependency updates; the
->   release run and publishing; the site deployment. Step 8 (the sound
->   questions) stays held: nothing here changes what a master sounds like
+> - **Not checked:** any Mac by hand, an installed 0.9.6, anything by ear.
+> - **Next, each on the owner's word:** the release run and publishing;
+>   the site deployment. Step 8 (the sound questions) stays held: nothing here changes what a master sounds like
 >   except the MP3 encoder's setting.
 
 > **2026-12-14 — The smart-feature follow-ups are on `main` (`b8bba6f`).

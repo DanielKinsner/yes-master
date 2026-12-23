@@ -31,6 +31,8 @@ Owner, 2026-12-23: "Prep 0.9.6", then "you can just merge the commits to main".
   Match's popover has two short captions instead of three.
 - **Release notes** now have a "What's new" part, and a test ties it to the
   version number.
+- **Create Master stays put at the minimum window** while "Measuring preview
+  level…" shows; it used to slip 14 px past the bottom edge.
 - The user guide no longer says a master is written next to the source file;
   the app asks where to save.
 
