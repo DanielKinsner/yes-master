@@ -344,6 +344,14 @@ describe("U4 — the release notes route a tester to both guides", () => {
     expect(workflow).toContain("docs/BETA_TESTING.md");
   });
 
+  it("says what is new in the version it ships", () => {
+    // 0.9.5 shipped its two biggest features with notes that never mentioned
+    // them. The heading names the version, so a version bump fails here until
+    // the notes are written again.
+    const { version } = JSON.parse(read("package.json")) as { version: string };
+    expect(workflow).toContain(`**What's new in ${version}**`);
+  });
+
   it("links both issue forms by their real template filenames", () => {
     // Template query params that do not match a real file silently drop the
     // tester onto the blank chooser — which blank_issues_enabled: false then
