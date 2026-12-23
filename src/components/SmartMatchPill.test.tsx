@@ -309,7 +309,7 @@ describe("SmartMatchPill popover (L9, L11, R6)", () => {
     const captions = Array.from(panel.querySelectorAll(".smart-match-caption")).map((c) => c.textContent);
     expect(captions).toEqual([
       "Tone only, not loudness or width. The compressor and limiter come after, so a loud song can change less than shown.",
-      "On the graph: the outline is the gap, the solid bar is what was closed.",
+      "Graph: outline is the gap, solid bar is what was closed.",
     ]);
     expect(SMART_MATCH_GRAPH_CAPTION).toBe(captions[1]);
     // One live status while open, so a change is announced once.

@@ -385,8 +385,8 @@ picks a reference song) replaces it. What it is and its limits are in
   has almost nothing there." (2026-12-11; before, the band showed a gap and
   0.0 closed with no reason.) Two captions (three before 0.9.6):
   "Tone only, not loudness or width. The compressor and limiter come after,
-  so a loud song can change less than shown." and "On the graph: the outline
-  is the gap, the solid bar is what was closed." The Match amount slider runs 0–100%
+  so a loud song can change less than shown." and "Graph: outline is the gap,
+  solid bar is what was closed." The Match amount slider runs 0–100%
   (default 50%) and is disabled without a reference.
 - **Bars on the Equalizer graph.** In the Advanced deck's compact graph only,
   under the curve and the nodes, never in the pointer's way. Per band,

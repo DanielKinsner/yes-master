@@ -149,7 +149,7 @@ export const SMART_MATCH_COPY = {
     "Tone only, not loudness or width. The compressor and limiter come after, so a loud song can change less than shown.",
   /// Advanced layout plan L11 (2026-11-30): the popover's third caption, for
   /// the bars on the Equalizer graph.
-  graphCaption: "On the graph: the outline is the gap, the solid bar is what was closed.",
+  graphCaption: "Graph: outline is the gap, solid bar is what was closed.",
   /// The Equalizer header control's label when the header is too narrow for
   /// "Smart Match" (planning ruling, 2026-11-30, after the owner's look).
   shortLabel: "Match",

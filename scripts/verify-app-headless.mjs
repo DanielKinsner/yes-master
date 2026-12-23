@@ -166,7 +166,7 @@ const SMART_MATCH_POPOVER_SWITCH = {
   selector: '.smart-match-popover button.smart-match-switch[role="switch"]',
 };
 const SMART_MATCH_GRAPH_CAPTION =
-  "On the graph: the outline is the gap, the solid bar is what was closed.";
+  "Graph: outline is the gap, solid bar is what was closed.";
 const SMART_MATCH_MEASURING = "Listening to your reference…";
 
 // Auto gain staging (Beta, plan Slice 6). The preview mock answers with fixed,
