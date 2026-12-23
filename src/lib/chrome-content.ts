@@ -72,6 +72,14 @@ export const HELP_SECTIONS: Array<[string, string]> = [
     "Volume Match is for auditioning only. When Preview LUFS is enabled, the selected ready track starts measuring automatically. Measuring clears when its preview level is ready; your source file stays unchanged.",
   ],
   [
+    "Smart Match (Beta)",
+    "Pick a finished song you want this track to sit next to. Smart Match measures both and moves your track's tone part of the way there. It changes tone only, never loudness or width, and works best with a similar kind of song. Find it under Loudness in Standard and beside the Equalizer in Advanced. It applies to Track Master, not Album.",
+  ],
+  [
+    "Auto gain staging (Beta)",
+    "An Advanced switch under Loudness Target, off until you turn it on. It sets the level for this song automatically, so it is limited only as much as your loudness needs. Stay clean stops at 6 dB of limiting and shows the loudness it reached. Push to target keeps going. To compare by ear, turn on Preview LUFS. It applies to Track Master, not Album.",
+  ],
+  [
     "Delivery Profile / Format",
     "Delivery Profile sets the loudness target, ceiling and WAV defaults. Track and Album Master support WAV, MP3, FLAC, AIFF, AAC / M4A, AAC (ADTS) and Ogg Vorbis. Choose the file format and its quality controls in Delivery Format. MP3 offers 320, 256, 192 or 128 kbps. Every format uses your chosen mastering settings; the export receipt shows the delivered format and sample rate.",
   ],

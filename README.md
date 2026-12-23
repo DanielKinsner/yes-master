@@ -35,6 +35,14 @@ License: source-available, proprietary — see `LICENSE`.
   warning-aware export review with a post-render receipt (delivered LUFS,
   true peak, dynamic range, check results).
 
+**Two Beta tools (desktop, Track Master only):**
+
+- **Smart Match** (Standard and Advanced): pick a finished song, and the track's
+  tone moves part of the way toward it. Tone only, bounded, off until a
+  reference is picked.
+- **Auto gain staging** (Advanced, off by default): sets the level automatically,
+  so a song is limited only as much as its loudness target needs.
+
 **The engine** (Rust, shared by all platforms):
 
 - **Real-time audition** — the full chain (subsonic filter → EQ → multiband

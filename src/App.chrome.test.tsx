@@ -254,6 +254,11 @@ describe("top chrome", () => {
     expect(container.textContent).toContain("Volume Match / Preview LUFS");
     expect(container.textContent).toContain("Delivery Profile / Format");
     expect(container.textContent).toContain("Export Review");
+    // 0.9.5 shipped both Beta features with no mention in Help.
+    expect(text).toContain("Smart Match (Beta)");
+    expect(text).toContain("tone only, never loudness or width");
+    expect(text).toContain("Auto gain staging (Beta)");
+    expect(text).toContain("Stay clean stops at 6 dB of limiting");
 
     await act(async () => {
       buttonByLabel(container, "Close Help").click();

@@ -46,13 +46,21 @@ You do not need to work through this in order. In rough priority:
 2. **Push a preset at a source it does not suit.** Try a dense, already-loud
    master, or something very dynamic. The app is allowed to let you overcook
    your own track — but it should be honest about what it did.
-3. **Export, then listen to the file.** Not just the in-app audition. Does the
+3. **Try Smart Match with a song you know well.** Pick a finished song in a
+   similar style as the reference. Does your track move toward it, or does it
+   just sound different? Tell us the two styles of music; that is the part we
+   can least test ourselves.
+4. **Try Auto gain staging on a raw, unmastered mix.** It is in Advanced, under
+   Loudness Target, and off until you turn it on. Turn on **Preview LUFS**, then
+   flip the switch while the song plays. Mixes with one hit much louder than the
+   rest are especially useful.
+5. **Export, then listen to the file.** Not just the in-app audition. Does the
    exported file match what you heard? Try the format you intend to deliver:
    WAV, MP3, FLAC, AIFF, AAC/M4A, standalone AAC or Ogg Vorbis. Prefer M4A to
    standalone AAC when exact programme length matters.
-4. **Album mode with a real record.** Ordering, per-track Follow/Override, and
+6. **Album mode with a real record.** Ordering, per-track Follow/Override, and
    whether the sequence reads at a glance.
-5. **The awkward paths.** Cancel an export halfway. Export twice to the same
+7. **The awkward paths.** Cancel an export halfway. Export twice to the same
    folder. Save a project, reopen it. Unplug your interface mid-playback.
 
 Reports about **sound** are as valuable as reports about crashes. "Punch at 60%
@@ -78,6 +86,11 @@ them is worse than described.
 - **Preset voicing is settled** — the current sound has been listened to and
   signed off. Character notes are still welcome: a future tuning pass only
   opens on new listening notes, and yours are exactly what would justify one.
+- **Smart Match and Auto gain staging are marked Beta.** Smart Match changes tone
+  only, and with a very different kind of song it reaches its limits and says so.
+  On loud material the finished change can be smaller than the numbers shown.
+  Auto gain staging has not been evaluated on unmastered band mixes. Neither
+  applies to Album renders.
 - **Minimum window size is 1360×740.** Smaller is not supported yet.
 - **Small screens and high display scaling can be tight.** The app maximizes
   and adjusts its zoom to fit the available space, with a minimum zoom of 80%.
