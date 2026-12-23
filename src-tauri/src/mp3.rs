@@ -11,6 +11,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const READBACK_DECODER: &str = "symphonia-mp3-0.6.1-unclipped";
 
+/// LAME quality 2, LAME's own "high quality" (`-h`). Owner choice 2026-12-08:
+/// quality 0 took 15.3 s per 4-minute 320 kbps song and quality 2 takes 6.7 s,
+/// with signal-to-error no lower (docs/reviews/2026-12-08-speed-hunt.md).
+#[cfg(feature = "app-runner")]
+const LAME_QUALITY: Quality = Quality::NearBest;
+
 pub fn delivery_rate(rate: u32) -> u32 {
     if rate % 44_100 == 0 {
         44_100
@@ -242,7 +248,7 @@ pub fn write(
             .map_err(error)?
             .with_brate(bitrate)
             .map_err(error)?
-            .with_quality(Quality::Best)
+            .with_quality(LAME_QUALITY)
             .map_err(error)?
             .with_vbr_mode(VbrMode::Off)
             .map_err(error)?
@@ -511,6 +517,34 @@ mod tests {
             }
         }
     }
+    /// Owner choice 2026-12-08: MP3 delivery encodes at LAME quality 2 (LAME's
+    /// own "high quality", `-h`). LAME records the setting in the delivered
+    /// file's Info tag as `100 - 10 * VBR_q - quality`, the four bytes before
+    /// the "LAME" version string; constant bitrate keeps the default VBR_q of
+    /// 4, so quality 2 reads 58 (quality 0 read 60).
+    #[test]
+    fn delivered_mp3_records_the_chosen_lame_quality() {
+        let dir = tempfile::tempdir().unwrap();
+        for (rate, channels, kbps) in [(44_100, 1, 128), (48_000, 2, 320)] {
+            let path = dir.path().join(format!("{rate}-{channels}-{kbps}.mp3"));
+            let samples =
+                (0..rate as usize * channels as usize).map(|n| Ok(0.2 * (n as f32 * 0.031).sin()));
+            let saved = write(&path, samples, rate, channels, kbps, None).unwrap();
+            let bytes = std::fs::read(saved).unwrap();
+            let info = bytes
+                .windows(4)
+                .position(|w| w == b"Info")
+                .expect("CBR Info tag");
+            let lame = info
+                + bytes[info..]
+                    .windows(4)
+                    .position(|w| w == b"LAME")
+                    .expect("LAME extension of the Info tag");
+            let quality = i32::from_be_bytes(bytes[lame - 4..lame].try_into().unwrap());
+            assert_eq!(quality, 100 - 10 * 4 - 2, "{rate}/{channels}/{kbps}");
+        }
+    }
+
     #[test]
     fn collision_and_cancellation_preserve_existing_files() {
         let dir = tempfile::tempdir().unwrap();
