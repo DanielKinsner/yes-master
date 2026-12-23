@@ -224,6 +224,19 @@ describe("required claims (U6)", () => {
     expect(text).not.toContain("Custom formats live in Advanced");
   });
 
+  it("names the two Beta tools within what they do (S-15, S-16)", () => {
+    expect(text).toContain("Smart Match · Beta");
+    expect(text).toMatch(/moves your tone part of the way there/i);
+    expect(text).toMatch(/Loudness stays your choice/i);
+    expect(text).toContain("Auto gain staging · Beta");
+    expect(text).toMatch(/Off until you turn it on/i);
+    // Neither is sold as an outcome: no "sounds like", no "same as".
+    expect(text).not.toMatch(/sounds? (?:just |exactly )?like (?:your|the) reference/i);
+    for (const id of ["S-15", "S-16"]) {
+      expect(matrix, `matrix has no row for ${id}`).toContain(`| ${id} |`);
+    }
+  });
+
   it("labels the real export capture and invents no readings in the copy", () => {
     expect(text).toContain("An actual export receipt. Your final file, measured.");
     expect(text).not.toContain("Report fields, illustrated.");

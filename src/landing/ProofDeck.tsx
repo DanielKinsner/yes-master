@@ -64,6 +64,16 @@ export default function ProofDeck() {
               </article>
             ))}
           </div>
+          <div className="studio-export-modes">
+            {c.beta_tools.map((tool) => (
+              <div key={tool.title}>
+                <h3>
+                  <span>{tool.title}</span> · Beta
+                </h3>
+                <p>{tool.body}</p>
+              </div>
+            ))}
+          </div>
           <div className="studio-pills studio-support">
             {c.support.map((s) => (
               <span key={s}>{s}</span>

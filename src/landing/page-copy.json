@@ -58,6 +58,16 @@
         "body": "Use Preset compression, take over in Manual, or switch creative compression Off. Limiter and loudness stages stay in the path."
       }
     ],
+    "beta_tools": [
+      {
+        "title": "Smart Match",
+        "body": "Pick a song you want yours to sit next to. YES Master measures both and moves your tone part of the way there. Loudness stays your choice. In Standard and Advanced."
+      },
+      {
+        "title": "Auto gain staging",
+        "body": "Sets the level for your song automatically, so it is limited only as much as your loudness needs. Off until you turn it on. In Advanced."
+      }
+    ],
     "support": [
       "Eight styles",
       "Width and warmth",

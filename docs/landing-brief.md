@@ -77,6 +77,12 @@ A focused, studio-grade desktop interface:
   auditioning never changes your export level.
 - **Adaptive, gently.** It reads each track and eases its moves to fit — it
   tames, never overcooks.
+- **Smart Match (Beta).** Pick a song you want yours to sit next to; the tone
+  moves part of the way there. Tone only, in Standard and Advanced. Never
+  promise that the master will sound like the reference (matrix S-15).
+- **Auto gain staging (Beta).** Sets the level automatically, so a song is
+  limited only as much as its loudness needs. Off until turned on, in
+  Advanced. Never promise that it sounds better (matrix S-16).
 - **Cross-platform.** Windows and macOS desktop. **Desktop is the product you
   can get.** (Amended 2026-07-24, U1: this pillar used to append the phone
   bridges to the same sentence, which reads as three shipping products. The
