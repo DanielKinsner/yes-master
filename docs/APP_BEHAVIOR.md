@@ -18,7 +18,8 @@ handoffs planned.
   knob, and Create Master action fully visible. Only cosmetic bottom padding
   below the intensity knob compresses at the extreme floor (the clamp-sized
   Standard blocks reach their minimum and `overflow: hidden` trims the excess,
-  no control is clipped). The dense Advanced view scrolls vertically on short
+  no control is clipped). While "Measuring preview level…" shows, the level
+  meter gives up the line's height; Create Master does not move. The dense Advanced view scrolls vertically on short
   viewports, as it already did at any height below ~1230 px.
 - Track and Album share the Advanced rail's section widths and pinned Export
   position. Header metadata reserves the same height in both modes so the

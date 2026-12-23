@@ -1238,6 +1238,40 @@ async function standardControlsGeometryProbe(page, report) {
   for (const readout of preview.readouts) {
     if (readout.bottom > preview.bottom + 1) report(`Standard Preview ${readout.label} overflows its card (${readout.bottom} > ${preview.bottom})`);
   }
+  // "Measuring preview level…" comes and goes, so whether the checks above
+  // see it is down to timing (2026-12-23: 3 runs in 6). Ask with the line in
+  // place every time. Its height must come out of the meter, never push
+  // Create Master past the window's edge, and the scale must stay readable.
+  const measuring = await page.evaluate(() => {
+    const panel = document.querySelector('.std-rail .master-out');
+    const create = document.querySelector('.std-create-master');
+    const card = document.querySelector('.std-rail-preview');
+    const scale = document.querySelector('.std-rail .lufs-scale');
+    if (!panel || !create || !card || !scale) return null;
+    let added = null;
+    if (!panel.querySelector('.landing-note')) {
+      added = document.createElement('p');
+      added.className = 'landing-note';
+      added.textContent = 'Measuring preview level…';
+      panel.appendChild(added);
+    }
+    const labels = [...scale.children].reduce((sum, tick) => sum + tick.getBoundingClientRect().height, 0);
+    const result = {
+      createBottom: create.getBoundingClientRect().bottom, viewportHeight: innerHeight,
+      noteBottom: panel.querySelector('.landing-note').getBoundingClientRect().bottom,
+      cardBottom: card.getBoundingClientRect().bottom,
+      labels, scaleHeight: scale.getBoundingClientRect().height,
+    };
+    added?.remove();
+    return result;
+  });
+  if (!measuring) {
+    report('Standard meter panel, its scale or Create Master is missing');
+  } else {
+    if (measuring.createBottom > measuring.viewportHeight) report(`Create Master is pushed past the window while the preview level is measured (${measuring.createBottom} > ${measuring.viewportHeight})`);
+    if (measuring.noteBottom > measuring.cardBottom + 1) report(`"Measuring preview level…" overflows the Preview card (${measuring.noteBottom} > ${measuring.cardBottom})`);
+    if (measuring.labels > measuring.scaleHeight) report(`The meter's scale labels overlap while the preview level is measured (${measuring.labels} > ${measuring.scaleHeight})`);
+  }
   // The Smart Match card sits below Loudness, never over it, and its result
   // line is fully inside the card and the window (the card clips overflow,
   // so a line pushed past it would be silently cut).

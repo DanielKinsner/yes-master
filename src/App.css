@@ -5996,6 +5996,11 @@ button.primary:disabled {
   min-height: 112px;
   justify-content: center;
 }
+/* "Measuring preview level…" takes its height from the meter, as it does on
+   taller windows. At the supported minimum (1360×740) the 112px floor had
+   nothing left to give, so the line pushed Create Master past the window's
+   edge. 80px still holds all seven scale labels. */
+.std-rail .master-out:has(.landing-note) .lufs-meter { min-height: 80px; }
 .std-rail .master-out .lufs-bars {
   flex: 0 0 62px;
 }
