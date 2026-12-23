@@ -308,11 +308,10 @@ describe("SmartMatchPill popover (L9, L11, R6)", () => {
     expect(panel.querySelector('input[type="range"][aria-label="Match amount"]')).not.toBeNull();
     const captions = Array.from(panel.querySelectorAll(".smart-match-caption")).map((c) => c.textContent);
     expect(captions).toEqual([
-      "Tone only. Loudness and width are not matched.",
-      "Moves are applied before the compressor and limiter, so the final change can be smaller on loud material.",
-      "On the graph, the outline is the gap and the solid bar is what was closed.",
+      "Tone only, not loudness or width. The compressor and limiter come after, so a loud song can change less than shown.",
+      "On the graph: the outline is the gap, the solid bar is what was closed.",
     ]);
-    expect(SMART_MATCH_GRAPH_CAPTION).toBe(captions[2]);
+    expect(SMART_MATCH_GRAPH_CAPTION).toBe(captions[1]);
     // One live status while open, so a change is announced once.
     expect(document.querySelectorAll('[role="status"]')).toHaveLength(1);
     expect(panel.querySelector(".smart-match-line")!.textContent).toBe(APPLIED_LINE);

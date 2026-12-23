@@ -383,10 +383,10 @@ picks a reference song) replaces it. What it is and its limits are in
   there (the "never boost what the track lacks" rule) carries a `*` in its
   Closed cell, and a note under the strip reads "* Not boosted: this track
   has almost nothing there." (2026-12-11; before, the band showed a gap and
-  0.0 closed with no reason.) Three captions: "Tone only. Loudness and width are not matched.", "Moves
-  are applied before the compressor and limiter, so the final change can be
-  smaller on loud material." and "On the graph, the outline is the gap and
-  the solid bar is what was closed." The Match amount slider runs 0–100%
+  0.0 closed with no reason.) Two captions (three before 0.9.6):
+  "Tone only, not loudness or width. The compressor and limiter come after,
+  so a loud song can change less than shown." and "On the graph: the outline
+  is the gap, the solid bar is what was closed." The Match amount slider runs 0–100%
   (default 50%) and is disabled without a reference.
 - **Bars on the Equalizer graph.** In the Advanced deck's compact graph only,
   under the curve and the nodes, never in the pointer's way. Per band,
@@ -474,12 +474,12 @@ plan's locked copy
     plays; with Reach target, until the exact result lands);
   - while the Clean estimate plays and the exact result is pending
     (Slice 8): the estimate's line without its closing period, plus
-    ` · refining…`, for example `Level in −3.3 dB · limiter drive +1.4 dB ·
-    limiting up to 2.0 dB · refining…`;
-  - no limiting needed: `Level in −3.3 dB · limiter drive 0.0 dB · no
-    limiting needed.`;
-  - limiting: `Level in +2.1 dB · limiter drive +4.5 dB · limiting up to
-    3.1 dB.`;
+    ` · refining…`, for example `Limiting up to 2.0 dB. Level in −3.3 dB ·
+    limiter drive +1.4 dB · refining…`;
+  - no limiting needed (the plain result comes first since 0.9.6): `No
+    limiting needed. Level in −3.3 dB · limiter drive 0.0 dB.`;
+  - limiting: `Limiting up to 3.1 dB. Level in +2.1 dB · limiter drive
+    +4.5 dB.`;
   - stopped at the clean limit: `Reached −11.2 LUFS of −9.0. Going louder
     needs more than 6 dB of limiting.`;
   - stopped by the peak check (Reach target): `Reached −11.3 LUFS of −9.0.

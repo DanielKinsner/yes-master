@@ -39,7 +39,7 @@ const OFF: AutoGainStagingView = {
   hint: null,
 };
 
-const LIMITING = "Level in +2.1 dB · limiter drive +4.5 dB · limiting up to 3.1 dB.";
+const LIMITING = "Limiting up to 3.1 dB. Level in +2.1 dB · limiter drive +4.5 dB.";
 
 describe("AutoGainStagingRow", () => {
   it("off: one visible row; the sentence stays for assistive technology and as the tooltip", () => {

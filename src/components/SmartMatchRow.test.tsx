@@ -289,14 +289,13 @@ describe("SmartMatchCard (Advanced)", () => {
     await act(async () => root.unmount());
   });
 
-  it("carries both locked captions", async () => {
+  it("carries the locked caption, the G6 limitation included", async () => {
     const { container, root } = await render(
       <SmartMatchCard view={makeView()} {...actions()} onAmount={vi.fn()} />,
     );
     const captions = Array.from(container.querySelectorAll(".smart-match-caption")).map((p) => p.textContent);
     expect(captions).toEqual([
-      "Tone only. Loudness and width are not matched.",
-      "Moves are applied before the compressor and limiter, so the final change can be smaller on loud material.",
+      "Tone only, not loudness or width. The compressor and limiter come after, so a loud song can change less than shown.",
     ]);
     await act(async () => root.unmount());
   });

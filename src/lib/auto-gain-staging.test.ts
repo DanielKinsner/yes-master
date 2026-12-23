@@ -114,14 +114,14 @@ describe("auto gain staging copy (plan locked copy table)", () => {
   it("On, no limiting needed", () => {
     const view = line(ON, settled({ level_in_db: -3.3, limiter_drive_db: 0, limiter_load_db: 0.04 }));
     expect(view.state).toBe("no_limiting");
-    expect(view.line).toBe("Level in −3.3 dB · limiter drive 0.0 dB · no limiting needed.");
+    expect(view.line).toBe("No limiting needed. Level in −3.3 dB · limiter drive 0.0 dB.");
     expect(view.pending).toBe(false);
   });
 
   it("On, limiting", () => {
     const view = line(ON, settled({ level_in_db: 2.1, limiter_drive_db: 4.5, limiter_load_db: 3.1 }));
     expect(view.state).toBe("limiting");
-    expect(view.line).toBe("Level in +2.1 dB · limiter drive +4.5 dB · limiting up to 3.1 dB.");
+    expect(view.line).toBe("Limiting up to 3.1 dB. Level in +2.1 dB · limiter drive +4.5 dB.");
   });
 
   it("On, stopped at the clean limit", () => {
@@ -149,7 +149,7 @@ describe("auto gain staging copy (plan locked copy table)", () => {
     const view = line(ON, ({ ...(settled({ level_in_db: -3.3, limiter_drive_db: 1.4, limiter_load_db: 2.0 }) as AutoGainStagingGains), state: "estimated" } as AutoGainStagingReadout));
     expect(view.state).toBe("refining");
     expect(view.line).toBe(
-      "Level in −3.3 dB · limiter drive +1.4 dB · limiting up to 2.0 dB · refining…",
+      "Limiting up to 2.0 dB. Level in −3.3 dB · limiter drive +1.4 dB · refining…",
     );
     expect(view.pending).toBe(true);
     const stopped = line(ON, ({ ...(settled({ limiter_load_db: 6, stopped_at_clean_limit: true, delivered_lufs: -11.2, target_lufs: -9 }) as AutoGainStagingGains), state: "estimated" } as AutoGainStagingReadout));
@@ -197,7 +197,7 @@ describe("auto gain staging copy (plan locked copy table)", () => {
     expect(line(ON, settled()).hint).toBe(HINT);
     expect(line(ON, stopped).hint).toBe(HINT);
     // The numbers line itself is unchanged.
-    expect(line(ON, limiting).line).toBe("Level in +2.1 dB · limiter drive +4.5 dB · limiting up to 3.1 dB.");
+    expect(line(ON, limiting).line).toBe("Limiting up to 3.1 dB. Level in +2.1 dB · limiter drive +4.5 dB.");
     // Preview LUFS is already on: nothing to say.
     for (const readout of [null, limiting, stopped]) {
       expect(line(ON, readout, { previewLufs: true }).hint).toBeNull();

@@ -5985,7 +5985,7 @@ describe("Auto gain staging (plan Slices 5 and 6)", () => {
       await act(async () => harness.current().toggleAutoGainStaging());
       await waitFor(() => expect(harness.current().autoGainStaging.state).toBe("limiting"));
       expect(harness.current().autoGainStaging.line).toBe(
-        "Level in +2.1 dB · limiter drive +4.5 dB · limiting up to 3.1 dB.",
+        "Limiting up to 3.1 dB. Level in +2.1 dB · limiter drive +4.5 dB.",
       );
 
       // The next settings' readout fails (the file moved, or would not decode).
@@ -6007,7 +6007,7 @@ describe("Auto gain staging (plan Slices 5 and 6)", () => {
       await act(async () => harness.current().setLoudnessPriority("clean"));
       await waitFor(() => expect(harness.current().autoGainStaging.state).toBe("limiting"));
       expect(harness.current().autoGainStaging.line).toBe(
-        "Level in +1.4 dB · limiter drive +4.5 dB · limiting up to 3.1 dB.",
+        "Limiting up to 3.1 dB. Level in +1.4 dB · limiter drive +4.5 dB.",
       );
       await act(async () => harness.root.unmount());
     } finally {
@@ -6068,7 +6068,7 @@ describe("Auto gain staging (plan Slices 5 and 6)", () => {
     });
     expect(harness.current().autoGainStaging.state).toBe("refining");
     expect(harness.current().autoGainStaging.line).toBe(
-      "Level in −3.3 dB · limiter drive +1.4 dB · limiting up to 2.0 dB · refining…",
+      "Limiting up to 2.0 dB. Level in −3.3 dB · limiter drive +1.4 dB · refining…",
     );
     expect(mocks.api.autoGainStagingReadout.mock.calls.length).toBe(callsBefore);
 
@@ -6079,7 +6079,7 @@ describe("Auto gain staging (plan Slices 5 and 6)", () => {
       statusHandler?.({ track_id: track.id, readout: settled({ limiter_drive_db: 0, limiter_load_db: 0, level_in_db: -3.3 }) });
     });
     expect(harness.current().autoGainStaging.line).toBe(
-      "Level in −3.3 dB · limiter drive 0.0 dB · no limiting needed.",
+      "No limiting needed. Level in −3.3 dB · limiter drive 0.0 dB.",
     );
     await waitFor(() =>
       expect(mocks.api.autoGainStagingReadout.mock.calls.length).toBe(callsBefore + 1),
@@ -6164,7 +6164,7 @@ describe("Auto gain staging (plan Slices 5 and 6)", () => {
       expect(mocks.api.autoGainStagingReadout).toHaveBeenCalledTimes(1);
       await live(null);
       expect(harness.current().autoGainStaging.line).toBe(
-        "Level in +0.7 dB · limiter drive +4.5 dB · limiting up to 3.1 dB.",
+        "Limiting up to 3.1 dB. Level in +0.7 dB · limiter drive +4.5 dB.",
       );
       await act(async () => harness.root.unmount());
     });
@@ -9451,7 +9451,7 @@ describe("a new bounce over the same file is noticed (2026-12-08)", () => {
       status?.({ track_id: track.id, readout: line(0, -6.7) });
     });
     expect(harness.current().autoGainStaging.line).toBe(
-      "Level in 0.0 dB · limiter drive −6.7 dB · no limiting needed.",
+      "No limiting needed. Level in 0.0 dB · limiter drive −6.7 dB.",
     );
 
     // The bounce is found. The engine still holds the old mix and says so
@@ -9467,7 +9467,7 @@ describe("a new bounce over the same file is noticed (2026-12-08)", () => {
     });
     await waitFor(() =>
       expect(harness.current().autoGainStaging.line).toBe(
-        "Level in +2.2 dB · limiter drive −6.5 dB · no limiting needed.",
+        "No limiting needed. Level in +2.2 dB · limiter drive −6.5 dB.",
       ),
     );
 
@@ -9480,7 +9480,7 @@ describe("a new bounce over the same file is noticed (2026-12-08)", () => {
       status?.({ track_id: track.id, readout: line(2.2, -6.4) });
     });
     expect(harness.current().autoGainStaging.line).toBe(
-      "Level in +2.2 dB · limiter drive −6.4 dB · no limiting needed.",
+      "No limiting needed. Level in +2.2 dB · limiter drive −6.4 dB.",
     );
     await act(async () => harness.root.unmount());
   });

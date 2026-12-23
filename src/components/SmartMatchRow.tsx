@@ -341,7 +341,6 @@ export function SmartMatchCard({
               </p>
             )}
             <p className="smart-match-caption">{SMART_MATCH_COPY.stripCaption}</p>
-            <p className="smart-match-caption">{SMART_MATCH_COPY.stripCaptionDynamics}</p>
             {children}
           </>
         )}

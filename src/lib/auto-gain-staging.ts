@@ -143,13 +143,14 @@ export function settledLine(
       line: `${reachedSentence(readout.delivered_lufs, readout.target_lufs)} ${AUTO_GAIN_STAGING_COPY.stoppedShort}`,
     };
   }
+  // The plain result comes first (0.9.6), then the two gains behind it.
   const gains = `Level in ${dbText(readout.level_in_db, true)} · limiter drive ${dbText(readout.limiter_drive_db, true)}`;
   if (Math.round(Math.max(0, readout.limiter_load_db) * 10) === 0) {
-    return { state: "no_limiting", line: `${gains} · no limiting needed.` };
+    return { state: "no_limiting", line: `No limiting needed. ${gains}.` };
   }
   return {
     state: "limiting",
-    line: `${gains} · limiting up to ${dbText(readout.limiter_load_db, false)}.`,
+    line: `Limiting up to ${dbText(readout.limiter_load_db, false)}. ${gains}.`,
   };
 }
 

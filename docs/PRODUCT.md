@@ -227,7 +227,7 @@ the compressor and limiter.
   accepted with a documented limitation. The moves are applied before the
   compressor and limiter, so on loud, heavily limited material the change
   measured on the finished master can be smaller than the move shown. The EQ
-  stage itself does what is asked. The Advanced strip's second caption says so.
+  stage itself does what is asked. The caption under the Advanced strip says so.
 - **Where it lives.** Standard has one row under Loudness: the label, a Beta
   tag, the reference controls and a result line. In Advanced it sits beside
   the Equalizer it shapes: a header control in the Equalizer header shows

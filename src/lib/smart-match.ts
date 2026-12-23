@@ -143,12 +143,13 @@ export const SMART_MATCH_COPY = {
   replaceCancel: "Cancel",
   replaceConfirm: "Replace",
   amountLabel: "Match amount",
-  stripCaption: "Tone only. Loudness and width are not matched.",
-  stripCaptionDynamics:
-    "Moves are applied before the compressor and limiter, so the final change can be smaller on loud material.",
+  /// One paragraph since 0.9.6 (it was two). Its second sentence is the
+  /// documented G6 limitation (docs/PRODUCT.md): keep it.
+  stripCaption:
+    "Tone only, not loudness or width. The compressor and limiter come after, so a loud song can change less than shown.",
   /// Advanced layout plan L11 (2026-11-30): the popover's third caption, for
   /// the bars on the Equalizer graph.
-  graphCaption: "On the graph, the outline is the gap and the solid bar is what was closed.",
+  graphCaption: "On the graph: the outline is the gap, the solid bar is what was closed.",
   /// The Equalizer header control's label when the header is too narrow for
   /// "Smart Match" (planning ruling, 2026-11-30, after the owner's look).
   shortLabel: "Match",

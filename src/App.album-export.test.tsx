@@ -575,7 +575,7 @@ describe("album export actions", () => {
 describe("Advanced layout relocation", () => {
   const AGS_ON = {
     state: "limiting", enabled: true, priority: "clean",
-    line: "Level in −2.4 dB · limiter drive +2.6 dB · limiting up to 1.8 dB.",
+    line: "Limiting up to 1.8 dB. Level in −2.4 dB · limiter drive +2.6 dB.",
     pending: false, disabled: false, showPriority: true,
   };
   const AGS_ALBUM = {

@@ -145,8 +145,7 @@ const RECENT_REFERENCES_SEED = JSON.stringify([
 const SMART_MATCH_MENU_ITEMS = ["Choose a file…", RECENT_REFERENCE_NAME];
 const SMART_MATCH_EVERY_SONG = "Use for every song";
 const SMART_MATCH_CAPTIONS = [
-  "Tone only. Loudness and width are not matched.",
-  "Moves are applied before the compressor and limiter, so the final change can be smaller on loud material.",
+  "Tone only, not loudness or width. The compressor and limiter come after, so a loud song can change less than shown.",
 ];
 const SMART_MATCH_SWITCH = {
   label: "Smart Match switch",
@@ -167,17 +166,17 @@ const SMART_MATCH_POPOVER_SWITCH = {
   selector: '.smart-match-popover button.smart-match-switch[role="switch"]',
 };
 const SMART_MATCH_GRAPH_CAPTION =
-  "On the graph, the outline is the gap and the solid bar is what was closed.";
+  "On the graph: the outline is the gap, the solid bar is what was closed.";
 const SMART_MATCH_MEASURING = "Listening to your reference…";
 
 // Auto gain staging (Beta, plan Slice 6). The preview mock answers with fixed,
 // plausible gains; these sentences are the locked copy applied to them.
 const AGS_LIMITING_LINE =
-  "Level in −2.4 dB · limiter drive +2.6 dB · limiting up to 1.8 dB.";
+  "Limiting up to 1.8 dB. Level in −2.4 dB · limiter drive +2.6 dB.";
 const AGS_STOPPED_LINE =
   "Reached −10.4 LUFS of −9.0. Going louder needs more than 6 dB of limiting.";
 const AGS_REACH_LINE =
-  "Level in −2.4 dB · limiter drive +7.8 dB · limiting up to 8.6 dB.";
+  "Limiting up to 8.6 dB. Level in −2.4 dB · limiter drive +7.8 dB.";
 const AGS_OFF_LINE =
   "Sets the level for this song automatically, so it is limited only as much as your loudness needs.";
 const AGS_SWITCH = {
