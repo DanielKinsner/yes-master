@@ -12,10 +12,10 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
-## 2026-12-23 — YES Master 0.9.6 prepared (branch, not published)
+## 2026-12-23 — YES Master 0.9.6 is on `main` (not published)
 
-Branch `claude/release-0.9.6`. Nothing is merged, published or deployed; the
-site and GitHub still offer 0.9.5. Owner, 2026-12-23: "Prep 0.9.6".
+Nothing is published or deployed; the site and GitHub still offer 0.9.5.
+Owner, 2026-12-23: "Prep 0.9.6", then "you can just merge the commits to main".
 
 - **MP3 exports are faster:** LAME quality 2 instead of 0, the owner's choice
   of 2026-12-08 ([#66](https://github.com/DanielKinsner/yes-master/pull/66)).

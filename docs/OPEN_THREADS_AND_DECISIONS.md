@@ -1,45 +1,54 @@
 # YES Master — Open Threads & Owner Decisions
 
-> **2026-12-23 — 0.9.6 is prepared on `claude/release-0.9.6` (local). Not
-> merged, not published, not deployed; the engine lane is not finished.**
+> **2026-12-23 — 0.9.6 is on `main`. Not published, not deployed: the site
+> and GitHub still offer 0.9.5.**
 > Owner: "Prep 0.9.6", to option (a) of that day's look at the project:
 > "the finished follow-ups, the missing feature copy, the wording trims, and
 > the faster MP3 export you already picked. Publishing stays your call."
+> Then: "you can just merge the commits to main bro if youre confident."
+> Merged by fast-forward from `claude/release-0.9.6`, with no pull request.
 >
-> - **In it, on top of `main` (`9c7939a`):** the MP3 quality change
+> - **In it, on top of `9c7939a`:** the MP3 quality change
 >   ([#66](https://github.com/DanielKinsner/yes-master/pull/66), merged in);
 >   version 0.9.6; both Beta features named in Help, the user and testing
 >   guides, the README, the site's Advanced section (matrix S-15, S-16) and
 >   the release notes; the Auto gain staging line with the plain result
 >   first; two Smart Match captions instead of three (the G6 limitation
 >   stays); new app captures. `CHANGELOG.md` has the list. The new sentences
->   are proposed wording: the owner has not read them yet.
-> - **Passed, office PC:** `cargo fmt --check`; `cargo clippy --all-targets
->   -- -D warnings`; the MP3 tests (4 unit, 3 export), the LAME quality read
->   back from the delivered file included; `cargo metadata --locked` for the
->   three lockfiles; `npm test` before the captures were retaken: 1,366
->   passed and the capture freshness gate failed as it should, then that
->   gate and the 280 tests in the files the last wording touches; the landing
->   browser suite; the app browser suite, 176 screens, with one failure
->   (`album-4` reduced motion, an image not loaded:
->   `ERR_INSUFFICIENT_RESOURCES`, the PC was out of memory) that passed when
->   rerun alone.
-> - **Not finished, no failure seen:** the full engine tests, the private
->   fixture lane and the export-identity comparison. After Effects held 48
->   to 73 GB and Windows had about 1 GB left to allocate, so the build ran
->   out of memory and later runs were stopped on purpose to protect the
->   owner's open projects. They must pass before the merge: run them from
->   `src-tauri` with After Effects closed (the fixture lane in
->   `TESTING.md`; `--test export_baseline -- --ignored --nocapture`, then
->   `compare_outside_mp3.py` in `reviews/evidence/2026-12-08-mp3-quality-2/`
->   against `2026-12-11-release-095/export-a471d5b.json`: only MP3 outputs
->   may differ).
-> - **Not checked:** CI (it needs the push), any Mac, an installed 0.9.6,
->   anything by ear.
-> - **Next, each on the owner's word:** push and open the pull request;
->   merge; the release run and publishing; the site deployment. Step 8 (the
->   sound questions) stays held: nothing here changes what a master sounds
->   like except the MP3 encoder's setting.
+>   are proposed wording: the owner has not said he has read them.
+> - **Passed, office PC, on `98093c7`** (only documents changed after it):
+>   the full engine tests with the private fixture lane, 967 passed, 0
+>   failed, 61 ignored; `npm test`, 1,367 passed; the landing and app browser
+>   suites, except the one screen below; export identity: nothing but the MP3 files differs from
+>   0.9.5, and those equal the 2026-12-08 quality-2 record
+>   ([evidence](reviews/evidence/2026-12-23-release-096/README.md)).
+>   Earlier the same day, on the same Rust code: `cargo fmt --check` and
+>   `cargo clippy --all-targets -- -D warnings`.
+> - **Open, small, on `main` before this work too:** at the minimum window
+>   (1360x740), Standard's Create Master hangs 14 px below the bottom edge
+>   while "Measuring preview level…" shows after a Smart Match pick. The
+>   extra line makes the Preview panel taller; when it goes, everything
+>   fits. The browser check `smart-match-standard-pick` therefore fails now
+>   and then: 1 of 4 reruns here and 3 of 6 on `9c7939a`, at the same pixel.
+>   CI's "Web E2E" can go red for this alone. The fix is to keep that line's
+>   space reserved.
+> - **Skipped:** the bright song `funk.wav`, in one engine test and in the
+>   export comparison. The file is gone from `test-output` (see the
+>   evidence note).
+> - **CI's "Dependency advisories" job is expected red, and was going to be
+>   on any push.** Two advisories arrived after the last green run; neither
+>   comes from this work and neither is in the desktop app:
+>   `parse5` (high, through the test-only `jsdom` 25; `npm audit
+>   --omit=dev` finds 0) and `tao` 0.35.3 in the two parked phone lockfiles
+>   (RUSTSEC-2026-0717, a Linux/BSD crash; the desktop lockfile has 0.37.3
+>   and passes). Clearing them means `jsdom` 27.0.1 or newer and Tauri 2.12
+>   in the phone lockfiles.
+> - **Not checked:** the phone bridge lanes here (CI runs them), any Mac by
+>   hand, an installed 0.9.6, anything by ear.
+> - **Next, each on the owner's word:** the two dependency updates; the
+>   release run and publishing; the site deployment. Step 8 (the sound
+>   questions) stays held: nothing here changes what a master sounds like
+>   except the MP3 encoder's setting.
 
 > **2026-12-14 — The smart-feature follow-ups are on `main` (`b8bba6f`).
 > Not a release: no version change, no build published, no deployment.**
