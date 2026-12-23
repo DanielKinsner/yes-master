@@ -766,10 +766,8 @@ pub unsafe extern "C" fn yes_master_native_live_destroy(handle: *mut LiveStream)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ADAPTIVE_COMPRESSION_GATE_TEST_LOCK;
     use std::ffi::CString;
-    use std::sync::Mutex;
-
-    static ADAPTIVE_COMPRESSION_GATE_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn live_create_rejects_traversal_source_paths() {
@@ -1028,6 +1026,9 @@ mod tests {
 
     #[test]
     fn output_is_block_size_independent() {
+        let _lock = ADAPTIVE_COMPRESSION_GATE_TEST_LOCK
+            .lock()
+            .expect("adaptive compression gate test lock");
         // With no parameter changes the chain is deterministic and stateful, so
         // processing in one big block must equal processing in small blocks.
         // This guards the cursor/block-boundary port of the desktop source.
@@ -1115,6 +1116,9 @@ mod tests {
 
     #[test]
     fn live_output_matches_desktop_chain_bit_for_bit() {
+        let _lock = ADAPTIVE_COMPRESSION_GATE_TEST_LOCK
+            .lock()
+            .expect("adaptive compression gate test lock");
         // The whole premise of the feature: the iPhone live path must run the
         // EXACT desktop MasteringChain. With no param changes and unity audition
         // gains, the streamed output equals MasteringChain::process_interleaved
@@ -1259,6 +1263,9 @@ mod tests {
 
     #[test]
     fn intensity_is_wired_and_matches_desktop_curve() {
+        let _lock = ADAPTIVE_COMPRESSION_GATE_TEST_LOCK
+            .lock()
+            .expect("adaptive compression gate test lock");
         // Intensity must (a) actually change the live output and (b) match the
         // desktop preset_scale curve at each setting. Intensity 0 is NOT bypass:
         // desktop maps preset_scale = 0.4 + 1.2*intensity, so 0.0 -> 0.4x preset

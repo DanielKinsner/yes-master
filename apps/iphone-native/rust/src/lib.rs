@@ -49,6 +49,13 @@ pub extern "C" fn yes_master_native_fixed_export_settings_json() -> *mut c_char 
     )
 }
 
+/// Held by every test that flips the process-wide Adaptive Compressor gate, and
+/// by every test that compares two renders: a flip between the two would make
+/// them differ. The app never flips the gate while it renders.
+#[cfg(test)]
+pub(crate) static ADAPTIVE_COMPRESSION_GATE_TEST_LOCK: std::sync::Mutex<()> =
+    std::sync::Mutex::new(());
+
 /// Test-only sentinel path that forces an internal `panic!` inside
 /// [`yes_master_native_analyze_file_json`], so the panic-containment guard can
 /// be exercised over the real FFI surface without a corrupt fixture.
@@ -1397,6 +1404,9 @@ mod tests {
     // pinned deterministically in `confidence_resolver_is_inert_when_gate_off`.)
     #[test]
     fn bridge_render_matches_shared_render_path() {
+        let _lock = ADAPTIVE_COMPRESSION_GATE_TEST_LOCK
+            .lock()
+            .expect("adaptive compression gate test lock");
         let tmp = tempfile::tempdir().unwrap();
         let input = tmp.path().join("source.wav");
         write_sine_wav(&input);
@@ -1463,6 +1473,9 @@ mod tests {
     // on the settings must not change the rendered output.
     #[test]
     fn export_render_is_invariant_to_volume_match() {
+        let _lock = ADAPTIVE_COMPRESSION_GATE_TEST_LOCK
+            .lock()
+            .expect("adaptive compression gate test lock");
         let tmp = tempfile::tempdir().unwrap();
         let input = tmp.path().join("source.wav");
         write_sine_wav(&input);
