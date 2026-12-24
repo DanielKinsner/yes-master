@@ -1,7 +1,46 @@
 # YES Master — Open Threads & Owner Decisions
 
-> **2026-12-23 — 0.9.6 is on `main`. Not published, not deployed: the site
-> and GitHub still offer 0.9.5.**
+> **2026-12-23 (December 24 UTC) — 0.9.6 is public and the site offers it.**
+> Tag `yes-master-v0.9.6-manual-14`, built from `82143f1`, published
+> 2026-12-24T05:45:10Z. Owner: "Publish when green" to "Publish 0.9.6 once
+> GitHub's tests pass?", and "I think you should switch it as well" to
+> "Switch the website to 0.9.6 after it's published?".
+>
+> - **CI on `82143f1`** (run 51477827580): all 11 jobs passed, the Windows
+>   and macOS desktop lanes included, on the second attempt. On the first,
+>   only the Android job failed: 14 tests could not download a package
+>   (`MavenArtifactFetcher`, `IOException`). No Android file had changed
+>   since that job last passed; the rerun was on the same commit.
+> - **The release run** (51496273083, #14): green after three reruns of jobs
+>   GitHub gave no Mac. 14 files; the 13 listed in `SHA256SUMS.txt` verified,
+>   and all seven update entries verified against the key in
+>   `tauri.conf.json` (a damaged copy is refused).
+> - **Installed check, office PC.** The draft's Windows installer
+>   (`4a133ab3…21a4`), silent install over the unsigned test build
+>   `d1636ab`, opened once: the log reads `YES Master 0.9.6 (build 82143f1 ·
+>   2026-12-24 05:07) starting`, then `update check: up to date`, with no
+>   warnings or errors. The saved session came back; only its save time
+>   changed. Backup: `session-2026-12-23-before-096-draft.json`. The owner's
+>   pending look at that test build moves to 0.9.6.
+> - **After publishing,** all 14 files were downloaded again without signing
+>   in and match what was tested. For a few seconds the updater link
+>   (`releases/latest/download/latest.json`) still returned 0.9.5's file from
+>   a cache; it has returned 0.9.6's since.
+> - **The site** (`f366681`): `RELEASE_TAG` and `RELEASE_METADATA` point at
+>   the release; `betaEndsAt` stays 2027-01-19. `npm test` 1,367 passed; the
+>   landing and app browser suites passed (105 checks). Production deployment
+>   `dpl_3hrYLMaUSaWF2m5URm6bg1SLqW3Q`; `verify:landing-smoke` passed on
+>   `https://www.yesdsp.com` and both download buttons serve the 0.9.6 files.
+>   Rollback target: `dpl_6j8mwHcU5SyA41Re1hgHsaituByk` (the 0.9.5 site).
+> - **Not checked:** any Mac build opened by hand, anything by ear, the
+>   in-app update click from 0.9.5, the installer's own screens (silent
+>   install), and the new screens clicked through in the installed build. The
+>   owner has not said he has read the new wording.
+> - **Next:** nothing is owed for 0.9.6. Step 8 (the sound questions) stays
+>   held.
+
+> **2026-12-23 — 0.9.6 on `main`: what is in it and what was checked before
+> the release** (published since: the entry above).
 > Owner: "Prep 0.9.6", to option (a) of that day's look at the project:
 > "the finished follow-ups, the missing feature copy, the wording trims, and
 > the faster MP3 export you already picked. Publishing stays your call."
@@ -67,15 +106,13 @@
 > - **CI on `ff1047a`** (run 51449087050): seven jobs passed. "Dependency
 >   advisories" failed for the reason above. The Intel Mac encoder job was
 >   cancelled ("not acquired by Runner": GitHub was short of Macs), so **the
->   Windows and macOS desktop lanes were skipped, not passed.** The run for
->   these fixes is the first real one for 0.9.6.
+>   Windows and macOS desktop lanes were skipped, not passed.** They passed
+>   on `82143f1` (the entry above).
 > - **Skipped:** the bright song `funk.wav`, in one engine test and in the
 >   export comparison. The file is gone from `test-output` (see the
 >   evidence note).
-> - **Not checked:** any Mac by hand, an installed 0.9.6, anything by ear.
-> - **Next:** CI green on `main`, the release run, the installed check,
->   publishing, then the site. Step 8 (the sound questions) stays held: nothing here changes what a master sounds like
->   except the MP3 encoder's setting.
+> - **What it changes in a master:** nothing except the MP3 encoder's
+>   setting.
 
 > **2026-12-14 — The smart-feature follow-ups are on `main` (`b8bba6f`).
 > Not a release: no version change, no build published, no deployment.**

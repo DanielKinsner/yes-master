@@ -12,10 +12,11 @@ Dates are milestone dates, not exact commit times.
 
 ---
 
-## 2026-12-23 — YES Master 0.9.6 is on `main` (not published)
+## 2026-12-23 — YES Master 0.9.6 published
 
-Nothing is published or deployed; the site and GitHub still offer 0.9.5.
-Owner, 2026-12-23: "Prep 0.9.6", then "you can just merge the commits to main".
+Tag `yes-master-v0.9.6-manual-14`, built from `82143f1`, published
+2026-12-24T05:45:10Z on the owner's word ("Publish when green"). The site
+offers it since the same day (`f366681`).
 
 - **MP3 exports are faster:** LAME quality 2 instead of 0, the owner's choice
   of 2026-12-08 ([#66](https://github.com/DanielKinsner/yes-master/pull/66)).
