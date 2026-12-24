@@ -215,7 +215,7 @@ function unavailable(
   };
 }
 
-const RELEASE_TAG = "yes-master-v0.9.5-manual-13";
+const RELEASE_TAG = "yes-master-v0.9.6-manual-14";
 const RELEASE_DOWNLOAD_BASE = `${REPO_URL}/releases/download/${RELEASE_TAG}`;
 
 /**
@@ -240,8 +240,11 @@ export const BETA_LAUNCHED_AT = "2026-11-24";
  * `yes-master-v0.9.4-manual-12` (published 2026-12-08, built from
  * `e22a63f`), and again on his word ("Yes, publish it", 2026-12-14, asked
  * whether to publish 0.9.5 and update the site) to
- * `yes-master-v0.9.5-manual-13`, GitHub's latest release since
- * 2026-12-14T18:34:34Z, built from `a9c80c5`.
+ * `yes-master-v0.9.5-manual-13` (published 2026-12-14, built from
+ * `a9c80c5`), and again on his word ("I think you should switch it as
+ * well", 2026-12-23, asked whether to switch the website to 0.9.6 after it
+ * is published) to `yes-master-v0.9.6-manual-14`, GitHub's latest release
+ * since 2026-12-24T05:45:10Z, built from `82143f1`.
  *
  * - `publishedAt` is the UTC date of GitHub's publication timestamp for this
  *   release, because `resolveRelease` compares dates in UTC.
@@ -259,25 +262,25 @@ export const BETA_LAUNCHED_AT = "2026-11-24";
  * without the owner's word is an agent shipping a release.
  */
 export const RELEASE_METADATA: ReleaseMetadata | null = {
-  version: "0.9.5",
+  version: "0.9.6",
   publication: "published",
   releaseUrl: `${REPO_URL}/releases/tag/${RELEASE_TAG}`,
   updaterChannel: "latest",
-  publishedAt: "2026-12-14",
-  verifiedAt: "2026-12-14",
+  publishedAt: "2026-12-24",
+  verifiedAt: "2026-12-24",
   betaEndsAt: "2027-01-19",
   artifacts: {
     windowsExe: {
-      url: `${RELEASE_DOWNLOAD_BASE}/YES.Master_0.9.5_x64-setup.exe`,
-      sizeBytes: 14_857_559,
+      url: `${RELEASE_DOWNLOAD_BASE}/YES.Master_0.9.6_x64-setup.exe`,
+      sizeBytes: 14_870_205,
       sha256:
-        "42fab12932ec6476f11837c61d98f315edf30b0bf25fc0b6eac4146f617420f1",
+        "4a133ab31e7192676acc980ff56fd0ffd9513a5b61b6b81036623ff40b7321a4",
     },
     macUniversalDmg: {
-      url: `${RELEASE_DOWNLOAD_BASE}/YES.Master_0.9.5_universal.dmg`,
-      sizeBytes: 34_993_170,
+      url: `${RELEASE_DOWNLOAD_BASE}/YES.Master_0.9.6_universal.dmg`,
+      sizeBytes: 35_108_693,
       sha256:
-        "aca8b2db2a3dd34b9c05d2d83b1ca82d36f95ad115acf028f772e90d367debaa",
+        "381d8e9129f771105951803e2e0f0db334ce186895c391dee961316cf17523ea",
     },
   },
 };
