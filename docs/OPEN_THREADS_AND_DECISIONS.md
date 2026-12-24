@@ -48,6 +48,22 @@
 >     suites, every screen on the first run; iPhone 46 passed, Android 26 passed and its ARM64 check.
 >     No engine or desktop dependency file changed, so the engine lane above
 >     still stands.
+> - **Readability sweep, before publishing (owner: "You should fix the
+>   creating for sure. If there's any other visual changes, you need to make
+>   please do").** The launch film showed "Creating…" nearly invisible on
+>   Create Master. Measured the painted contrast of every text run on 150
+>   screens and fixed five things: that label (about 1.1:1; at least 4.5:1
+>   now); Album's Flow amount slider (13 to 23 px long; its own line now) and
+>   the flow name cut to "Ci…"; the idle compressor rows in Advanced (2.6:1
+>   and 3.6:1); Advanced values touching the next label; the Smart Match name
+>   touching its Beta badge near the minimum window. Each has a browser check
+>   that failed on the old styles (`scripts/lib/readability-probe.mjs`).
+>   Left as they are: controls dimmed because they are off, and white on the
+>   brand blue (3.6 to 4.2:1). `npm test` 1,367 passed; the landing and app
+>   browser suites passed (105 checks). Styles only: no engine file changed.
+> - **The owner's word on the release:** "Publish when green" to "Publish
+>   0.9.6 once GitHub's tests pass?", and "I think you should switch it as
+>   well" for the site.
 > - **CI on `ff1047a`** (run 51449087050): seven jobs passed. "Dependency
 >   advisories" failed for the reason above. The Intel Mac encoder job was
 >   cancelled ("not acquired by Runner": GitHub was short of Macs), so **the
@@ -57,8 +73,8 @@
 >   export comparison. The file is gone from `test-output` (see the
 >   evidence note).
 > - **Not checked:** any Mac by hand, an installed 0.9.6, anything by ear.
-> - **Next, each on the owner's word:** the release run and publishing;
->   the site deployment. Step 8 (the sound questions) stays held: nothing here changes what a master sounds like
+> - **Next:** CI green on `main`, the release run, the installed check,
+>   publishing, then the site. Step 8 (the sound questions) stays held: nothing here changes what a master sounds like
 >   except the MP3 encoder's setting.
 
 > **2026-12-14 — The smart-feature follow-ups are on `main` (`b8bba6f`).
