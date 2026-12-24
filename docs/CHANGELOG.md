@@ -33,6 +33,10 @@ Owner, 2026-12-23: "Prep 0.9.6", then "you can just merge the commits to main".
   version number.
 - **Create Master stays put at the minimum window** while "Measuring preview
   level…" shows; it used to slip 14 px past the bottom edge.
+- **Easier to read:** "Creating…" on the Create Master button (it was about
+  1.1:1 against the button), the idle compressor rows in Advanced, the flow
+  name and a full-length Flow amount slider in Album's sidebar (it was 13 to
+  23 px long), and small gaps between labels that ran together.
 - The user guide no longer says a master is written next to the source file;
   the app asks where to save.
 

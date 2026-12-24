@@ -298,6 +298,7 @@ jobs:
             - **Faster MP3 exports.** A 4-minute song at 320 kbps took about 11 seconds instead of 18 on our Windows test PC. Other formats are unchanged.
             - **Smart Match (Beta) remembers.** It keeps your last five references, can use one reference for every song in the project, and shows how loud your reference is. In Advanced you can make that your loudness target.
             - **Clearer Auto gain staging (Beta).** The choices now read "Stay clean" and "Push to target", the plain result comes first, and exports are quicker once you have listened.
+            - **Easier to read.** You can read "Creating…" while a master exports, and Album's Flow amount slider is long enough to drag.
             - **Help covers both Beta tools**, and so do the guides.
 
             **Haven't tried them yet?** Both arrived in 0.9.5. **Smart Match** moves your track's tone part of the way toward a song you pick; it is in Standard and Advanced. **Auto gain staging** sets the level for your song automatically, so it is limited only as much as your loudness needs; it is in Advanced and off until you turn it on.
