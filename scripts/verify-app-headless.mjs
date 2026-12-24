@@ -19,6 +19,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { launchHeadless, runtimeStamp } from "./lib/headless-browser.mjs";
 import { advancedLabelProbe } from "./lib/advanced-label-probe.mjs";
+import { reportUnreadable } from "./lib/readability-probe.mjs";
 import { readLayoutExtents } from "./measure-advanced-layout.mjs";
 
 // Audit A-02: the committed axe-core build (pinned by the lockfile) is the
@@ -385,6 +386,15 @@ const SCENARIOS = [
 
   {
     name: "clean",
+    label: "advanced-rail-readable",
+    scenarioId: "S-F1",
+    purpose: "Advanced rail: the idle compressor rows are readable and neighbouring control labels stay apart.",
+    viewports: [LAPTOP, MIN_DESKTOP],
+    settle: "ready",
+    assert: advancedRailReadableCheck,
+  },
+  {
+    name: "clean",
     label: "rail-mode-consistency",
     scenarioId: "S-F1",
     purpose: "Track/Album rail geometry, tooltip bounds and repeated Width transitions.",
@@ -460,6 +470,7 @@ const SCENARIOS = [
     mustReach: [CREATE_MASTER],
     // Audit A-02 via Task 8: loaded Standard joins the axe matrix.
     axe: true,
+    assert: createMasterReadableCheck,
   },
   // Smart Match (plan Slice 7). In Standard the row sits under Loudness and
   // must fit at both supported sizes without moving or covering any existing
@@ -893,6 +904,7 @@ const SCENARIOS = [
     mustReach: [DELIVERY_FORMAT, EXPORT_ALBUM],
     // U11: the album sequence arc and its settle animation live here.
     reducedMotionVariant: true,
+    assert: albumFlowControlsCheck,
   },
   {
     name: "album-12",
@@ -1211,6 +1223,58 @@ async function exportClean(page, expectReceipt = true, filename = "preview-maste
   }
 }
 
+/**
+ * Create Master is disabled while a song is analyzed and while it reads
+ * "Creating…", so its dimmed label is one everybody sees (2026-12-23: 1.1:1).
+ */
+async function createMasterReadableCheck(page, report) {
+  const setDisabled = (off) => page.evaluate((value) => {
+    document.querySelector("button.std-create-master").disabled = value;
+  }, off);
+  await setDisabled(true);
+  await reportUnreadable(page, report, "button.std-create-master", "Disabled Create Master");
+  await setDisabled(false);
+}
+
+/** The flow name must fit its menu and the amount needs a slider you can drag. */
+async function albumFlowControlsCheck(page, report) {
+  const flow = await page.evaluate(() => {
+    const select = document.querySelector("#album-arc-select");
+    const range = document.querySelector("#album-intensity-range");
+    if (!select || !range) return null;
+    const style = getComputedStyle(select);
+    const g = document.createElement("canvas").getContext("2d");
+    g.font = style.font;
+    const longest = Math.max(...[...select.options].map((o) => g.measureText(o.text).width));
+    // 20px: the platform's own arrow.
+    const needed = longest + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 20;
+    return { select: select.getBoundingClientRect().width, needed, range: range.getBoundingClientRect().width };
+  });
+  if (!flow) return report("Album flow menu or Flow amount slider is missing");
+  if (flow.select < flow.needed) report(`Album flow menu cuts its longest name (${flow.select.toFixed(0)} < ${flow.needed.toFixed(0)})`);
+  if (flow.range < 120) report(`Flow amount slider is too short to drag (${flow.range.toFixed(0)} < 120)`);
+}
+
+async function advancedRailReadableCheck(page, report) {
+  const gaps = await page.evaluate(() => {
+    const fields = [...document.querySelectorAll(".rail-card-advanced .advanced-grid .adv-field")];
+    return fields.flatMap((field, i) => {
+      const next = fields[i + 1];
+      const value = field.querySelector(".adv-value")?.getBoundingClientRect();
+      const label = next?.querySelector(".adv-label-text")?.getBoundingClientRect();
+      if (!value || !label || Math.abs(value.top - label.top) > 8 || label.left < value.left) return [];
+      return [{ text: next.querySelector(".adv-label-text").textContent, gap: label.left - value.right }];
+    });
+  });
+  if (gaps.length === 0) report("Advanced controls: no side-by-side labels found to measure");
+  for (const { text, gap } of gaps) {
+    if (gap < 8) report(`Advanced controls: "${text}" runs into the value beside it (${gap.toFixed(1)}px apart, needs 8)`);
+  }
+  // Centred: at the edge the rail's fade or its sticky button covers a row.
+  await page.locator(".gr-meters").first().evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await reportUnreadable(page, report, ".gr-meter-label, .gr-meter-value", "Idle compressor row");
+}
+
 async function standardControlsGeometryProbe(page, report) {
   // Smart Match (plan Slice 7): its buttons and name chip join the controls
   // that must be visible and clickable before any scrolling.
@@ -1272,6 +1336,12 @@ async function standardControlsGeometryProbe(page, report) {
     if (measuring.noteBottom > measuring.cardBottom + 1) report(`"Measuring preview level…" overflows the Preview card (${measuring.noteBottom} > ${measuring.cardBottom})`);
     if (measuring.labels > measuring.scaleHeight) report(`The meter's scale labels overlap while the preview level is measured (${measuring.labels} > ${measuring.scaleHeight})`);
   }
+  const nameGap = await page.evaluate(() => {
+    const badge = document.querySelector('.std-smart-match .smart-match-beta')?.getBoundingClientRect();
+    const name = document.querySelector('.std-smart-match .smart-match-name')?.getBoundingClientRect();
+    return badge && name ? name.left - badge.right : null;
+  });
+  if (nameGap !== null && nameGap < 5) report(`The Smart Match reference name touches its Beta badge (${nameGap.toFixed(1)}px apart, needs 5)`);
   // The Smart Match card sits below Loudness, never over it, and its result
   // line is fully inside the card and the window (the card clips overflow,
   // so a line pushed past it would be silently cut).
